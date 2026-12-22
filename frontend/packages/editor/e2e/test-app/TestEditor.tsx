@@ -120,7 +120,10 @@ function mockDocumentResource(id: any) {
       path: id?.path?.length ? '/' + id.path.join('/') : '/',
       metadata,
       authors: [],
-      content: [],
+      content:
+        name === 'Assets'
+          ? [{block: {id: 'query', type: 'Query', attributes: {query: {includes: []}}}, children: []}]
+          : [],
       createTime: {seconds: 0, nanos: 0},
       updateTime: {seconds: 0, nanos: 0},
       genesis: 'v-mock',
@@ -157,6 +160,7 @@ const [selectMentionAccount, mentionAccount] = writeableStateStream<string | nul
 // Mock universal context client for document search tests
 const mockUniversalClient = {
   request: async (method: string, params: any) => {
+    if (method === 'ListAccounts') return {accounts: [{id: hmId('author-a'), metadata: {name: 'Alice'}}]}
     if (method === 'AccountContacts') {
       const name = params === 'viewer-a' ? 'Burdi' : params === 'viewer-b' ? 'Buddy' : ''
       return name
@@ -219,6 +223,8 @@ const mockUniversalClient = {
     }
     if (method === 'ListChanges') return {changes: [], latestVersion: 'v1'}
     if (method === 'Interaction' || method === 'InteractionSummary') {
+      if (params.id?.path?.at(-1) === 'Assets')
+        return {children: 30, comments: 0, citations: 0, changes: 1, authorUids: [], blocks: {}}
       if (params.id?.path?.at(-1) === 'Projects') {
         return {children: 6, comments: 5, citations: 12, changes: 1, authorUids: [], blocks: {}}
       }
@@ -227,6 +233,7 @@ const mockUniversalClient = {
     if (method === 'QueryBlock') {
       return {
         queryTargetName: 'Mock Space',
+        totalMatches: 30,
         in: editModeId,
         results: [mockQueryDocInfo('QueryDocOne'), mockQueryDocInfo('QueryDocTwo')],
         interactionSummaries: {},
@@ -246,12 +253,14 @@ type FixtureName =
   | 'withHmLink'
   | 'withEmbed'
   | 'withTwoEmbeds'
+  | 'mentionTargets'
   | 'embedCard'
   | 'embedDiscussion'
   | 'embedCover'
   | 'draftAndPublished'
   | 'allBlocks'
   | 'queryAtEnd'
+  | 'collectionAtEnd'
   | 'longText'
   | 'headingSizes'
 
@@ -307,6 +316,15 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     p('p-bottom', [text('Below the cards')]),
   ],
 
+  mentionTargets: [
+    p('mention-targets', [
+      text('See '),
+      {type: 'inline-embed', link: 'hm://bafy-mention-account/:profile', mentionKind: 'account'},
+      text(' in '),
+      {type: 'inline-embed', link: 'hm://bafy-doc-uid/Projects?v=v1', mentionKind: 'document'},
+      text(' today'),
+    ]),
+  ],
   embedCard: [embed('embed-projects', 'hm://bafy-doc-uid/Projects', 'Card'), p('p-bottom', [text('Below the card')])],
   embedDiscussion: [embed('embed-comments', 'hm://bafy-doc-uid/Projects', 'Comments')],
   embedCover: [embed('embed-design', 'hm://bafy-doc-uid/Design', 'Card'), p('p-bottom', [text('Below the card')])],
@@ -399,6 +417,26 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
 
   // A published document ending in a query has no trailing paragraph in its
   // saved content. Entering edit mode must preserve its block identities.
+  collectionAtEnd: [
+    {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
+    {
+      id: 'query-at-end',
+      type: 'embed',
+      props: {
+        view: 'Collection',
+        url: 'hm://bafy-doc-uid/Projects',
+        collection: JSON.stringify({
+          style: 'Card',
+          mode: 'Children',
+          columnCount: 3,
+          banner: false,
+          sort: [{term: 'created', reverse: true}],
+        }),
+      },
+      content: [],
+      children: [],
+    } as any,
+  ],
   queryAtEnd: [
     {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
     {
@@ -688,8 +726,9 @@ const mockDraftActions: DraftActions = {
 }
 
 function RealModeApp({fixtureName}: {fixtureName: FixtureName}) {
+  const canEdit = !new URLSearchParams(window.location.search).has('readOnly')
   return (
-    <DocumentMachineProvider input={{documentId: editModeId, canEdit: true} as any}>
+    <DocumentMachineProvider input={{documentId: editModeId, canEdit} as any}>
       <DraftActionsContext.Provider value={mockDraftActions}>
         <RealModeInner fixtureName={fixtureName} />
       </DraftActionsContext.Provider>

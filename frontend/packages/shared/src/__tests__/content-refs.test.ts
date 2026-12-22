@@ -1,5 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {
+  extractQueryBlocks,
+  extractRefs,
   extractAllContentRefs,
   findSelfQueryBlock,
   hasQueryBlockTargetingSelf,
@@ -136,6 +138,58 @@ describe('extractAllContentRefs', () => {
     ]
     const refs = extractAllContentRefs(blocks)
     expect(refs).toHaveLength(0)
+  })
+})
+
+describe('Collection embeds', () => {
+  const collection = {mode: 'AllDescendants', style: 'List', columnCount: 1, banner: false}
+  it.each([
+    ['hm://alice/parent', true],
+    ['hm://alice/other', false],
+    ['hm://bob/parent', false],
+    ['hm:///parent', false],
+  ] as const)('checks nested %s in drafts and published content', (url, self) => {
+    const draft: EditorBlock[] = [
+      {
+        id: 'p',
+        type: 'paragraph',
+        content: [],
+        props: {},
+        children: [
+          {
+            id: 'list',
+            type: 'embed',
+            content: [],
+            children: [],
+            props: {view: 'Collection', url, collection: JSON.stringify(collection)},
+          },
+        ],
+      },
+    ]
+    const published = editorBlocksToHMBlockNodes(draft)
+    expect(hasSelfQueryBlockInEditorContent(draft, 'alice', ['parent'])).toBe(self)
+    expect(hasQueryBlockTargetingSelf(published, 'alice', ['parent'])).toBe(self)
+    expect(extractRefs(published)).toEqual([])
+    if (self) {
+      expect(extractQueryBlocks(published)).toMatchObject([
+        {
+          id: 'list',
+          type: 'Query',
+          attributes: {
+            style: 'List',
+            query: {includes: [{space: 'alice', path: 'parent', mode: 'AllDescendants'}]},
+          },
+        },
+      ])
+    }
+  })
+
+  it('does not make a malformed collection into an implicit query', () => {
+    const props = {view: 'Collection', url: 'hm://alice/parent', collection: '{'}
+    expect(hasSelfQueryBlockInEditorContent([{type: 'embed', props}], 'alice', ['parent'])).toBe(false)
+    expect(extractQueryBlocks([makeBlock({type: 'Embed', link: props.url, attributes: {view: props.view}})])).toEqual(
+      [],
+    )
   })
 })
 

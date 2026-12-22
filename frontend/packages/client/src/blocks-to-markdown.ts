@@ -32,6 +32,7 @@ import type {
   HMMetadata,
   UnpackedHypermediaId,
 } from './hm-types'
+import {asQueryBlock} from './collection-embed'
 import {normalizeQuerySort, unpackHmId} from './hm-types'
 
 // ─── Options ─────────────────────────────────────────────────────────────────
@@ -966,8 +967,9 @@ async function resolvedLines(nodes: HMBlockNode[], ctx: ResolveContext, home?: Q
           ),
         )
       }
-      if (block.type === 'Embed') show(block.id, embedLines(block, ctx))
-      else if (block.type === 'Query') show(block.id, queryLines(block, ctx, home))
+      const query = asQueryBlock(node.block)
+      if (query) show(block.id, queryLines(query, ctx, home))
+      else if (block.type === 'Embed' && block.attributes?.view !== 'Collection') show(block.id, embedLines(block, ctx))
       visit(node.children || [])
     }
   }
@@ -1061,9 +1063,11 @@ async function queryLines(block: ResolvableBlock, ctx: ResolveContext, home?: Qu
 
     if (!results?.results?.length) return note('query results: none')
 
+    // The local directory resolver can return every row even for a limited request.
+    const rows = limit && limit > 0 ? results.results.slice(0, limit) : results.results
     return {
       label: 'query results',
-      lines: results.results.map((doc: {metadata?: HMMetadata | null; id: UnpackedHypermediaId}) => {
+      lines: rows.map((doc: {metadata?: HMMetadata | null; id: UnpackedHypermediaId}) => {
         const name = doc.metadata?.name || doc.id.path?.join('/') || doc.id.uid
         return `- [${escapeInline(name, false, false)}](${doc.id.id})`
       }),

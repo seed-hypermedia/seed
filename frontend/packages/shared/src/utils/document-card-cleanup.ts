@@ -4,6 +4,7 @@ import {
   documentHasSelfQuery,
   parentPlacementStatus,
   queryIncludeTargetsDocument,
+  queryTargetsDocument,
 } from '@seed-hypermedia/client/document-placement'
 import {
   type HMBlockNode,
@@ -220,6 +221,18 @@ function documentContainsLinkToDocument(nodes: HMBlockNode[], documentKey: strin
   )
 }
 
+/** Only removal of an actual self-Query can prompt to delete its listed children. */
+export function hasDeletableSelfQuery(
+  nodes: HMBlockNode[],
+  parent: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
+): boolean {
+  return nodes.some(
+    ({block, children}) =>
+      (block.type === 'Query' && queryTargetsDocument(block.attributes?.query?.includes, parent)) ||
+      hasDeletableSelfQuery(children ?? [], parent),
+  )
+}
+
 /** Returns direct children that had a direct reference before an edit and have none afterward.
  * A surviving self-query covers the children. Removed query scopes are resolved by the publication inspector.
  * Callers must exclude system-maintenance edits.
@@ -230,28 +243,37 @@ export function getDirectChildrenLosingReferences(
   after: HMBlockNode[],
 ): UnpackedHypermediaId[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
+  return directChildrenLosingLinks(
+    parent,
+    getDocumentReferenceLinks(before, {excludeCollections: true}),
+    getDocumentReferenceLinks(after),
+  )
+}
+
+function directChildrenLosingLinks(
+  parent: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
+  before: string[],
+  after: string[],
+) {
   const parentPath = parent.path || []
-  function collect(nodes: HMBlockNode[], references: Map<string, UnpackedHypermediaId>) {
-    for (const node of nodes) {
-      for (const link of directBlockLinks(node.block)) {
-        const id = unpackHmId(link)
-        const path = id?.path || []
-        if (
-          id?.uid !== parent.uid ||
-          path.length !== parentPath.length + 1 ||
-          !parentPath.every((segment, index) => path[index] === segment)
-        )
-          continue
-        const documentId = documentIdForPath(id.uid, path)
-        references.set(documentId, unpackHmId(documentId)!)
-      }
-      collect(node.children || [], references)
+  function collect(links: string[]) {
+    const references = new Map<string, UnpackedHypermediaId>()
+    for (const link of links) {
+      const id = unpackHmId(link)
+      const path = id?.path || []
+      if (
+        id?.uid !== parent.uid ||
+        path.length !== parentPath.length + 1 ||
+        !parentPath.every((segment, index) => path[index] === segment)
+      )
+        continue
+      const documentId = documentIdForPath(id.uid, path)
+      references.set(documentId, unpackHmId(documentId)!)
     }
+    return references
   }
-  const previous = new Map<string, UnpackedHypermediaId>()
-  const current = new Map<string, UnpackedHypermediaId>()
-  collect(before, previous)
-  collect(after, current)
+  const previous = collect(before)
+  const current = collect(after)
   return Array.from(previous).flatMap(([id, target]) => (current.has(id) ? [] : [target]))
 }
 
@@ -851,16 +873,28 @@ export function getRemovedChildReferenceTargets(
   after: HMBlockNode[],
 ): string[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
-  const remaining = new Set(getDocumentReferenceLinks(after))
+  const previous = getDocumentReferenceLinks(before, {excludeCollections: true})
+  const current = getDocumentReferenceLinks(after)
+  const remaining = new Set(current)
   return Array.from(
     new Set([
-      ...getDirectChildrenLosingReferences(parent, before, after).map((id) => id.id),
-      ...getDocumentReferenceLinks(before).filter((link) => !remaining.has(link)),
+      ...directChildrenLosingLinks(parent, previous, current).map((id) => id.id),
+      ...previous.filter((link) => !remaining.has(link)),
     ]),
   )
 }
 
 /** Lists authored reference destinations recursively, excluding query results. */
-export function getDocumentReferenceLinks(nodes: HMBlockNode[]): string[] {
-  return nodes.flatMap((node) => [...directBlockLinks(node.block), ...getDocumentReferenceLinks(node.children || [])])
+export function getDocumentReferenceLinks(
+  nodes: HMBlockNode[],
+  options: {excludeCollections?: boolean} = {},
+): string[] {
+  // A surviving Collection protects its source, but removing the view carries
+  // no intent to delete it. Always consider the authored blocks beneath it.
+  return nodes.flatMap(({block, children}) => [
+    ...(options.excludeCollections && block.type === 'Embed' && block.attributes?.view === 'Collection'
+      ? []
+      : directBlockLinks(block)),
+    ...getDocumentReferenceLinks(children ?? [], options),
+  ])
 }

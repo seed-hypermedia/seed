@@ -3,7 +3,8 @@
     "Content",
     "Card",
     "Comments",
-    "Link"
+    "Link",
+    "Collection"
   ],
-  "description": "How an Embed block renders its target: `Content`, `Card`, `Comments` or `Link`."
+  "description": "An Embed block renders its target as `Content`, `Card`, `Comments`, `Link` or `Collection`."
 }

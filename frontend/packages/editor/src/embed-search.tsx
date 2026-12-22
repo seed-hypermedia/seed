@@ -1,8 +1,10 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, useContainingDocumentId} from '@shm/shared'
+import {getContactMetadata} from '@shm/shared/content'
 import {EntityKindFilter, SearchType} from '@shm/shared/client/.generated/entities/v1alpha/entities_pb'
+import {deriveDocumentType} from '@shm/shared/models/document-machine'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
-import {useResource, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
+import {useAccount, useResource, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {useInlineMentions} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
 import {useSearch} from '@shm/shared/models/search'
@@ -12,9 +14,9 @@ import {Button} from '@shm/ui/button'
 import {HMIcon} from '@shm/ui/hm-icon'
 import {AutocompleteResults} from '@shm/ui/mention-results'
 import {highlightSearchMatch, SearchField} from '@shm/ui/search'
-import {FileText, X} from 'lucide-react'
+import {FileText, Grid3X3, X} from 'lucide-react'
 import {type RefObject, useEffect, useId, useRef, useState} from 'react'
-import type {EmbedResolveResult} from './embed-block'
+import type {EmbedResolveResult} from './embed-url'
 
 type Target = {id: UnpackedHypermediaId; title: string; path?: string[]}
 export type ResolveUrl = (url: string) => Promise<EmbedResolveResult>
@@ -61,10 +63,11 @@ function documentDetails(children?: number) {
   return children == null ? 'Document' : `Document · ${children} sub-document${children === 1 ? '' : 's'}`
 }
 
-function DocumentIcon() {
+function DocumentIcon({collection = false}: {collection?: boolean}) {
+  const Icon = collection ? Grid3X3 : FileText
   return (
     <span className="bg-brand/10 text-brand flex size-7 shrink-0 items-center justify-center rounded-md">
-      <FileText className="size-4" />
+      <Icon className="size-4" />
     </span>
   )
 }
@@ -105,7 +108,7 @@ function Picker({
   onSelect,
   autoFocus,
 }: {
-  field: 'space' | 'document'
+  field: 'space' | 'document' | 'account'
   inputRef: RefObject<HTMLInputElement>
   value: string
   query: string
@@ -119,15 +122,16 @@ function Picker({
   autoFocus?: boolean
 }) {
   const spaces = field === 'space'
+  const accounts = field === 'account'
   const [open, setOpen] = useState(false)
   const [index, setIndex] = useState(0)
   const listId = useId()
   const account = useSelectedAccountId()
   const text = query.trim()
   const keyword = useDebounce(text, 200)
-  const url = isUrl(text)
+  const url = !accounts && isUrl(text)
   const search = useSearch(keyword, {
-    enabled: open && !!keyword && !isUrl(keyword),
+    enabled: open && !accounts && !!keyword && !isUrl(keyword),
     iriFilter: !spaces && space ? `hm://${space}*` : undefined,
     includeBody: !spaces,
     perspectiveAccountUid: account ?? undefined,
@@ -137,24 +141,33 @@ function Picker({
       : [EntityKindFilter.ENTITY_KIND_DOCUMENT, EntityKindFilter.ENTITY_KIND_SPACE],
     pageSize: 50,
   })
-  const mentions = useInlineMentions('', {
-    enabled: open && !spaces && !text,
-    mode: 'document',
+  const mentions = useInlineMentions(accounts ? keyword : '', {
+    enabled: open && (accounts || (!spaces && !text)),
+    mode: accounts ? 'account' : 'document',
     siteUid: space || undefined,
     perspectiveAccountUid: account,
   })
-  const loading = url
-    ? !urlItem && !urlError
-    : text
-      ? keyword !== text || search.isLoading
-      : !spaces && mentions.isFetching
-  const error = url ? !!urlError : text ? search.isError : !spaces && mentions.isError
+  const loading = accounts
+    ? keyword !== text || mentions.isFetching
+    : url
+      ? !urlItem && !urlError
+      : text
+        ? keyword !== text || search.isLoading
+        : !spaces && mentions.isFetching
+  const error = accounts ? mentions.isError : url ? !!urlError : text ? search.isError : !spaces && mentions.isError
   const items = new Map<string, Target>()
-  if (url) {
+  if (accounts) {
+    for (const item of mentions.suggestions) {
+      if (item.type !== 'account') continue
+      const id = hmId(item.id.uid, {path: [':profile']})
+      items.set(id.uid, {id, title: item.title || id.uid})
+    }
+  } else if (url) {
     if (urlItem) items.set(urlItem.id.id, urlItem)
   } else {
     for (const item of known ?? []) {
-      if ((item.title + ' ' + item.id.uid).toLowerCase().includes(text.toLowerCase())) items.set(item.id.uid, item)
+      if ((item.title + ' ' + item.id.uid).toLowerCase().includes(text.toLowerCase()))
+        items.set(spaces ? item.id.uid : item.id.id, item)
     }
     const candidates = text ? (keyword === text ? search.data?.entities : []) : spaces ? [] : mentions.suggestions
     for (const item of candidates ?? []) {
@@ -190,21 +203,25 @@ function Picker({
           role: 'combobox',
           autoComplete: 'off',
           autoFocus,
-          'aria-label': spaces ? 'From' : 'Search documents',
+          'aria-label': accounts ? 'Account' : spaces ? 'From' : 'Search documents',
           'aria-expanded': open,
           'aria-controls': open ? listId : undefined,
           'aria-activedescendant': open && !loading && active >= 0 ? `${listId}-${active}` : undefined,
           'aria-autocomplete': 'list',
-          placeholder: spaces ? 'Search spaces or paste a link' : 'Search documents or paste a link',
+          placeholder: accounts
+            ? 'Search accounts'
+            : spaces
+              ? 'Search spaces or paste a link'
+              : 'Search documents or paste a link',
           value,
           onChangeText: change,
           className: 'bg-muted h-11 rounded-lg md:text-base',
           onFocus: (event) => {
-            if (spaces && !query) event.currentTarget.select()
+            if ((accounts || spaces) && !query) event.currentTarget.select()
             else setOpen(true)
           },
           onClick: (event) => {
-            if (spaces && !query) event.currentTarget.select()
+            if ((accounts || spaces) && !query) event.currentTarget.select()
             setOpen(true)
           },
           onBlur: (event) => {
@@ -234,7 +251,7 @@ function Picker({
             variant="ghost"
             size="icon"
             className="absolute right-1"
-            aria-label={spaces ? 'Clear space' : 'Clear search'}
+            aria-label={accounts ? 'Clear account' : spaces ? 'Clear space' : 'Clear search'}
             onClick={() => {
               change('')
               inputRef.current?.focus()
@@ -247,18 +264,18 @@ function Picker({
       {open && (
         <AutocompleteResults
           id={listId}
-          label={spaces ? 'Spaces' : 'Documents'}
+          label={accounts ? 'Accounts' : spaces ? 'Spaces' : 'Documents'}
           suggestions={results}
           selected={active}
           loading={loading}
           error={error}
           errorText={urlError || 'Could not load suggestions.'}
-          onRetry={url ? retryUrl : () => void (text ? search.refetch() : mentions.refetch())}
+          onRetry={url ? retryUrl : () => void (text && !accounts ? search.refetch() : mentions.refetch())}
           onHighlight={setIndex}
           onSelect={select}
           className="mt-1 max-h-[min(12rem,26dvh)] w-full overscroll-contain rounded-lg shadow-none [&>button]:shrink-0"
           renderItem={(item) => (
-            <Suggestion item={item} query={url ? '' : text} space={spaces && !item.id.path?.length} />
+            <Suggestion item={item} query={url ? '' : text} space={accounts || (spaces && !item.id.path?.length)} />
           )}
         />
       )}
@@ -266,8 +283,14 @@ function Picker({
   )
 }
 
-export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUrl: ResolveUrl) {
-  const current = useContainingDocumentId()?.uid
+export function useEmbedTarget(
+  initialId: UnpackedHypermediaId | null,
+  resolveUrl: ResolveUrl,
+  allowCurrent = false,
+  initialAccountUid?: string | null,
+) {
+  const container = useContainingDocumentId()
+  const current = container?.uid
   const account = useSelectedAccountId()
   const contacts = useSelectedAccountContacts()
   const [space, setSpace] = useState(initialId?.uid ?? current ?? account ?? '')
@@ -275,9 +298,10 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
   const [text, setText] = useState('')
   const [selection, setSelection] = useState<Target | null>(initialId ? {id: initialId, title: ''} : null)
   const fromUrl = isUrl(fromText ?? '')
-  const address = fromUrl ? fromText! : isUrl(text) ? text : ''
+  const address = initialAccountUid ? '' : fromUrl ? fromText! : isUrl(text) ? text : ''
   const {preview, retry} = useUrlPreview(address.trim(), resolveUrl)
-  const resource = useResource(address ? preview?.id : selection?.id)
+  const profile = useAccount(initialAccountUid)
+  const resource = useResource(initialAccountUid ? null : address ? preview?.id : selection?.id)
   const doc = resource.data?.type === 'document' ? resource.data.document : undefined
   const urlItem = preview?.id
     ? {
@@ -286,8 +310,14 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
         path: preview.id.path?.slice(0, -1),
       }
     : undefined
-  const target = fromText && !fromUrl ? null : address ? urlItem : selection
-  const title = (doc && getDocumentTitle(doc)) || target?.title || target?.id.path?.at(-1) || target?.id.uid || ''
+  const target = initialAccountUid ? selection : fromText && !fromUrl ? null : address ? urlItem : selection
+  const title =
+    (doc && getDocumentTitle(doc)) ||
+    target?.title ||
+    (initialAccountUid && getContactMetadata(initialAccountUid, profile.data?.metadata, contacts.data).name) ||
+    target?.id.path?.at(-1) ||
+    target?.id.uid ||
+    ''
   const uids = Array.from(
     new Set(
       [
@@ -299,14 +329,18 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
       ].filter((uid): uid is string => !!uid),
     ),
   )
-  const metadata = useSpacesHomeMetadata(uids)
+  const metadata = useSpacesHomeMetadata(initialAccountUid ? [] : uids)
   const known = uids.map((uid, i) => ({id: hmId(uid), title: metadata.data[i]?.name || uid}))
   const from = useRef<HTMLInputElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [focusSearch, setFocusSearch] = useState(false)
-  const summary = useInteractionSummary(selection?.id)
+  const summary = useInteractionSummary(initialAccountUid ? undefined : selection?.id)
   const viewSelector = useRef<HTMLDivElement>(null)
   const isComment = resource.data?.type === 'comment'
+  const isCollection = !!doc && !!target && deriveDocumentType(doc.content, target.id) === 'collection'
+  const children = summary.data?.children
+  const collectionLabel =
+    children == null ? 'Collection' : 'Collection · ' + children + (children === 1 ? ' document' : ' documents')
 
   function chooseDocument(item: Target) {
     setSelection(item)
@@ -317,7 +351,23 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
     viewSelector.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus()
   }
 
-  const fields = (
+  const fields = initialAccountUid ? (
+    <div className="space-y-1">
+      <div>Account</div>
+      <Picker
+        field="account"
+        inputRef={from}
+        value={selection ? title : text}
+        query={text}
+        retryUrl={retry}
+        onChange={(value) => {
+          setSelection(null)
+          setText(value)
+        }}
+        onSelect={chooseDocument}
+      />
+    </div>
+  ) : (
     <>
       <div className="space-y-1">
         <div>From</div>
@@ -352,11 +402,11 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
       </div>
       {selection ? (
         <div className="bg-muted flex min-h-12 items-center gap-3 rounded-lg border px-3 py-1.5">
-          <DocumentIcon />
+          <DocumentIcon collection={isCollection} />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
             <span className="max-w-full flex-1 truncate text-base font-semibold">{title}</span>
             <span className="text-muted-foreground sm:bg-popover max-w-full truncate text-xs sm:rounded-full sm:border sm:px-2.5 sm:py-0.5">
-              {isComment ? 'Comment' : documentDetails(summary.data?.children)}
+              {isComment ? 'Comment' : isCollection ? collectionLabel : documentDetails(children)}
             </span>
           </div>
           <Button
@@ -374,6 +424,11 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
       ) : (
         <Picker
           field="document"
+          known={
+            allowCurrent && container && (!space || space === current)
+              ? [{id: hmId(container.uid, {path: container.path}), title: 'This document'}]
+              : undefined
+          }
           inputRef={search}
           space={space}
           value={text}
@@ -398,6 +453,7 @@ export function useEmbedTarget(initialId: UnpackedHypermediaId | null, resolveUr
     target,
     title,
     isComment,
+    isCollection,
     version: doc?.version,
     loading: resource.isInitialLoading,
     chooseDocument,

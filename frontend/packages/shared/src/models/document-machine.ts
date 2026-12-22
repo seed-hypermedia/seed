@@ -1,3 +1,4 @@
+import {collectionSource} from '@seed-hypermedia/client/collection-embed'
 import type {PublicationOutcome} from '@seed-hypermedia/client/publication'
 import {isCollectionContent, queryIncludeTargetsDocument} from '@seed-hypermedia/client/document-placement'
 import {HM_APP_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
@@ -18,6 +19,8 @@ import {
   HMDraft,
   HMMetadata,
   HMNavigationItem,
+  packBaseId,
+  packHmId,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
@@ -28,6 +31,7 @@ import {
   getDirectChildrenLosingReferences,
   getRemovedChildReferenceTargets,
   hasSelfQueryBlock,
+  hasDeletableSelfQuery,
 } from '../utils/document-card-cleanup'
 import {
   reconcileChildRemovalIntent,
@@ -165,6 +169,12 @@ export function deriveDocumentType(
 }
 
 function retargetQueryBlock(block: EditorBlock, fromId: UnpackedHypermediaId, toId: UnpackedHypermediaId) {
+  if (block.type === 'embed' && block.props.view === 'Collection') {
+    const source = collectionSource(block.props.url)
+    if (source?.id !== packBaseId(fromId.uid, fromId.path)) return block
+    const url = packHmId({...source, uid: toId.uid, path: toId.path})
+    return {...block, props: {...block.props, url}}
+  }
   if (block.type !== 'query') return block
   const rawIncludes = block.props.queryIncludes
   if (!rawIncludes) return block
@@ -202,7 +212,7 @@ function retargetQueryBlock(block: EditorBlock, fromId: UnpackedHypermediaId, to
 }
 
 /**
- * Retarget query-block includes that still point at the draft placeholder
+ * Retarget Collection links and query-block includes that still point at the draft placeholder
  * document to the final published document id.
  */
 export function retargetQueryBlockIncludesForPublish(
@@ -2192,7 +2202,7 @@ export const documentMachine = setup({
               guard: ({context}) =>
                 !!context.publishedVersion &&
                 !hasSelfQueryBlock(getChildDeletionContent(context), context.documentId.id) &&
-                (hasSelfQueryBlock(context.baseBlocks ?? context.document?.content ?? [], context.documentId.id) ||
+                (hasDeletableSelfQuery(context.baseBlocks ?? context.document?.content ?? [], context.documentId) ||
                   getChildDeletionCandidates(context).length > 0 ||
                   context.removedChildDocumentIds.length > 0 ||
                   getRemovedChildReferenceTargets(
@@ -2212,7 +2222,7 @@ export const documentMachine = setup({
               parentId: context.documentId,
               childIds: getChildDeletionCandidates(context),
               removedSelfQuery:
-                hasSelfQueryBlock(context.baseBlocks ?? context.document?.content ?? [], context.documentId.id) &&
+                hasDeletableSelfQuery(context.baseBlocks ?? context.document?.content ?? [], context.documentId) &&
                 !hasSelfQueryBlock(getChildDeletionContent(context), context.documentId.id),
               removedReferenceTargets: Array.from(
                 new Set([

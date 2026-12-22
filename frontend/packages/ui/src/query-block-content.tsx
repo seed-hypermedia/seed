@@ -346,7 +346,10 @@ export function QueryBlockContent({
   const hasItems = sortedItems.length > 0 || hasPrependItems || !!tableDrafts?.drafts.length || !!bannerContent
 
   return (
-    <div className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border font-sans">
+    <div
+      data-testid="collection-results"
+      className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border font-sans"
+    >
       {showControls ? (
         <QueryBlockToolbar
           actions={toolbarActions}
@@ -577,7 +580,7 @@ function QueryBlockToolbar({
   return (
     <div
       data-query-block-toolbar
-      className="border-border bg-muted/30 flex min-w-0 flex-col gap-3 border-b px-2 py-3 @sm/collection:px-4 @3xl/collection:flex-row @3xl/collection:items-center"
+      className="border-border bg-muted/30 flex min-w-0 flex-col gap-3 border-b px-2 py-3 @sm/collection:px-4 @sm/collection:has-[[data-embed-actions]]:flex-row @sm/collection:has-[[data-embed-actions]]:items-center @3xl/collection:flex-row @3xl/collection:items-center"
       onMouseDown={(event) => {
         // Let the popover open before its trigger moves as search loses focus.
         if (searchExpanded && (event.target as HTMLElement).closest('button[aria-haspopup="dialog"]')) {

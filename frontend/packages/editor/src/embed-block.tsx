@@ -1,34 +1,31 @@
-import {type DomainResolverFn, extractCommentIdFromUrl, resolveHypermediaUrl} from '@seed-hypermedia/client'
-import {hmDomainUrlToWebUrl} from '@seed-hypermedia/client/hm-resolver'
 import {HMBlockEmbed, HMEmbedViewSchema} from '@seed-hypermedia/client/hm-types'
-import {useContainingDocumentId, useRouteLink} from '@shm/shared'
+import {useContainingDocumentId} from '@shm/shared'
 import {useGatewayUrlStream} from '@shm/shared/gateway-url'
 import {deriveDocumentType} from '@shm/shared/models/document-machine'
 import {useResolvedHmId, useResource} from '@shm/shared/models/entity'
 import {useRecents} from '@shm/shared/models/recents'
 import {useSearch} from '@shm/shared/models/search'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
-import {commentIdToHmId, hmId, packHmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
+import {hmId, packHmId} from '@shm/shared/utils/entity-id-url'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
 import {DraftBadge} from '@shm/ui/draft-badge'
 import {BlockEmbedCard, BlockEmbedComments, BlockEmbedContent, BlockEmbedLink} from '@shm/ui/embed-views'
-import {ExternalLink, MoreHorizontal} from '@shm/ui/icons'
+import {ExternalLink} from '@shm/ui/icons'
 import {
   type DocumentCardMenuProps,
   DocumentCardShell,
   DocumentCardThumbnail,
   documentCardContainerClassName,
-  useDocumentCardMenuItems,
 } from '@shm/ui/newspaper'
-import {MenuItemType, OptionsDropdown} from '@shm/ui/options-dropdown'
+import {OptionsDropdown} from '@shm/ui/options-dropdown'
 import {RecentSearchResultItem, SearchResultItem} from '@shm/ui/search'
 import {Separator} from '@shm/ui/separator'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {cn} from '@shm/ui/utils'
 import {Fragment} from '@tiptap/pm/model'
-import {ExternalLink as ExternalLinkIcon, Forward, GitFork, Pencil, Settings2, Trash2} from 'lucide-react'
+import {Forward, Pencil, Trash2} from 'lucide-react'
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -45,6 +42,9 @@ import {BlockSelectionWrapper, isBlockSelected, useIsBlockSelected} from './bloc
 import {selectBlockNodeById} from './block-utils'
 import {Block, BlockNoteEditor} from './blocknote'
 import {createReactBlockSpec} from './blocknote/react'
+import {CollectionView} from './collection-view'
+import {ActionDropdown, SubdocumentMenu, removeEmbed} from './embed-actions'
+import {resolveEmbedUrl} from './embed-url'
 import {useDraftActions} from './draft-actions-context'
 import {cancelEmptyEmbed} from './embed-insertion'
 import {EmbedSettings} from './embed-settings'
@@ -53,6 +53,8 @@ import {MediaContainer} from './media-container'
 import {DisplayComponentProps, MediaRender, MediaType} from './media-render'
 import {HMBlockSchema} from './schema'
 
+export {resolveEmbedUrl, type EmbedResolveResult} from './embed-url'
+
 export const EmbedBlock = createReactBlockSpec({
   type: 'embed',
   propSchema: {
@@ -60,13 +62,14 @@ export const EmbedBlock = createReactBlockSpec({
       default: '',
     },
     defaultOpen: {
-      values: ['false', 'true'],
+      values: ['false', 'true', 'button'],
       default: 'false',
     },
     view: {
-      values: ['Content', 'Card', 'Comments', 'Link'], // TODO: convert HMEmbedView type to array items
+      values: ['Content', 'Card', 'Comments', 'Link', 'Collection'],
       default: 'Content',
     },
+    collection: {default: ''},
     draftId: {
       default: '',
     },
@@ -79,7 +82,13 @@ export const EmbedBlock = createReactBlockSpec({
   selectable: true,
 
   render: ({block, editor}: {block: Block<HMBlockSchema>; editor: BlockNoteEditor<HMBlockSchema>}) =>
-    Render(block, editor),
+    block.props.view === 'Collection' &&
+    !block.props.draftId &&
+    (block.props.url || block.props.defaultOpen !== 'true') ? (
+      <CollectionView editor={editor} block={block} />
+    ) : (
+      <EmbedRenderer block={block} editor={editor} />
+    ),
 
   parseHTML: [
     {
@@ -314,47 +323,8 @@ function DraftEmbedPlaceholder({
   )
 }
 
-// Result of attempting to resolve a URL for embedding. Pure to keep it testable.
-export type EmbedResolveResult =
-  | {kind: 'direct'; url: string}
-  | {kind: 'resolved'; url: string}
-  | {kind: 'no-match'}
-  | {kind: 'error'; error: unknown}
-
-/**
- * Resolve an arbitrary URL into something usable as an embed reference.
- * - Direct: input was already `hm://` or a public gateway link — normalize and return.
- * - Resolved: arbitrary web URL successfully resolved to a Hypermedia document via the domain resolver / OPTIONS fallback.
- * - No-match: resolver ran without throwing but did not find a Hypermedia hmId.
- * - Error: resolver threw (network failure, CORS, etc).
- */
-export async function resolveEmbedUrl(
-  url: string,
-  opts: {
-    gwUrl?: any
-    domainResolver?: DomainResolverFn
-  } = {},
-): Promise<EmbedResolveResult> {
-  // A comment URL embeds the comment it names (the selected reply when there is one), not
-  // the document it sits on.
-  const commentId = url.includes('#') ? null : extractCommentIdFromUrl(url)
-  if (commentId) return {kind: 'direct', url: packHmId(commentIdToHmId(commentId))}
-  const directHmId = hmDomainUrlToWebUrl(url) ? null : unpackHmId(url)
-  if (directHmId) {
-    return {kind: 'direct', url: packHmId(directHmId)}
-  }
-  try {
-    const res = await resolveHypermediaUrl(url, {domainResolver: opts.domainResolver})
-    if (res?.hmId) {
-      return {kind: 'resolved', url: packHmId(res.hmId)}
-    }
-    return {kind: 'no-match'}
-  } catch (error) {
-    return {kind: 'error', error}
-  }
-}
-
-const Render = (block: Block<HMBlockSchema>, editor: BlockNoteEditor<HMBlockSchema>) => {
+function EmbedRenderer({block, editor}: DisplayComponentProps) {
+  const gwUrl = useGatewayUrlStream()
   // When the embed points at an unpublished child draft,
   // render a placeholder card instead of the URL input form.
   if (block.props.draftId) {
@@ -364,7 +334,6 @@ const Render = (block: Block<HMBlockSchema>, editor: BlockNoteEditor<HMBlockSche
       </BlockSelectionWrapper>
     )
   }
-  const gwUrl = useGatewayUrlStream()
   const submitEmbed = async (url: string, assign: any, setFileName: any, setLoading: any) => {
     const advanceCursor = () => {
       const cursorPosition = editor.getTextCursorPosition()
@@ -425,28 +394,20 @@ const Render = (block: Block<HMBlockSchema>, editor: BlockNoteEditor<HMBlockSche
   )
 }
 
-function removeEmbed(editor: BlockNoteEditor<HMBlockSchema>, id: string) {
-  const block = editor.getBlock(id)
-  if (block?.type !== 'embed') return
-  if (block.children.length) editor.replaceBlocks([id], block.children)
-  else editor.removeBlocks([id])
-}
-
 const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const gate = useEditorGate()
   // Read-only comments and embeds can live inside an actively edited document.
   const readOnly = editor.renderType === 'viewer' || editor.renderType === 'embed'
-  const canEdit = !readOnly && gate.canEdit
-  const isEditing = !readOnly && gate.isEditing
+  const canEdit = !readOnly && (editor.commentEditor ? editor.isEditable : gate.canEdit)
+  const isEditing = !readOnly && (editor.commentEditor ? editor.isEditable : gate.isEditing)
   const isSelected = useIsBlockSelected(editor, block)
-  const showActions = canEdit && isEditing && !!block.props.url
   const anchor = useRef<HTMLDivElement>(null)
-  const [settingsOpen, setSettingsOpen] = useState(block.props.defaultOpen === 'true' && !block.props.url)
-  const openSettings = () => setSettingsOpen(true)
-  const resolveUrl = useCallback(
-    (url: string) => resolveEmbedUrl(url, {domainResolver: editor.domainResolver}),
-    [editor],
+  const [settingsOpen, setSettingsOpen] = useState(
+    (block.props.defaultOpen === 'true' || block.props.defaultOpen === 'button') && !block.props.url,
   )
+  // Document writers can start editing from the menu. Nested viewers and
+  // read-only cards still get the embed menu, without block mutations.
+  const openSettings = canEdit ? () => setSettingsOpen(true) : undefined
   const closeSettings = (selection?: PartialBlock<HMBlockSchema>) => {
     setSettingsOpen(false)
     if (selection) {
@@ -482,20 +443,16 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             // while editing — select-then-open applies to the card BODY only.
             titleLinkOnly={canEdit}
             parentBlockId={block.props.parentBlockId || null}
-            renderCardMenu={
-              showActions
-                ? (props) => (
-                    <SubdocumentMenu
-                      {...props}
-                      anchor={anchor}
-                      onEdit={openSettings}
-                      editor={editor}
-                      block={block}
-                      isSelected={isSelected}
-                    />
-                  )
-                : undefined
-            }
+            renderCardMenu={(props) => (
+              <SubdocumentMenu
+                {...props}
+                anchor={anchor}
+                onEdit={openSettings}
+                editor={editor}
+                block={block}
+                isSelected={isSelected}
+              />
+            )}
             block={{
               id: block.id,
               type: 'Embed',
@@ -509,7 +466,7 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             }}
           />
         )}
-        {showActions && block.props.view !== 'Card' && (block.props.view === 'Link' || !editor.commentEditor) ? (
+        {openSettings && block.props.url && block.props.view !== 'Card' ? (
           <FloatingEmbedActions
             anchor={anchor}
             editor={editor}
@@ -520,95 +477,14 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
         ) : null}
       </MediaContainer>
       {settingsOpen && canEdit && isEditing && (
-        <EmbedSettings anchor={anchor} block={block} editor={editor} onClose={closeSettings} resolveUrl={resolveUrl} />
+        <EmbedSettings
+          anchor={anchor}
+          block={block}
+          editor={editor}
+          onClose={closeSettings}
+          editing={!!block.props.url}
+        />
       )}
-    </div>
-  )
-}
-
-/** The editor extends the document menu with commands for this embed. */
-function SubdocumentMenu({
-  editor,
-  block,
-  docId,
-  doc,
-  relocationOrigin,
-  anchor,
-  onEdit,
-  isSelected,
-}: DocumentCardMenuProps & {
-  editor: BlockNoteEditor<HMBlockSchema>
-  block: Block<HMBlockSchema>
-  isSelected: boolean
-  anchor: RefObject<HTMLDivElement>
-  onEdit: () => void
-}) {
-  const baseItems = useDocumentCardMenuItems(docId, doc, relocationOrigin)
-  const openLink = useRouteLink({key: 'document', id: docId} as any)
-  // Wait for the dropdown's focus scope to unmount before focusing the space selector.
-  const editing = useRef(false)
-  const onCloseAutoFocus = (event: Event) => {
-    if (!editing.current) return
-    event.preventDefault()
-    editing.current = false
-    onEdit()
-  }
-  // The shared document actions enforce permissions. Removing an embed must
-  // never invoke the document's delete action.
-  const allItems: MenuItemType[] = [
-    {
-      key: 'edit-embed',
-      label: 'Edit embed',
-      icon: <Settings2 className="size-4 -scale-x-100" />,
-      onClick: () => {
-        editing.current = true
-      },
-    },
-    {
-      key: 'open',
-      label: 'Open document',
-      icon: <ExternalLinkIcon className="size-4" />,
-      onClick: (e) => {
-        e?.stopPropagation()
-        openLink.onClick?.(e as any)
-      },
-    },
-    ...baseItems
-      .filter(({key}) => ['versions', 'copy-link', 'move', 'republish', 'export', 'directory'].includes(key))
-      .map((item) => (item.key === 'republish' ? {...item, icon: <GitFork className="size-4" />} : item)),
-    {
-      key: 'remove',
-      label: 'Remove',
-      icon: <Trash2 className="size-4" />,
-      variant: 'destructive',
-      onClick: () => removeEmbed(editor, block.id),
-    },
-  ]
-
-  const card = block.props.view === 'Card'
-  return (
-    <div
-      ref={anchor}
-      className="flex w-fit"
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}
-    >
-      <OptionsDropdown
-        align="end"
-        ariaLabel="Subdocument options"
-        menuItems={allItems}
-        onCloseAutoFocus={onCloseAutoFocus}
-        hiddenUntilItemHover={card && !isSelected}
-        className="focus-within:opacity-100"
-        contentClassName="w-[min(254px,calc(100vw-24px))] rounded-xl p-1.5 shadow-lg [&_[role=menuitem]]:min-h-10 [&_[role=menuitem]]:gap-2.5 [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:px-3 [&_[role=menuitem]_svg]:text-current"
-        button={
-          card ? undefined : (
-            <Button variant="ghost" size="icon" className="size-7" aria-label="Subdocument options">
-              <MoreHorizontal className="size-3.5" />
-            </Button>
-          )
-        }
-      />
     </div>
   )
 }
@@ -633,8 +509,7 @@ function FloatingEmbedActions({
   const docResource = useResource(docId ?? undefined)
   const doc = docResource.data?.type === 'document' ? docResource.data.document : null
 
-  // External URLs have no embed-specific action bar.
-  if (!docId || docResource.data?.type === 'comment') return null
+  const actions = {anchor, onEdit, editor, block, isSelected}
 
   return (
     <div
@@ -646,16 +521,16 @@ function FloatingEmbedActions({
         isSelected && 'opacity-100',
       )}
     >
-      <SubdocumentMenu
-        anchor={anchor}
-        onEdit={onEdit}
-        editor={editor}
-        block={block}
-        docId={docId}
-        doc={doc}
-        relocationOrigin={parentDocumentId ? {parentDocumentId, embedBlockId: block.id} : undefined}
-        isSelected={isSelected}
-      />
+      {docId && docResource.data?.type !== 'comment' ? (
+        <SubdocumentMenu
+          {...actions}
+          docId={docId}
+          doc={doc}
+          relocationOrigin={parentDocumentId ? {parentDocumentId, embedBlockId: block.id} : undefined}
+        />
+      ) : (
+        <ActionDropdown {...actions} label="Embed options" />
+      )}
     </div>
   )
 }
@@ -671,7 +546,7 @@ function EditorEmbedContent({
   parentBlockId: string | null
   openOnClick: boolean
   titleLinkOnly: boolean
-  renderCardMenu?: (props: DocumentCardMenuProps) => React.ReactNode
+  renderCardMenu: (props: DocumentCardMenuProps) => React.ReactNode
 }) {
   if (block.attributes.view === 'Card')
     return (
@@ -865,7 +740,10 @@ export const EmbedLauncherInput = ({
           // native input never receives the pasted text.
           e.stopPropagation()
         }}
-        onKeyDown={(e) => {
+        onKeyDownCapture={(e) => {
+          // The comment editor also handles Enter. This input owns its keystrokes.
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') {
             setFocused(false)
             return
@@ -874,6 +752,7 @@ export const EmbedLauncherInput = ({
           // If Enter is pressed and the input looks like a URL or hypermedia link,
           // submit directly so the embed is created instead of selecting a search result.
           if (e.key === 'Enter') {
+            e.preventDefault()
             const isUrl = search.startsWith('http://') || search.startsWith('https://') || search.startsWith('hm://')
 
             if (isUrl) {

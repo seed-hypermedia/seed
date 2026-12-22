@@ -1,3 +1,4 @@
+import {asQueryBlock} from './collection-embed'
 import type {EditorBlock} from './editor-types'
 import {appChildKind, HM_AGENT_TYPE, HM_APP_TYPE, HM_TRIGGER_TYPE, isToolHostType} from './app-types'
 import {
@@ -31,7 +32,7 @@ export function queryIncludeTargetsDocument(include: unknown, documentId: Docume
   return !!target && sameAddress(target, documentId)
 }
 
-function queryIncludes(node: HMBlockNode | EditorBlock): unknown {
+function standaloneQueryIncludes(node: HMBlockNode | EditorBlock): unknown {
   if ('block' in node) return node.block.type === 'Query' ? node.block.attributes?.query?.includes : false
   if (node.type !== 'query') return false
   if (!node.props.queryIncludes) return undefined
@@ -48,7 +49,7 @@ export function isCollectionContent(
   documentId: DocumentAddress,
 ): boolean {
   if (content?.length !== 1 || !content[0]) return false
-  const includes = queryIncludes(content[0])
+  const includes = standaloneQueryIncludes(content[0])
   return (
     includes == null ||
     (Array.isArray(includes) &&
@@ -77,9 +78,10 @@ export function documentQueryCoversChild(
 ): boolean {
   function walk(nodes: HMBlockNode[]): boolean {
     return nodes.some((node) => {
+      const query = asQueryBlock(node.block)
       const covered =
-        node.block.type === 'Query' &&
-        queryIncludesOrImplicit(queryIncludes(node)).some((include) => {
+        query &&
+        queryIncludesOrImplicit(query.attributes?.query?.includes).some((include) => {
           const target = resolveQueryInclude(include, documentId)
           if (!target || target.uid !== childId.uid) return false
           const path = target.path ?? []
@@ -101,11 +103,10 @@ export function documentQueryCoversChild(
 /** A self-query anywhere in an ordinary document also lists its direct children. */
 export function documentHasSelfQuery(document: Pick<HMDocument, 'content'>, documentId: DocumentAddress): boolean {
   function walk(nodes: HMBlockNode[]): boolean {
-    return nodes.some(
-      (node) =>
-        (node.block.type === 'Query' && queryTargetsDocument(queryIncludes(node), documentId)) ||
-        walk(node.children ?? []),
-    )
+    return nodes.some(({block, children}) => {
+      const query = asQueryBlock(block)
+      return (query && queryTargetsDocument(query.attributes?.query?.includes, documentId)) || walk(children ?? [])
+    })
   }
   return walk(document.content ?? [])
 }

@@ -68,6 +68,19 @@ function plainChanges(changes: ReturnType<typeof planDeletedDocumentCardEmbedCle
   })
 }
 
+it('does not add a duplicate card or prompt for child deletion when a nested collection lists it', () => {
+  const parent = 'hm://studio/assets'
+  const child = parent + '/logo'
+  const collection = embed('collection', parent, 'Collection')
+  if (collection.block.type !== 'Embed') throw new Error('Expected embed')
+  collection.block.attributes.collection = {mode: 'Children', style: 'List', columnCount: 1, banner: false}
+  const after = [paragraph('container', [collection])]
+  const before = [embedCard('card', child)]
+  expect(planDocumentCardAppend(doc(after), parent, child, 'duplicate').changes).toEqual([])
+  expect(getDirectChildrenLosingReferences(unpackHmId(parent)!, before, after)).toEqual([])
+  expect(getRemovedChildReferenceTargets(unpackHmId(parent)!, before, after)).toEqual([])
+})
+
 describe('planDeletedDocumentCardEmbedCleanup', () => {
   it('returns no changes for empty content', () => {
     const result = planDeletedDocumentCardEmbedCleanup(doc([]), 'hm://target/doc')
@@ -901,6 +914,14 @@ describe('getDirectChildrenLosingReferences', () => {
 })
 
 describe('getRemovedChildReferenceTargets', () => {
+  it('ignores a removed collection source but still detects removed child cards nested beneath it', () => {
+    const parent = unpackHmId('hm://studio/assets')!
+    const collection = embed('list', 'hm://studio/assets/images', 'Collection', [
+      embedCard('card', 'hm://studio/assets/logo'),
+    ])
+    expect(getRemovedChildReferenceTargets(parent, [collection], [])).toEqual(['hm://studio/assets/logo'])
+  })
+
   it('keeps a removed stale HM target for redirect-aware publication inspection', () => {
     const movedParent = unpackHmId('hm://parent/new-parent')!
     const staleCard = embedCard('child', 'hm://parent/old-parent/child')

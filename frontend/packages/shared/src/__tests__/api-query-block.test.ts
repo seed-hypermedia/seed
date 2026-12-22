@@ -218,6 +218,31 @@ describe('QueryBlock.getData', () => {
     },
   )
 
+  it('matches any saved authors before building filter options, counting or limiting', async () => {
+    const documents = {
+      queryDocuments: vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''}),
+      getDocumentInfo: vi.fn().mockResolvedValue({}),
+      batchGetAccounts: vi.fn().mockResolvedValue({accounts: {'author-b': {profile: {name: 'Author B'}}}, errors: {}}),
+    }
+    const result = await QueryBlock.getData(
+      {documents} as any,
+      {
+        query: {
+          includes: [{space: 'alice', path: '/projects', mode: 'Children'}],
+          filters: [
+            {type: 'Author', uid: 'unknown'},
+            {type: 'Author', uid: 'author-b'},
+          ],
+          limit: 1,
+        },
+      },
+      undefined as any,
+    )
+    expect(result?.results).toEqual([resultB])
+    expect(result?.totalMatches).toBe(1)
+    expect(result?.filterOptions?.title?.values).toEqual(['Doc B'])
+  })
+
   it('applies temporary viewer search before the saved result limit', async () => {
     const queryDocuments = vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''})
     const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})

@@ -165,11 +165,13 @@ function renderEmbedBlock({
   canEdit = false,
   isEditing = false,
   view = 'Card',
+  renderType = 'document',
   beginEditIfNeeded = vi.fn(),
 }: {
   canEdit?: boolean
   isEditing?: boolean
   view?: 'Card' | 'Content' | 'Comments' | 'Link'
+  renderType?: 'document' | 'viewer' | 'embed'
   beginEditIfNeeded?: ReturnType<typeof vi.fn>
 } = {}) {
   editorGateMock.current = {canEdit, isEditing, beginEditIfNeeded}
@@ -180,7 +182,7 @@ function renderEmbedBlock({
           id: 'block-1',
           props: {draftId: '', url: 'hm://uid/doc', view, parentBlockId: ''},
         } as any,
-        editor: {} as any,
+        editor: {renderType} as any,
       }),
     )
   })
@@ -261,20 +263,31 @@ describe('EmbedBlock card navigation mode', () => {
     },
   )
 
-  it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
-    'renders the %s embed options menu while editing so it can reveal on hover',
-    (view) => {
-      renderEmbedBlock({canEdit: true, isEditing: true, view})
+  for (const isEditing of [false, true]) {
+    it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+      `offers the %s embed menu to writers while ${isEditing ? 'editing' : 'reading'}`,
+      (view) => {
+        renderEmbedBlock({canEdit: true, isEditing, view})
 
-      expect(container.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
+        expect(container.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
+      },
+    )
+  }
+
+  it.each(['viewer', 'embed'] as const)(
+    'keeps the %s menu read-only inside an actively edited document',
+    async (renderType) => {
+      renderEmbedBlock({canEdit: true, isEditing: true, renderType})
+
+      const trigger = container.querySelector('[aria-label="Subdocument options"]')!
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, cancelable: true}))
+      })
+      expect(Array.from(document.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual([
+        'Open document',
+      ])
     },
   )
-
-  it('does not render the embed options menu outside active editing', () => {
-    renderEmbedBlock({canEdit: true, isEditing: false, view: 'Card'})
-
-    expect(container.querySelector('[aria-label="Subdocument options"]')).toBeNull()
-  })
 
   it('keeps title-link navigation while editing: the title opens on first click, the body selects', () => {
     renderEmbedBlock({canEdit: true, isEditing: true, view: 'Card'})

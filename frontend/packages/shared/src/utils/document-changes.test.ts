@@ -7,6 +7,7 @@ import {DocumentChange} from '../client/.generated/documents/v3alpha/documents_p
 import {
   compareBlocksWithMap,
   createBlocksMap,
+  documentChangesToPlain,
   removeDraftCardsFromEditorBlocks,
   hasDraftCards,
   getDraftOverridesAfterPublish,
@@ -65,6 +66,82 @@ function queryBlock(tableConfig: string): EditorBlock {
 }
 
 describe('compareBlocksWithMap', () => {
+  it('keeps untouched cards and query blocks unchanged through the editor', () => {
+    const card: EditorBlock = {
+      id: 'card',
+      type: 'embed',
+      props: {url: 'hm://studio', view: 'Card'},
+      children: [],
+      content: [],
+    }
+    for (const original of [card, queryBlock('')]) {
+      const published = editorBlockToHMBlock(original)
+      const map = createBlocksMap([{block: published, children: []}], '')
+      expect(compareBlocksWithMap(map, [hmBlockToEditorBlock(published)], '').changes).toHaveLength(0)
+    }
+  })
+
+  it('detects changes within Collection settings and ignores equivalent objects', () => {
+    const collection = {
+      mode: 'Children',
+      style: 'Card',
+      columnCount: 3,
+      banner: false,
+      sort: [{term: 'created', reverse: true}],
+    }
+    const embed = (changes = {}): EditorBlock => ({
+      id: 'assets01',
+      type: 'embed',
+      props: {url: 'hm://studio/assets', view: 'Collection', collection: JSON.stringify({...collection, ...changes})},
+      children: [],
+      content: [],
+    })
+    const published = editorBlockToHMBlock(embed())
+    for (const change of [
+      {},
+      {sort: [{term: 'title', reverse: false}]},
+      {limit: 5},
+      {filters: [{type: 'Author', uid: 'alice'}]},
+      {table: {columns: [{id: 'title', visible: true}]}},
+    ]) {
+      const map = createBlocksMap([{block: published, children: []}], '')
+      const {changes} = compareBlocksWithMap(map, [embed(change)], '')
+      if (!Object.keys(change).length) {
+        expect(changes).toEqual([])
+        continue
+      }
+      const payload = HMPrepareDocumentChangeInputSchema.parse({
+        account: 'studio',
+        path: '/page',
+        changes: documentChangesToPlain(changes),
+      })
+      expect(payload.changes).toMatchObject([
+        {
+          op: {
+            case: 'replaceBlock',
+            value: {
+              type: 'Embed',
+              link: 'hm://studio/assets',
+              attributes: {
+                view: 'Collection',
+                collection: {...collection, ...change},
+              },
+            },
+          },
+        },
+      ])
+    }
+  })
+
+  it('publishes author-only filter changes on legacy queries', () => {
+    const block = queryBlock('')
+    const published = editorBlockToHMBlock(block)
+    if (block.type !== 'query') throw new Error('Expected query')
+    block.props.queryFilters = JSON.stringify([{type: 'Author', uid: 'alice'}])
+    const map = createBlocksMap([{block: published, children: []}], '')
+    expect(compareBlocksWithMap(map, [block], '').changes).toHaveLength(1)
+  })
+
   it('keeps a custom button colour across publication and detects colour-only changes', () => {
     const button = (color: string): EditorBlock => ({
       type: 'button',

@@ -534,6 +534,7 @@ function isBlockAttributesEqual(b1: HMBlock, b2: HMBlock): boolean {
     'width',
     'banner',
     'query',
+    'collection',
     'table',
     'columnCount',
     'style', // Query block style attribute
@@ -547,7 +548,7 @@ function isBlockAttributesEqual(b1: HMBlock, b2: HMBlock): boolean {
     if (attr === 'query') {
       return isQueryEqual(a1.query as HMQuery | undefined, a2.query as HMQuery | undefined)
     }
-    if (attr === 'table') return isEqual(a1.table, a2.table)
+    if (attr === 'table' || attr === 'collection') return isEqual(a1[attr], a2[attr])
     if (attr === 'childrenType') return childrenTypeOf(a1) === childrenTypeOf(a2)
     return (a1[attr] === undefined && a2[attr] === undefined) || a1[attr] === a2[attr]
   }
@@ -914,6 +915,7 @@ function isQueryEqual(q1?: HMQuery, q2?: HMQuery): boolean {
 
   // Compare limit
   if (q1.limit !== q2.limit) return false
+  if (!isEqual(q1.filters ?? [], q2.filters ?? [])) return false
 
   // Compare sorting arrays
   if (!isEqual(q1.sort || [], q2.sort || [])) return false

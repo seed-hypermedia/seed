@@ -1,7 +1,13 @@
 import {describe, expect, it} from 'vitest'
 import {documentPlacementFixtures} from './__fixtures__/document-placement'
-import {documentQueryCoversChild, isCollectionContent, parentPlacementStatus} from './document-placement'
-import {unpackHmId} from './hm-types'
+import {
+  documentHasSelfQuery,
+  documentQueryCoversChild,
+  isCollectionContent,
+  parentPlacementStatus,
+} from './document-placement'
+import {hmBlocksToEditorContent} from './hmblock-to-editorblock'
+import {HMBlockEmbedSchema, unpackHmId} from './hm-types'
 
 const parent = unpackHmId('hm://alice/parent')!
 const child = unpackHmId('hm://alice/parent/child')!
@@ -13,6 +19,31 @@ describe('shared placement policy', () => {
     expect(parentPlacementStatus({content}, parent, child)).toBe(
       collection ? 'collection' : covered ? 'query' : 'place',
     )
+  })
+
+  it.each([
+    ['hm://alice/parent', true],
+    ['hm://alice/parent?v=old#block', true],
+    ['hm://alice/other', false],
+    ['hm://bob/parent', false],
+    ['hm:///parent', false],
+    ['no link', false],
+  ] as const)('handles inline collections at %s without changing layout', (link, covered) => {
+    const block = HMBlockEmbedSchema.parse({
+      id: 'assets01',
+      type: 'Embed',
+      link,
+      attributes: {
+        view: 'Collection',
+        collection: {mode: 'Children', style: 'Card', columnCount: 3, banner: false, limit: 1},
+      },
+    })
+    const content = [{block, children: []}]
+    expect(isCollectionContent(content, parent)).toBe(false)
+    expect(isCollectionContent(hmBlocksToEditorContent(content), parent)).toBe(false)
+    expect(documentHasSelfQuery({content}, parent)).toBe(covered)
+    expect(documentQueryCoversChild({content}, parent, child)).toBe(covered)
+    expect(parentPlacementStatus({content}, parent, child)).toBe(covered ? 'query' : 'place')
   })
 
   it('distinguishes Children and AllDescendants for deeper records', () => {

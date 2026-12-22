@@ -190,7 +190,9 @@ export function hmBlockToEditorBlock(block: HMBlock): EditorBlock {
     if ((block as any).attributes) {
       Object.entries((block as any).attributes).forEach(([key, value]) => {
         if (value !== undefined && key !== 'textAlignment') {
-          if (key == 'width' || key == 'size') {
+          if (key === 'collection' && out.type === 'embed') {
+            if (attributes.view === 'Collection') out.props.collection = JSON.stringify(value)
+          } else if (key == 'width' || key == 'size') {
             if (typeof value == 'number') {
               ;(out.props as any)[key] =
                 blockType === 'image' && key === 'width' && value > 0 && value <= 100 ? `${value}%` : String(value)
@@ -237,7 +239,7 @@ export function hmBlockToEditorBlock(block: HMBlock): EditorBlock {
     queryProps.style = block.attributes?.style
     queryProps.columnCount = String(block.attributes?.columnCount || '')
     queryProps.queryIncludes = JSON.stringify(block.attributes?.query?.includes || [])
-    queryProps.querySort = JSON.stringify(block.attributes?.query?.sort || {})
+    queryProps.querySort = JSON.stringify(block.attributes?.query?.sort || [])
     queryProps.queryFilters = JSON.stringify(getSupportedHMQueryFilters(block.attributes?.query?.filters))
     queryProps.banner = block.attributes?.banner ? 'true' : 'false'
     queryProps.queryLimit = String(block.attributes?.query?.limit || '')

@@ -126,6 +126,32 @@ describe('parent reference-removal publication confirmation', () => {
     expect(publish).toHaveBeenCalledOnce()
     actor.stop()
   })
+  it.each([documentId.id, childId.id])(
+    'removing a collection of %s leaves its source and results alone',
+    async (link) => {
+      const content: HMBlockNode[] = [
+        {
+          block: {
+            type: 'Embed',
+            id: 'list',
+            link,
+            attributes: {
+              view: 'Collection',
+              collection: {mode: 'Children', style: 'Card', columnCount: 3, banner: false},
+            },
+          },
+        },
+      ]
+      const {actor, publish, inspect} = start()
+      actor.send({type: 'rebase.apply', newDocument: {...document, content}, mergedBlocks: []})
+      actor.send({type: 'publish.start'})
+      expect(inspect).not.toHaveBeenCalled()
+      await waitFor(actor, (snapshot) => snapshot.matches('loaded'))
+      expect(publish).toHaveBeenCalledOnce()
+      actor.stop()
+    },
+  )
+
   it('inspects children before publishing removal of the published self-query', async () => {
     const query = [
       {

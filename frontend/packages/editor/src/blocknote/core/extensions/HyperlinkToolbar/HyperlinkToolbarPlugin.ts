@@ -201,9 +201,15 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
     this.selectedNodeRange = undefined
     let nextState: HyperlinkToolbarState | null = null
 
-    const marksAtPos = this.pmView.state.selection.$from.marks()
+    const {from, to, $from} = this.pmView.state.selection
+    const marksAtPos = $from.marks()
+    const textNode = $from.nodeAfter
 
-    if (marksAtPos.length > 0) {
+    // Marks at this boundary can belong to the preceding text, even when the mention itself is selected.
+    if (textNode?.type.name === 'inline-embed' && to === from + textNode.nodeSize) {
+      this.selectedNode = textNode
+      this.selectedNodeRange = {from, to}
+    } else if (marksAtPos.length > 0) {
       for (const mark of marksAtPos) {
         if (mark.type.name === this.pmView.state.schema.mark('link').type.name) {
           this.selectedNode = mark
@@ -212,39 +218,9 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
           break
         }
       }
-    } else {
-      const textNode = this.pmView.state.selection.$from.nodeAfter
-      if (textNode) {
-        switch (textNode.type.name) {
-          case 'inline-embed':
-            if (this.pmView.state.selection.to - this.pmView.state.selection.from === 1) {
-              this.selectedNode = textNode
-              this.selectedNodeRange = {
-                from: this.pmView.state.selection.from,
-                to: this.pmView.state.selection.to,
-              }
-            }
-            break
-          case 'button':
-            this.selectedNode = textNode
-            this.selectedNodeRange = {
-              from: this.pmView.state.selection.from,
-              to: this.pmView.state.selection.to,
-            }
-            break
-          case 'embed':
-            this.selectedNode = textNode
-            this.selectedNodeRange = {
-              from: this.pmView.state.selection.from,
-              to: this.pmView.state.selection.to,
-            }
-            break
-          default:
-            this.selectedNode = undefined
-            this.selectedNodeRange = undefined
-            break
-        }
-      }
+    } else if (textNode?.type.name === 'button' || textNode?.type.name === 'embed') {
+      this.selectedNode = textNode
+      this.selectedNodeRange = {from, to}
     }
 
     if (this.selectedNode) {
@@ -268,6 +244,8 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
             text: ' ',
             type: 'inline-embed',
             id: container ? container.attrs.id : '',
+            // Identical mentions in one paragraph still need distinct menu anchors and actions.
+            props: {mentionFrom: from},
           }
         else if (this.selectedNode.type.name === 'button') {
           const dom = this.pmView.domAtPos(this.selectedNodeRange!.from).node as HTMLElement

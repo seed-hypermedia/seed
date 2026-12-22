@@ -1,4 +1,4 @@
-import type {HMBlockChildrenType, HMBlockTextAlignment} from './hm-types'
+import type {HMBlockChildrenType, HMBlockTextAlignment, HMEmbedView} from './hm-types'
 
 export type EditorBlock =
   | EditorParagraphBlock
@@ -112,7 +112,9 @@ export interface EditorButtonBlock extends EditorBaseBlock {
 export interface EditorEmbedBlock extends EditorBaseBlock {
   type: 'embed'
   props: EditorBlockProps & {
-    view: 'Content' | 'Card'
+    view: HMEmbedView
+    /** JSON-encoded HMCollectionSettings for the Collection view. */
+    collection?: string
     url: string
     /** References a child draft while it is unpublished; stripped at the publish boundary. */
     draftId?: string

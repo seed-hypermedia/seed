@@ -11,22 +11,31 @@ import {BlockNoteEditor, getBlockInfoFromPos, HyperlinkToolbarProps} from './blo
 import {getNodeById} from './blocknote/core/api/util/nodeUtil'
 import {HypermediaLinkForm} from './hm-link-form'
 import {HMBlockSchema} from './schema'
+import {MentionActions} from './mention-actions'
 
-export function HypermediaLinkPreview(
-  props: HyperlinkToolbarProps & {
-    url: string
-    openUrl: (url?: string | undefined, newWindow?: boolean | undefined) => void
-    stopEditing: boolean
-    forceEditing?: boolean
-    formComponents: () => React.JSX.Element
-    type: 'link' | 'inline-embed' | 'embed' | 'card' | 'embed-link' | 'button'
-    toolbarProps?: {
-      alignment?: 'flex-start' | 'center' | 'flex-end'
-      view?: string
-      [key: string]: any
-    }
-  },
-) {
+type LinkPreviewProps = HyperlinkToolbarProps & {
+  url: string
+  openUrl: (url?: string | undefined, newWindow?: boolean | undefined) => void
+  stopEditing: boolean
+  forceEditing?: boolean
+  formComponents: () => React.JSX.Element
+  type: 'link' | 'inline-embed' | 'embed' | 'card' | 'embed-link' | 'button'
+  toolbarProps?: {
+    alignment?: 'flex-start' | 'center' | 'flex-end'
+    view?: string
+    [key: string]: any
+  }
+}
+
+export function HypermediaLinkPreview(props: LinkPreviewProps) {
+  if (props.type === 'inline-embed')
+    return props.stopEditing ? null : <MentionActions key={props.toolbarProps?.mentionFrom} {...props} />
+  // Block references have their own three-dot menu in documents and comment composers.
+  if (props.type !== 'link') return null
+  return <TextLinkPreview {...props} />
+}
+
+function TextLinkPreview(props: LinkPreviewProps) {
   const [isEditing, setIsEditing] = useState(props.forceEditing || false)
   const unpackedRef = useMemo(() => unpackHmId(props.url), [props.url])
   const profileAccountUid = unpackedRef?.path?.[0] === ':profile' ? unpackedRef.path[1] || unpackedRef.uid : null
@@ -80,14 +89,6 @@ export function HypermediaLinkPreview(
 
     props.resetHyperlink()
   }
-
-  // Document embeds expose their settings through the three-dot menu.
-  if (
-    props.type === 'card' ||
-    props.type === 'embed-link' ||
-    (props.type === 'embed' && !props.editor.commentEditor && unpackedRef && entity.data?.type !== 'comment')
-  )
-    return null
 
   return (
     <div

@@ -211,7 +211,7 @@ export type HMBlockCore =
 
 /**
  * Embed Block
- * An embed of another Hypermedia document, block or text range by hm:// link, rendered as content, a card, its comments or a link.
+ * An embed uses an hm:// link to show content, a card, a discussion, a plain link or a live collection.
  * An embed of another Hypermedia document, block or text range, shown in place by `hm://` link.
  * Schema: hm://hyper.media/block/embed
  */
@@ -227,18 +227,41 @@ export type HMBlockEmbed = HMBlockBase & {
     columnCount?: number
     /** Horizontal alignment of the block's text — a text alignment such as `center`; omitted for the default `left`. */
     textAlignment?: HMBlockTextAlignment
-    /** How the target renders: its content, a card, its comments or a plain link. */
+    /** Show the content, a card, comments, a link or a live collection. */
     view?: HMBlockEmbedView
+    /** Settings for the `Collection` view. The embed link supplies the source document. */
+    collection?: {
+      /** `Children` lists direct children of the path; `AllDescendants` lists everything below it. */
+      mode: 'Children' | 'AllDescendants'
+      /** Show results as cards, a list or a table. */
+      style: HMQueryStyle
+      /** Number of columns for the card layout. · minimum: 1 · maximum: 3 */
+      columnCount: number
+      /** Show the first result as a banner. */
+      banner: boolean
+      /** Sort terms for the results. */
+      sort?: HMQuerySort[]
+      /** Maximum number of results to return. · minimum: 0 */
+      limit?: number
+      /** Author filters applied to the live results. */
+      filters?: {
+        type: 'Author'
+        /** Account ID of the author. */
+        uid: string
+      }[]
+      /** Column settings for the `Table` style. */
+      table?: HMQueryTableConfig
+    }
   } & {[key: string]: unknown}
 }
 
 /**
  * Embed View
- * How an Embed block renders its target: the content itself, a card, its discussion, or a plain link.
- * How an Embed block renders its target: `Content`, `Card`, `Comments` or `Link`.
+ * An Embed block can show content, a card, a discussion, a plain link or a live collection.
+ * An Embed block renders its target as `Content`, `Card`, `Comments`, `Link` or `Collection`.
  * Schema: hm://hyper.media/block/embed-view
  */
-export type HMBlockEmbedView = 'Content' | 'Card' | 'Comments' | 'Link'
+export type HMBlockEmbedView = 'Content' | 'Card' | 'Comments' | 'Link' | 'Collection'
 
 /**
  * File Block
@@ -1478,8 +1501,8 @@ export type HMQueryInclusion = {
 export type HMQuerySort = {
   /** Sort in descending order. */
   reverse?: boolean
-  /** What to sort by: path, title, or a create, update, display or activity time. */
-  term: 'Path' | 'Title' | 'CreateTime' | 'UpdateTime' | 'DisplayTime' | 'ActivityTime'
+  /** A sort field such as `created`, `title` or `metadata:status`. Readers also accept legacy names such as `CreateTime`. */
+  term: string
 }
 
 /**

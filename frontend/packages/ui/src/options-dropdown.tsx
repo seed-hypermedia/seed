@@ -144,6 +144,7 @@ export function OptionsDropdown({
   triggerClassName,
   contentClassName,
   ariaLabel = 'Open options',
+  modal = true,
   onCloseAutoFocus,
 }: {
   menuItems: (MenuItemType | null)[]
@@ -157,6 +158,7 @@ export function OptionsDropdown({
   triggerClassName?: string
   contentClassName?: string
   ariaLabel?: string
+  modal?: boolean
   onCloseAutoFocus?: DropdownMenuContentProps['onCloseAutoFocus']
 }) {
   const popoverState = usePopoverState()
@@ -172,7 +174,7 @@ export function OptionsDropdown({
         popoverState.open && '!opacity-100',
       )}
     >
-      <DropdownMenu open={popoverState.open} onOpenChange={popoverState.onOpenChange}>
+      <DropdownMenu modal={modal} open={popoverState.open} onOpenChange={popoverState.onOpenChange}>
         {button ? (
           <DropdownMenuTrigger asChild className={cn('no-window-drag', triggerClassName)}>
             {button}

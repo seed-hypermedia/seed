@@ -25,7 +25,6 @@ import {useFollowProfileIntent} from '@/components/desktop-intents'
 import {DocumentDestinationDialog} from '@/components/document-destination-dialog'
 import {JoinButton} from '@/components/join-button'
 import {usePublishSite} from '@/components/publish-site'
-import {SearchInput} from '@/components/search-input'
 import {SpaceHeaderTools} from '@/components/titlebar-common'
 import {WorldBuilderDialog} from '@/components/world-builder-dialog'
 import {domainResolver, grpcClient} from '@/grpc-client'
@@ -65,7 +64,6 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {DocumentEditor} from '@shm/editor/document-editor'
-import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, hostnameStripProtocol, unpackHmId, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {DocumentAttributeKind} from '@shm/shared/client/grpc-types'
 import {CommentsProvider} from '@shm/shared/comments-service-provider'
@@ -1359,90 +1357,88 @@ export default function DesktopResourcePage() {
                 lastCreatedDraftId={lastCreatedDraftId}
                 setLastCreatedDraftId={setLastCreatedDraftId}
               >
-                <QuerySearchInputProvider value={SearchInput}>
-                  <ResourcePage
-                    docId={docId}
-                    resourceId={documentResourceId}
-                    canEdit={canEdit}
-                    CommentEditor={CommentBox}
-                    optionsMenuItems={menuItems}
-                    onExtendSchema={(baseSchemaCid) =>
-                      destinationDialog.open({id: docId, mode: 'extend-schema', extendSchema: {baseSchemaCid}})
-                    }
-                    onNewTypedDocument={(schemaUrl) =>
-                      destinationDialog.open({id: docId, mode: 'new-typed-document', typed: {schemaUrl}})
-                    }
-                    onNewTypedCollection={(schemaUrl) =>
-                      destinationDialog.open({id: docId, mode: 'new-typed-collection', typed: {schemaUrl}})
-                    }
-                    fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
-                    fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
-                    fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
-                    existingDraft={existingDraft}
-                    reservedDraftId={
-                      placeholderDraftId &&
-                      !existingDraftRecord &&
-                      (existingDraft === false || isReservedLazyDraftId(placeholderDraftId))
-                        ? placeholderDraftId
-                        : null
-                    }
-                    existingDraftVisibility={draftData?.visibility}
-                    existingDraftContent={existingDraftContent}
-                    existingDraftCursorPosition={draftData?.cursorPosition}
-                    existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
-                    existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
-                    existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
-                    existingDraftMineTouchedIds={draftData?.mineTouchedIds}
-                    existingDraftBaseBlocks={draftData?.baseBlocks}
-                    existingDraftPublishPath={draftData?.publishPath}
-                    existingDraftSchemaDraft={draftSchemaDraft(draftData) ?? undefined}
-                    existingDraftBindingSchemaDrafts={draftBindingSchemaDrafts(draftData) ?? undefined}
-                    existingDraftDeps={draftData?.deps}
-                    draftVersionOnDiscardConfirm={draftVersionToolbarCallbacks.onDiscardConfirm}
-                    rightActions={
+                <ResourcePage
+                  docId={docId}
+                  resourceId={documentResourceId}
+                  canEdit={canEdit}
+                  CommentEditor={CommentBox}
+                  optionsMenuItems={menuItems}
+                  onExtendSchema={(baseSchemaCid) =>
+                    destinationDialog.open({id: docId, mode: 'extend-schema', extendSchema: {baseSchemaCid}})
+                  }
+                  onNewTypedDocument={(schemaUrl) =>
+                    destinationDialog.open({id: docId, mode: 'new-typed-document', typed: {schemaUrl}})
+                  }
+                  onNewTypedCollection={(schemaUrl) =>
+                    destinationDialog.open({id: docId, mode: 'new-typed-collection', typed: {schemaUrl}})
+                  }
+                  fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
+                  fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
+                  fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
+                  existingDraft={existingDraft}
+                  reservedDraftId={
+                    placeholderDraftId &&
+                    !existingDraftRecord &&
+                    (existingDraft === false || isReservedLazyDraftId(placeholderDraftId))
+                      ? placeholderDraftId
+                      : null
+                  }
+                  existingDraftVisibility={draftData?.visibility}
+                  existingDraftContent={existingDraftContent}
+                  existingDraftCursorPosition={draftData?.cursorPosition}
+                  existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
+                  existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
+                  existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
+                  existingDraftMineTouchedIds={draftData?.mineTouchedIds}
+                  existingDraftBaseBlocks={draftData?.baseBlocks}
+                  existingDraftPublishPath={draftData?.publishPath}
+                  existingDraftSchemaDraft={draftSchemaDraft(draftData) ?? undefined}
+                  existingDraftBindingSchemaDrafts={draftBindingSchemaDrafts(draftData) ?? undefined}
+                  existingDraftDeps={draftData?.deps}
+                  draftVersionOnDiscardConfirm={draftVersionToolbarCallbacks.onDiscardConfirm}
+                  rightActions={
+                    <>
+                      <SpaceHeaderTools />
+                      <JoinButton siteUid={docId.uid} />
+                    </>
+                  }
+                  onEditProfile={onEditProfile}
+                  onFollowClick={followIntent.follow}
+                  inspect={inspect}
+                  inspectStore={inspectStore}
+                  DocumentContentComponent={DocumentEditorWithImport}
+                  machine={machine}
+                  onEditorReady={handleEditorReady}
+                  machineExtras={
+                    <>
+                      <DraftExternalModificationMachineLogger />
+                      <DocumentRenameNavigator onRenamed={handleDocumentRenamed} />
+                    </>
+                  }
+                  editingFloatingActions={editingFloatingActions}
+                  signingAccountId={selectedAccountId || undefined}
+                  publishAccountUid={selectedAccount?.id?.uid || undefined}
+                  perspectiveAccountUid={selectedAccountId}
+                  linkExtensionOptions={linkExtensionOptions}
+                  attributeAutocomplete={attributeAutocomplete}
+                  fileUpload={fileUpload}
+                  editNavPane={<EditNavHeaderPane homeId={hmId(docId.uid)} />}
+                  contentTopInsert={
+                    canEdit && !docId.path?.length ? (
                       <>
-                        <SpaceHeaderTools />
-                        <JoinButton siteUid={docId.uid} />
+                        <DesktopSpaceOnboardingBlock
+                          uid={docId.uid}
+                          homeUnpublished={homeUnpublished}
+                          getEditor={getEditor}
+                        />
+                        {showShapeHomeHelper && !homeUnpublished ? (
+                          <DesktopShapeHomeHelper uid={docId.uid} record={shapeHomeRecord} />
+                        ) : null}
                       </>
-                    }
-                    onEditProfile={onEditProfile}
-                    onFollowClick={followIntent.follow}
-                    inspect={inspect}
-                    inspectStore={inspectStore}
-                    DocumentContentComponent={DocumentEditorWithImport}
-                    machine={machine}
-                    onEditorReady={handleEditorReady}
-                    machineExtras={
-                      <>
-                        <DraftExternalModificationMachineLogger />
-                        <DocumentRenameNavigator onRenamed={handleDocumentRenamed} />
-                      </>
-                    }
-                    editingFloatingActions={editingFloatingActions}
-                    signingAccountId={selectedAccountId || undefined}
-                    publishAccountUid={selectedAccount?.id?.uid || undefined}
-                    perspectiveAccountUid={selectedAccountId}
-                    linkExtensionOptions={linkExtensionOptions}
-                    attributeAutocomplete={attributeAutocomplete}
-                    fileUpload={fileUpload}
-                    editNavPane={<EditNavHeaderPane homeId={hmId(docId.uid)} />}
-                    contentTopInsert={
-                      canEdit && !docId.path?.length ? (
-                        <>
-                          <DesktopSpaceOnboardingBlock
-                            uid={docId.uid}
-                            homeUnpublished={homeUnpublished}
-                            getEditor={getEditor}
-                          />
-                          {showShapeHomeHelper && !homeUnpublished ? (
-                            <DesktopShapeHomeHelper uid={docId.uid} record={shapeHomeRecord} />
-                          ) : null}
-                        </>
-                      ) : null
-                    }
-                  />
-                  {draftVersionDeleteDraftDialog.content}
-                </QuerySearchInputProvider>
+                    ) : null
+                  }
+                />
+                {draftVersionDeleteDraftDialog.content}
               </QueryBlockDraftsProvider>
             </DesktopDraftBreadcrumbProvider>
           </DesktopDraftActionsProvider>

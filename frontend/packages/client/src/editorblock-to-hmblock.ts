@@ -1,3 +1,4 @@
+import {decodeCollectionSettings} from './collection-embed'
 import type {EditorBlock, HMInlineContent} from './editor-types'
 import {
   type HMAnnotations,
@@ -306,6 +307,10 @@ export function editorBlockToHMBlock(editorBlock: EditorBlock): HMBlock {
     block.text = '' // for some reason the text was being set to " " but it should be "" according to the schema
     if (editorBlock.props.url) blockEmbed.link = editorBlock.props.url
     if (editorBlock.props.view) blockEmbed.attributes.view = editorBlock.props.view
+    if (editorBlock.props.view === 'Collection' && editorBlock.props.collection) {
+      const settings = decodeCollectionSettings(editorBlock.props.collection)
+      if (settings !== undefined) blockEmbed.attributes.collection = settings
+    }
     if (editorBlock.props.draftId) blockEmbed.attributes.draftId = editorBlock.props.draftId
   }
 

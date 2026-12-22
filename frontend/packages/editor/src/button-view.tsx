@@ -5,7 +5,7 @@ import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {SizableText} from '@shm/ui/text'
 import {cn} from '@shm/ui/utils'
-import {useEffect, useState} from 'react'
+import {BlockActions} from './embed-actions'
 import type {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import type {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {BlockSelectionWrapper} from './block-selection-wrapper'
@@ -45,20 +45,14 @@ export function ButtonBlockView({
   block: Block<HMBlockSchema>
   editor: BlockNoteEditor<HMBlockSchema>
 }) {
-  const [alignment, setAlignment] = useState<ButtonAlignment>(
-    (block.props.alignment as ButtonAlignment) || 'flex-start',
-  )
+  const alignment = (block.props.alignment as ButtonAlignment) || 'flex-start'
   const openUrl = useOpenUrl()
   const {canEdit, isEditing} = useEditorGate()
 
   // Navigate when the document is being viewed (read-only). In edit mode the
   // click should select/focus the block instead, mirroring `embed-block.tsx`.
-  const navigateOnClick = !canEdit || !isEditing
-
-  useEffect(() => {
-    setAlignment(block.props.alignment as ButtonAlignment)
-  }, [block.props.alignment])
-
+  const navigateOnClick = editor.commentEditor ? !editor.isEditable : !canEdit || !isEditing
+  const showActions = editor.commentEditor ? editor.isEditable : canEdit && editor.renderType === 'document'
   const url = block.props.url
   const color = block.props.color
   // In read/view mode navigate to the URL. In edit mode the <button> face
@@ -71,20 +65,26 @@ export function ButtonBlockView({
     : () => selectBlockNodeById(editor, block.id)
 
   return (
-    <BlockSelectionWrapper editor={editor} block={block} selectOnMouseDown>
+    <BlockSelectionWrapper
+      editor={editor}
+      block={block}
+      selectOnMouseDown
+      className={cn(
+        'flex w-full items-center gap-2 select-none',
+        // Balance the size-8 menu and gap so the button stays centered in the full row.
+        showActions && alignment === 'center' && 'pl-10',
+      )}
+    >
       <div
-        className="flex w-full max-w-full flex-col select-none"
-        style={{
-          justifyContent: alignment || 'flex-start',
-        }}
+        className={cn(
+          'flex min-w-0 flex-1',
+          alignment === 'center' ? 'justify-center' : alignment === 'flex-end' ? 'justify-end' : 'justify-start',
+        )}
       >
         <Button
           variant="brand"
           size="lg"
-          className={cn(
-            'w-auto max-w-full justify-center border-none border-transparent text-center select-none',
-            alignment == 'center' ? 'self-center' : alignment == 'flex-end' ? 'self-end' : 'self-start',
-          )}
+          className="w-auto max-w-full justify-center border-none border-transparent text-center select-none"
           style={color ? {backgroundColor: color} : undefined}
           onClick={handleClick}
         >
@@ -97,6 +97,9 @@ export function ButtonBlockView({
           </SizableText>
         </Button>
       </div>
+      {showActions && (
+        <BlockActions editor={editor} block={block} label="Button options" target={url ? unpackHmId(url) : null} />
+      )}
     </BlockSelectionWrapper>
   )
 }

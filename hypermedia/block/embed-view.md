@@ -1,8 +1,8 @@
 ---
 name: Embed View
-summary: "How an Embed block renders its target: the content itself, a card, its discussion, or a plain link."
+summary: An Embed block can show content, a card, a discussion, a plain link or a live collection.
 ---
-The **embed view** is the `view` of an [embed](./embed.md). `Content` renders the target's body inline. `Card` shows its title, summary and cover. `Comments` shows its [discussion](../protocol/comments.md). `Link` shows a plain link. <!-- id:bQHMC3Ru -->
+The **embed view** is the `view` of an [embed](./embed.md). `Content` renders the target's body inline. `Card` shows its title, summary and cover. `Comments` shows its [discussion](../protocol/comments.md). `Link` shows a plain link. `Collection` lists the target [document](../protocol/documents.md)’s children or descendants. <!-- id:bQHMC3Ru -->
 
 # See also <!-- id:YfCIMna7 -->
 

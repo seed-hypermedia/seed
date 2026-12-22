@@ -1,3 +1,5 @@
+import {collectionSource, defaultCollectionSettings} from '@seed-hypermedia/client/collection-embed'
+import {useContainingDocumentId} from '@shm/shared'
 import {packHmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
@@ -5,11 +7,13 @@ import {Popover, PopoverAnchor, PopoverContent} from '@shm/ui/components/popover
 import {SegmentedControl} from '@shm/ui/components/segmented-control'
 import {SwitchField} from '@shm/ui/form-fields'
 import {cn} from '@shm/ui/utils'
-import {BetweenHorizontalEnd, X} from 'lucide-react'
-import {type RefObject, useId, useMemo, useState} from 'react'
+import {AtSign, BetweenHorizontalEnd, X} from 'lucide-react'
+import {type RefObject, useId, useMemo, useState, useCallback, useRef} from 'react'
 import type {PartialBlock} from './blocknote/core'
-import {childQueryIncludes} from './embed-insertion'
-import {type ResolveUrl, useEmbedTarget} from './embed-search'
+import {readCollection, collectionBlock} from './collection-model'
+import {CollectionSettings} from './collection-settings'
+import {resolveEmbedUrl} from './embed-url'
+import {useEmbedTarget} from './embed-search'
 import type {DisplayComponentProps} from './media-render'
 import {documentMentionUrl} from './mention-menu-machine'
 import type {HMBlockSchema} from './schema'
@@ -30,16 +34,22 @@ type Alignment = 'flex-start' | 'center' | 'flex-end'
 export function EmbedSettings({
   anchor,
   block,
+  selectedMention,
   editor,
-  resolveUrl,
+  editing,
   onClose,
 }: DisplayComponentProps & {
   anchor: RefObject<HTMLDivElement>
-  resolveUrl: ResolveUrl
+  selectedMention?: {url: string; accountUid: string | null; allowBlocks: boolean}
+  editing: boolean
   onClose: (selection?: PartialBlock<HMBlockSchema>) => void
 }) {
-  const editing = !!block.props.url
-  const heading = editing ? 'Edit Embed' : 'Insert Embed'
+  const container = useContainingDocumentId()
+  const resolveUrl = useCallback(
+    (url: string) => resolveEmbedUrl(url, {domainResolver: editor.domainResolver}),
+    [editor],
+  )
+  const heading = selectedMention ? 'Edit mention' : editing ? 'Edit Embed' : 'Insert Embed'
   const switchId = useId()
   // A resize or scroll may leave the trigger entirely outside the viewport.
   // Radix caps its reported available height, so pin that anchor to the edge.
@@ -59,22 +69,78 @@ export function EmbedSettings({
     }),
     [anchor],
   )
-  const {fields, from, viewSelector, target, title, isComment, version, loading, chooseDocument} = useEmbedTarget(
-    editing ? unpackHmId(block.props.url) : null,
-    resolveUrl,
+  // Read once. Even when the live document updates, cancel and tab switches
+  // must never overwrite the author's in-progress settings.
+  const [source] = useState(() =>
+    editing && (block.type === 'query' || block.props.view === 'Collection') ? readCollection(block, container) : null,
   )
-  const [view, setView] = useState<View>(
-    block.props.view === 'Content' || block.props.view === 'Link' || block.props.view === 'Comments'
-      ? block.props.view
-      : 'Card',
+  const initialId = selectedMention
+    ? unpackHmId(selectedMention.url)
+    : source?.target ??
+      (editing && block.props.url
+        ? block.props.view === 'Collection'
+          ? collectionSource(block.props.url)
+          : unpackHmId(block.props.url)
+        : null)
+  const initialView: View = selectedMention
+    ? 'Mention'
+    : block.type === 'button' || block.props.defaultOpen === 'button'
+      ? 'Button'
+      : block.type === 'query'
+        ? 'Collection'
+        : views.find((item) => item.value === block.props.view)?.value ?? 'Card'
+  const [view, setView] = useState<View>(initialView)
+  const {fields, from, viewSelector, target, title, isComment, isCollection, version, loading, chooseDocument} =
+    useEmbedTarget(initialId, resolveUrl, view === 'Collection', selectedMention?.accountUid)
+  const [settings, setSettings] = useState(() => source?.settings ?? defaultCollectionSettings())
+  const [limitEnabled, setLimitEnabled] = useState(!!settings.limit)
+  const [limit, setLimit] = useState(String(settings.limit ?? 10))
+  const invalidLimit = limitEnabled && (!Number.isSafeInteger(Number(limit)) || Number(limit) < 1)
+  const [name, setName] = useState(block.type === 'button' ? block.props.name || '' : '')
+  const [alignment, setAlignment] = useState<Alignment>(
+    block.type === 'button' && (block.props.alignment === 'center' || block.props.alignment === 'flex-end')
+      ? block.props.alignment
+      : 'flex-start',
   )
-  const [name, setName] = useState('')
-  const [alignment, setAlignment] = useState<Alignment>('flex-start')
-  const [color, setColor] = useState('#237a66')
-  const selectedView = views.find((v) => v.value === (isComment ? 'Content' : view))!
-  const mention = target && documentMentionUrl(target.id, target.id.version || version)
+  const [color, setColor] = useState(block.type === 'button' ? block.props.color || '' : '#237a66')
+  const [web, setWeb] = useState(
+    !initialId && (block.type === 'button' || (initialView === 'Link' && !!block.props.url)),
+  )
+  const [webUrl, setWebUrl] = useState(web ? block.props.url || '' : '')
+  const webInput = useRef<HTMLInputElement>(null)
+  const selectedView = views.find((v) => v.value === (!web && isComment && view !== 'Button' ? 'Content' : view))!
+  const availableViews = views.filter((v) => {
+    if (editor.commentEditor && v.value === 'Collection') return false
+    if (selectedMention && !selectedMention.allowBlocks) return v.value === 'Mention' || v.value === 'InlineLink'
+    if (selectedMention?.accountUid) return v.value === 'Mention' || v.value === 'InlineLink' || v.value === 'Button'
+    if (web) return v.value === 'Button' || v.value === 'Link'
+    return (
+      !isCollection ||
+      v.value === view ||
+      (editing && v.value === initialView) ||
+      (v.value !== 'Content' && v.value !== 'Comments')
+    )
+  })
+  // Editing an existing mention must not silently switch a pinned version to latest.
+  const preserveMention =
+    selectedMention &&
+    (selectedMention.accountUid || target?.id.version || (!initialId?.version && target?.id.id === initialId?.id))
+  const mention =
+    target && (preserveMention ? packHmId(target.id) : documentMentionUrl(target.id, target.id.version || version))
   const needsVersion = selectedView.value === 'Mention' && !mention
+  const canSave = web
+    ? /^https?:\/\//i.test(webUrl.trim()) && URL.canParse(webUrl.trim())
+    : !!target?.id.uid && !needsVersion && !(selectedView.value === 'Collection' && invalidLimit)
+  function saveButton(url: string) {
+    const label = name.trim() || (selectedMention?.accountUid ? title : '')
+    onClose({type: 'button', props: {url, name: label, alignment, color, defaultOpen: 'false'}})
+  }
   function save() {
+    if (!canSave) return
+    if (web) {
+      if (view === 'Button') return saveButton(webUrl.trim())
+      return onClose({type: 'embed', props: {url: webUrl.trim(), view: 'Link', collection: '', defaultOpen: 'false'}})
+    }
     if (!target) return
     const url = packHmId(target.id)
     // The insertion command already split any surrounding paragraph. Replace
@@ -84,17 +150,27 @@ export function EmbedSettings({
         return onClose({type: 'paragraph', content: [{type: 'link', href: url, content: title || url}]})
       case 'Mention':
         if (mention)
-          onClose({type: 'paragraph', content: [{type: 'inline-embed', link: mention, mentionKind: 'document'}]})
+          onClose({
+            type: 'paragraph',
+            content: [
+              {type: 'inline-embed', link: mention, mentionKind: selectedMention?.accountUid ? 'account' : 'document'},
+            ],
+          })
         return
       case 'Button':
-        return onClose({type: 'button', props: {url, name: name.trim(), alignment, color, defaultOpen: 'false'}})
+        return saveButton(url)
       case 'Collection':
-        return onClose({
-          type: 'query',
-          props: {style: 'List', queryIncludes: childQueryIncludes(target.id), defaultOpen: 'false'},
-        })
+        return onClose(
+          collectionBlock(
+            block,
+            source,
+            target.id,
+            {...settings, limit: limitEnabled ? Number(limit) : undefined},
+            url,
+          ),
+        )
       default:
-        return onClose({type: 'embed', props: {url, view: selectedView.value, defaultOpen: 'false'}})
+        return onClose({type: 'embed', props: {url, view: selectedView.value, collection: '', defaultOpen: 'false'}})
     }
   }
 
@@ -108,6 +184,7 @@ export function EmbedSettings({
       <PopoverAnchor virtualRef={visibleAnchor} />
       <PopoverContent
         aria-label={heading}
+        data-media-container-ignore-select=""
         contentEditable={false}
         align={editing ? 'end' : 'center'}
         sticky="always"
@@ -115,6 +192,7 @@ export function EmbedSettings({
         sideOffset={8}
         className={cn(
           'flex max-h-[calc(100dvh-24px)] w-[min(600px,calc(100vw-24px))] flex-col gap-3.5 overflow-y-auto rounded-xl p-5 text-sm shadow-xl [&>*]:shrink-0 [@media(max-height:575px)]:gap-2 [@media(max-height:575px)]:p-3',
+          selectedMention && 'link-preview-toolbar z-[10000]',
           // Radix flips to the larger side. When neither side fits, slide over
           // the anchor before making the form itself scroll.
           'data-[side=bottom]:translate-y-[min(0px,calc(var(--radix-popover-content-available-height)-100%))]',
@@ -122,7 +200,7 @@ export function EmbedSettings({
         )}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
-          from.current?.focus()
+          ;(web ? webInput : from).current?.focus()
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
@@ -142,31 +220,77 @@ export function EmbedSettings({
         onPaste={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-3">
-          <BetweenHorizontalEnd className="size-5" />
+          {selectedMention ? <AtSign className="size-5" /> : <BetweenHorizontalEnd className="size-5" />}
           <h2 className="flex-1 text-lg font-bold">{heading}</h2>
           <Button size="icon" variant="ghost" aria-label="Close" onClick={() => onClose()}>
             <X className="size-5" />
           </Button>
         </div>
-        {fields}
+        {web ? (
+          <label className="space-y-1">
+            <span>{view === 'Button' ? 'Button URL' : 'Embed link URL'}</span>
+            <Input
+              ref={webInput}
+              type="url"
+              value={webUrl}
+              onChangeText={setWebUrl}
+              placeholder="https://example.com"
+            />
+          </label>
+        ) : (
+          fields
+        )}
+        {!selectedMention?.accountUid && (selectedView.value === 'Button' || selectedView.value === 'Link') && (
+          <button type="button" className="text-brand w-fit text-sm hover:underline" onClick={() => setWeb(!web)}>
+            {web ? 'Choose a Seed document' : 'Use a web address'}
+          </button>
+        )}
+        {source && source.includes.length > 1 && (
+          <p className="text-muted-foreground text-xs">
+            This query has {source.includes.length} sources. Only its first source is shown. Switching away from
+            Collection keeps only that source.
+          </p>
+        )}
         <div className="space-y-1" ref={viewSelector}>
           <div>Show as</div>
           <SegmentedControl
             aria-label="Show as"
             value={selectedView.value}
-            options={[...views]}
+            options={availableViews}
             onChange={setView}
-            disabled={isComment}
-            className="bg-foreground/5 [&>button[aria-checked=true]]:bg-popover grid grid-cols-2 rounded-lg sm:grid-cols-4 [&>button]:justify-center [&>button]:rounded-md [&>button]:px-1 [&>button]:py-1.5 [&>button[aria-checked=true]]:font-semibold"
+            disabled={!web && isComment}
+            className={cn(
+              'bg-foreground/5 [&>button[aria-checked=true]]:bg-popover grid rounded-lg [&>button]:justify-center [&>button]:rounded-md [&>button]:px-1 [&>button]:py-1.5 [&>button[aria-checked=true]]:font-semibold',
+              availableViews.length <= 3 ? 'auto-cols-fr grid-flow-col' : 'grid-cols-2 sm:grid-cols-4',
+            )}
           />
         </div>
+        {selectedView.value === 'Collection' && (
+          <CollectionSettings
+            target={target?.id}
+            additionalSources={source?.input?.query.includes.slice(1)}
+            settings={settings}
+            onChange={setSettings}
+            limitEnabled={limitEnabled}
+            onLimitEnabled={setLimitEnabled}
+            limit={limit}
+            onLimit={setLimit}
+            invalidLimit={invalidLimit}
+          />
+        )}
         {selectedView.value === 'Button' && (
           <div className="flex flex-col gap-2 rounded-lg border p-3">
             <label className="space-y-1">
               <span>Button text</span>
-              <Input value={name} onChangeText={setName} placeholder={title} />
+              <Input value={name} onChangeText={setName} placeholder={web ? 'Button Text' : title} />
             </label>
-            <p className="text-muted-foreground text-xs">Leave empty to follow the document title when it changes.</p>
+            {!web && (
+              <p className="text-muted-foreground text-xs">
+                {selectedMention?.accountUid
+                  ? 'Leave empty to use the account name.'
+                  : 'Leave empty to follow the document title when it changes.'}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 Align
@@ -188,10 +312,10 @@ export function EmbedSettings({
                   type="color"
                   aria-label="Colour"
                   className="size-7 cursor-pointer"
-                  value={color}
+                  value={color || '#237a66'}
                   onChange={(event) => setColor(event.target.value)}
                 />
-                <span className="text-muted-foreground text-xs">{color.toUpperCase()}</span>
+                <span className="text-muted-foreground text-xs">{color ? color.toUpperCase() : 'Theme default'}</span>
               </label>
             </div>
           </div>
@@ -205,15 +329,18 @@ export function EmbedSettings({
             onCheckedChange={(expanded) => chooseDocument({...target, id: {...target.id, blockRange: {expanded}}})}
           />
         )}
-        {selectedView.value === 'Content' && target?.id.version && !target.id.blockRef && (
-          <SwitchField
-            id={switchId}
-            label="Show Latest Version"
-            aria-label="Show Latest Version"
-            checked={target.id.latest !== false}
-            onCheckedChange={(latest) => chooseDocument({...target, id: {...target.id, latest}})}
-          />
-        )}
+        {(selectedView.value === 'Content' ||
+          (selectedView.value === 'Mention' && selectedMention && !selectedMention.accountUid)) &&
+          target?.id.version &&
+          !target.id.blockRef && (
+            <SwitchField
+              id={switchId}
+              label="Show Latest Version"
+              aria-label="Show Latest Version"
+              checked={target.id.latest !== false}
+              onCheckedChange={(latest) => chooseDocument({...target, id: {...target.id, latest}})}
+            />
+          )}
         {needsVersion && target && !loading && (
           <p role="alert" className="text-destructive text-xs">
             Could not load a published version for this mention.
@@ -222,17 +349,17 @@ export function EmbedSettings({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-muted-foreground min-w-40 flex-1 text-xs">
             <p>
-              {selectedView.label}: {selectedView.help}
+              {selectedMention?.accountUid && selectedView.value === 'Mention'
+                ? 'Mention: shows the account name and links to the profile.'
+                : web && selectedView.value === 'Link'
+                  ? 'Embed link: show the web address in its own block.'
+                  : web && selectedView.value === 'Button'
+                    ? 'Button: a call to action that opens the web address.'
+                    : selectedView.label + ': ' + selectedView.help}
             </p>
-            <p>You can change the embed later.</p>
+            <p>{selectedMention ? 'You can change the mention later.' : 'You can change the embed later.'}</p>
           </div>
-          <Button
-            variant="brand"
-            size="lg"
-            className="rounded-lg px-4"
-            disabled={!target || needsVersion}
-            onClick={save}
-          >
+          <Button variant="brand" size="lg" className="rounded-lg px-4" disabled={!canSave} onClick={save}>
             {editing ? 'Save changes' : 'Insert Embed'}
           </Button>
         </div>

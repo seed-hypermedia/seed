@@ -2,12 +2,12 @@ import {describe, expect, it, vi} from 'vitest'
 import {getSlashMenuItems} from './slash-menu-items'
 
 describe('getSlashMenuItems', () => {
-  it('omits New document when inline draft creation is unavailable', () => {
+  it('omits Document when inline draft creation is unavailable', () => {
     const items = getSlashMenuItems({
       docId: {id: 'hm://uid/private', uid: 'uid', path: ['private'], version: null, blockRef: null} as any,
     })
 
-    expect(items.find((item) => item.name === 'New document')).toBeUndefined()
+    expect(items.find((item) => item.name === 'Document')).toBeUndefined()
   })
   it('keeps the cursor in a newly inserted code block', () => {
     const currentBlock = {id: 'block-1', content: []}
@@ -36,7 +36,7 @@ describe('getSlashMenuItems', () => {
     expect(editor._tiptapEditor.view.dispatch).toHaveBeenCalledWith('scroll-tr')
   })
 
-  it('inserts New document draft embed without focusing/selecting the editor block', async () => {
+  it('inserts Document draft embed without focusing/selecting the editor block', async () => {
     const currentBlock = {id: 'block-1', content: [{type: 'text', text: '/'}]}
     const editor = {
       getTextCursorPosition: vi.fn(() => ({block: currentBlock})),
@@ -51,10 +51,17 @@ describe('getSlashMenuItems', () => {
     }
     const onCreateInlineDraft = vi.fn().mockResolvedValue({draftId: 'draft-1', draftPath: ['parent', '-draft-1']})
 
-    const item = getSlashMenuItems({
+    const items = getSlashMenuItems({
       docId: {id: 'hm://uid/parent', uid: 'uid', path: ['parent'], version: null, blockRef: null} as any,
       onCreateInlineDraft,
-    }).find((item) => item.name === 'New document')
+    })
+    expect(items.filter((item) => item.group === 'New').map((item) => [item.name, item.hint])).toEqual([
+      ['Document', 'Create a new document here'],
+      ['Collection', 'Documents inside, or a live view of others'],
+      ['Embed', 'Insert a Hypermedia Embed'],
+    ])
+    expect(items.some((item) => ['Card', 'Query', 'New document'].includes(item.name))).toBe(false)
+    const item = items.find((item) => item.name === 'Document')
 
     await item!.execute(editor as any)
 

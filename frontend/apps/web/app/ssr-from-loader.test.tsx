@@ -13,6 +13,7 @@ import {hydrate, QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {ResourcePage} from '@shm/ui/resource-page-common'
 import {TooltipProvider} from '@shm/ui/tooltip'
 import {hmId} from '@shm/shared'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {createElement} from 'react'
 import {renderToString} from 'react-dom/server'
@@ -57,7 +58,6 @@ vi.mock('@shm/shared/document-utils', async (importOriginal) => {
   return {...actual, prepareHMDocument: (doc: unknown) => doc}
 })
 vi.mock('./utils/discovery', () => ({discoverDocument: async () => null}))
-vi.mock('@shm/editor/ssr-render', () => ({renderDocumentToHTML: () => ''}))
 vi.mock('./site-config.server', () => ({
   getConfig: async () => ({registeredAccountUid: SITE_UID}),
   getServiceConfig: async () => null,
@@ -183,6 +183,59 @@ async function renderThroughLoader(routeId: UnpackedHypermediaId) {
 }
 
 describe('SSR through the loader', () => {
+  it('prefetches a Collection under the renderer key and serves its rows on the first request', async () => {
+    const source = hmId(OTHER_UID, {path: ['assets']})
+    const doc = makeDocument({uid: SITE_UID, path: ['guide'], version: 'v1', name: 'Guide'})
+    const sort = [{term: 'created', reverse: true}]
+    const filters = [{type: 'Author' as const, uid: OTHER_UID}]
+    doc.content = [
+      {
+        block: {
+          id: 'assets01',
+          type: 'Embed',
+          link: source.id + '?v=old#block',
+          attributes: {
+            view: 'Collection',
+            collection: {mode: 'Children', style: 'List', columnCount: 3, banner: false, limit: 3, sort, filters},
+          },
+        },
+      },
+    ]
+    daemon.putDocument(doc)
+    const request = daemon.request.bind(daemon)
+    const logo = makeDocument({uid: OTHER_UID, path: ['assets', 'logo'], version: 'v2', name: 'Studio logo'})
+    const spy = vi.spyOn(daemon, 'request').mockImplementation(async (name, input) => {
+      if (name !== 'QueryBlock') return request(name, input)
+      return {
+        in: source,
+        queryTargetName: 'Assets',
+        results: [
+          {
+            ...logo,
+            type: 'document',
+            id: hmId(OTHER_UID, {path: ['assets', 'logo']}),
+            path: ['assets', 'logo'],
+            sortTime: new Date(logo.updateTime as string),
+            breadcrumbs: [],
+            activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: logo.updateTime, isUnread: false},
+          },
+        ],
+        interactionSummaries: {},
+        accountsMetadata: {},
+      }
+    })
+    const {payload} = await renderThroughLoader(hmId(SITE_UID, {path: ['guide'], latest: true}))
+    const input = {query: {includes: [{space: OTHER_UID, path: 'assets', mode: 'Children'}], sort, filters, limit: 3}}
+    expect(spy).toHaveBeenCalledWith('QueryBlock', input)
+    expect(spy).not.toHaveBeenCalledWith('Resource', expect.objectContaining({id: source.id}))
+    expect(payload.dehydratedState?.queries.map((entry) => entry.queryKey)).toContainEqual([
+      queryKeys.QUERY_BLOCK,
+      input,
+    ])
+    expect(payload.ssrContentHTML).toContain('Studio logo')
+    expect(payload.ssrContentHTML).not.toContain('data-ssr-error')
+  })
+
   it('renders a plain document from the loader dehydrated state', async () => {
     daemon.putDocument(makeDocument({uid: SITE_UID, path: ['guide'], version: 'v1', name: 'The Guide'}))
 

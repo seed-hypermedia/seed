@@ -157,6 +157,18 @@ func TestNavigationCards(t *testing.T) {
 		"latest Cards in reading order, nested included, once per document, escapes kept; pinned, Content, comment and text links excluded")
 }
 
+func collectionEmbed(id, link string) *documents.Block {
+	return &documents.Block{
+		Id:   id,
+		Type: "Embed",
+		Link: link,
+		Attributes: must.Do2(structpb.NewStruct(map[string]any{
+			"view":       "Collection",
+			"collection": map[string]any{"mode": "Children", "style": "Card", "columnCount": 3, "banner": false},
+		})),
+	}
+}
+
 func TestNavigationCardsFromQueries(t *testing.T) {
 	alice := coretest.NewTester("alice").Account
 	space := alice.PublicKey.String()
@@ -187,6 +199,12 @@ func TestNavigationCardsFromQueries(t *testing.T) {
 			map[string]any{"space": "erin", "path": "/b", "mode": "Children"},
 		)}},
 		{"none", &documents.Block{Type: "Query", Attributes: query()}},
+		{"local", collectionEmbed("local", "hm://"+space+"/assets?v=old#block")},
+		{"duplicate", collectionEmbed("duplicate", "hm://bob/notes")},
+		{"own", collectionEmbed("own", string(id))},
+		{"bad", collectionEmbed("bad", "hm:///path")},
+		{"comment", collectionEmbed("comment", "hm://c/comment")},
+		{"space", collectionEmbed("space", "hm://carol")},
 	}
 	left := ""
 	for _, b := range blocks {
@@ -196,10 +214,13 @@ func TestNavigationCardsFromQueries(t *testing.T) {
 		left = b.id
 	}
 
+	must.Do(doc.MoveBlock("nested", "local", ""))
+	must.Do(doc.ReplaceBlock(collectionEmbed("nested", "hm://carol/books?l#chapter")))
+
 	loaded := must.Do2(New(id, cclock.New()))
 	c := must.Do2(doc.SignChange(alice))
 	must.Do(loaded.ApplyChange(c.CID, c.Decoded))
-	require.Equal(t, []string{"hm://" + space + "/guides", "hm://bob/notes"}, loaded.NavigationCards(),
+	require.Equal(t, []string{"hm://" + space + "/guides", "hm://bob/notes", "hm://" + space + "/assets", "hm://carol/books"}, loaded.NavigationCards(),
 		"a Query with one include naming a path is a Card to that path, in this space when none is named; "+
 			"queries of this document, of a space root, without a path, or with several includes are not")
 }
@@ -566,6 +587,15 @@ func TestIsCollection(t *testing.T) {
 	}
 
 	notes := blob.IRI("hm://" + space + "/notes")
+
+	t.Run("single inline self-collection stays a document", func(t *testing.T) {
+		doc := load(notes, func(dm *Document) {
+			must.Do(dm.MoveBlock("list", "", ""))
+			must.Do(dm.ReplaceBlock(collectionEmbed("list", string(notes))))
+		})
+		require.False(t, doc.IsCollection())
+		require.Empty(t, doc.NavigationCards())
+	})
 
 	t.Run("single self-query block is a Collection", func(t *testing.T) {
 		doc := load(notes, func(dm *Document) {
