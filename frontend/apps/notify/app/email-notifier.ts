@@ -56,6 +56,7 @@ import {captureErrorReport} from './sentry'
 import {getDiscussionNotificationReason, getNotificationDeliveryKind} from './notification-routing'
 import type {NotificationDeliveryKind} from './notification-routing'
 import {persistNotificationsForInboxAccounts} from './notification-persistence'
+import {resolveEmbeddedCommentAuthorUids} from './embedded-comment-authors'
 import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
 import {grpcClient, requestAPI} from './notify-request'
@@ -1705,6 +1706,14 @@ async function evaluateNewCommentForNotifications(
 
   // Get all mentioned users in this comment
   const mentionedUsers = extractMentionedAccountUidsFromComment(comment)
+  // Embedding someone's comment addresses them as a mention does, so its author is notified the same way.
+  const embeddedCommentAuthors = await resolveEmbeddedCommentAuthorUids(comment.content, async (commentId) => {
+    const embeddedComment = await requestAPI('Comment', commentId)
+    if (!embeddedComment?.author) return null
+    const resolvedAuthor = await resolveNotificationAccount((uid) => requestAPI('Account', uid), embeddedComment.author)
+    return resolvedAuthor.uid
+  })
+  for (const authorUid of embeddedCommentAuthors) mentionedUsers.add(authorUid)
   const resolvedNames = await resolveContentReferenceNames(comment.content)
 
   // Get the parent comment author for reply notifications
@@ -1734,6 +1743,7 @@ async function evaluateNewCommentForNotifications(
     targetAuthorUids,
     parentCommentAuthor,
     mentionedAccountUids: Array.from(mentionedUsers),
+    embeddedCommentAuthorUids: Array.from(embeddedCommentAuthors),
     candidateSubscriptions: allSubscriptions.length,
   })
 
