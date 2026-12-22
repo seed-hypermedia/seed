@@ -40,6 +40,16 @@
             },
             "description": "Show the content, a card, comments, a link or a live collection."
           },
+          "size": {
+            "value": {
+              "anyOf": [
+                "S",
+                "M",
+                "L"
+              ]
+            },
+            "description": "Display size for the Card view. Defaults to M."
+          },
           "collection": {
             "value": {
               "type": "hm://hyper.media/struct",

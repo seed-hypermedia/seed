@@ -357,6 +357,10 @@ export const HMBlockFileSchema = z
   })
   .strict()
 
+export const HMBlockDisplaySizeSchema = z.enum(['S', 'M', 'L'])
+export type HMBlockDisplaySize = z.infer<typeof HMBlockDisplaySizeSchema>
+const optionalDisplaySize = HMBlockDisplaySizeSchema.optional().catch(undefined)
+
 export const HMBlockButtonAlignmentSchema = z
   .union([z.literal('flex-start'), z.literal('center'), z.literal('flex-end')])
   .optional()
@@ -371,6 +375,7 @@ export const HMBlockButtonSchema = z
         ...parentBlockAttributes,
         name: z.string().optional(),
         alignment: HMBlockButtonAlignmentSchema,
+        size: optionalDisplaySize,
         color: z
           .string()
           .regex(/^#[0-9a-f]{6}$/i)
@@ -393,6 +398,7 @@ export const HMBlockEmbedSchema = z
       .object({
         ...parentBlockAttributes,
         view: HMEmbedViewSchema.optional(),
+        size: optionalDisplaySize,
         collection: z.lazy(() => HMCollectionSettingsSchema).optional(),
         // References a child draft while it is unpublished; stripped at the publish boundary.
         draftId: z.string().optional(),
@@ -520,6 +526,7 @@ export type HMPublishableBlockButton = {
   text?: string | undefined
   link: string
   alignment?: 'center' | 'flex-start' | 'flex-end' | undefined
+  size?: HMBlockDisplaySize
   children?: HMPublishableBlock[]
 }
 
@@ -528,6 +535,7 @@ export type HMPublishableBlockEmbed = {
   type: 'Embed'
   link: string
   view?: HMEmbedView | undefined
+  size?: HMBlockDisplaySize
   collection?: HMCollectionSettings
   children?: HMPublishableBlock[]
 }

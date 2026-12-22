@@ -10,6 +10,7 @@ import {cn} from '@shm/ui/utils'
 import {AtSign, BetweenHorizontalEnd, X} from 'lucide-react'
 import {type RefObject, useEffect, useId, useMemo, useState, useCallback, useRef} from 'react'
 import type {PartialBlock} from './blocknote/core'
+import {blockSizeOptions, readBlockSize} from './block-size'
 import {readCollection, collectionBlock} from './collection-model'
 import {CollectionSettings} from './collection-settings'
 import {useEditorPopover} from './blocknote/react/EditorPopover'
@@ -155,6 +156,7 @@ function EmbedSettings({
   const [limitEnabled, setLimitEnabled] = useState(!!settings.limit)
   const [limit, setLimit] = useState(String(settings.limit ?? 10))
   const invalidLimit = limitEnabled && (!Number.isSafeInteger(Number(limit)) || Number(limit) < 1)
+  const [size, setSize] = useState(() => readBlockSize(block.props.size))
   const [name, setName] = useState(block.type === 'button' ? block.props.name || '' : '')
   const [alignment, setAlignment] = useState<Alignment>(
     block.type === 'button' && (block.props.alignment === 'center' || block.props.alignment === 'flex-end')
@@ -212,6 +214,7 @@ function EmbedSettings({
             url,
             name: name.trim() || (selectedMention?.accountUid ? title : ''),
             alignment,
+            size: size ?? '',
             color,
             defaultOpen: 'false',
           },
@@ -226,7 +229,16 @@ function EmbedSettings({
           url,
         )
       default:
-        return {type: 'embed', props: {url, view: selectedView.value, collection: '', defaultOpen: 'false'}}
+        return {
+          type: 'embed',
+          props: {
+            url,
+            view: selectedView.value,
+            size: selectedView.value === 'Card' ? size ?? '' : '',
+            collection: '',
+            defaultOpen: 'false',
+          },
+        }
     }
   }
 
@@ -251,6 +263,19 @@ function EmbedSettings({
     }
     onClose()
   }
+
+  const sizeControl = (
+    <div className="flex items-center gap-2">
+      Size
+      <SegmentedControl
+        aria-label="Size"
+        value={size ?? 'M'}
+        options={blockSizeOptions}
+        onChange={change(setSize)}
+        className="grid grid-cols-3 [&>button]:min-w-8 [&>button]:justify-center [&>button]:px-2"
+      />
+    </div>
+  )
 
   return (
     <Popover
@@ -347,6 +372,7 @@ function EmbedSettings({
             )}
           />
         </div>
+        {selectedView.value === 'Card' && <div className="rounded-lg border p-3">{sizeControl}</div>}
         {selectedView.value === 'Collection' && (
           <CollectionSettings
             target={target?.id}
@@ -373,7 +399,8 @@ function EmbedSettings({
                   : 'Leave empty to follow the document title when it changes.'}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              {sizeControl}
               <div className="flex items-center gap-2">
                 Align
                 <SegmentedControl

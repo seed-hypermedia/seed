@@ -4,6 +4,10 @@ summary: An embed uses an hm:// link to show content, a card, a discussion, a pl
 ---
 An **embed block** shows another Hypermedia resource in place. `link` is required and is an `hm://` URL. It may pin a [version](../protocol/documents.md) with `?v=`, follow the latest with `&l`, and narrow the target to a block (`#id`), a block with its children (`#id+`) or a text range (`#id[start:end]`); see [URLs](../protocol/urls.md). The [embed view](./embed-view.md) is one of `Content`, `Card`, `Comments`, `Link` or `Collection`. A block [comment](../protocol/comments.md) is a comment whose body starts with an Embed of the quoted block. Renderers detect cycles and fall back to a link. <!-- id:JhjWHYAl -->
 
+# Card size
+
+For the `Card` view, set `attributes.size` to `S`, `M` or `L` to change the spacing, thumbnail and text size. Cards without a size use `M`. Other views ignore this setting.
+
 # Live collections
 
 With `attributes.view` set to `Collection`, the embed lists documents under the address in `link`. It always uses the current results for the whole document, even when the link includes a version or block reference. Linking to the containing document lists its own children. A collection embed can be the only block on a page and the page still uses the ordinary document layout.

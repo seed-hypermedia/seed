@@ -502,6 +502,49 @@ test.describe('Document embed settings', () => {
     })
   }
 
+  for (const view of ['Card', 'Button']) {
+    test(`resizes the ${view} live, remembers its size and undoes the change`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'embedCard'})
+      const form = page.getByRole('dialog', {name: 'Edit Embed'})
+      const edit = async (button: boolean) => {
+        await page.getByRole('button', {name: button ? 'Button options' : 'Subdocument options'}).click()
+        await page.getByRole('menuitem', {name: button ? 'Edit button' : 'Edit embed'}).click()
+      }
+      const button = view === 'Button'
+      if (button) {
+        await edit(false)
+        await form.getByRole('radio', {name: 'Button'}).click()
+        await form.getByRole('button', {name: 'Done'}).click()
+      }
+      const face = button
+        ? page.getByRole('button', {name: 'Projects', exact: true})
+        : page.locator('.block-embed[data-view="Card"]')
+      await expect(face).toBeVisible()
+      const height = async () => (await face.boundingBox())!.height
+      const medium = await height()
+      await edit(button)
+      const sizes = form.getByRole('radiogroup', {name: 'Size', exact: true})
+      const option = (name: string) => sizes.getByRole('radio', {name, exact: true})
+      await expect(sizes.getByRole('radio')).toHaveText(['S', 'M', 'L'])
+      await expect(option('M')).toBeChecked()
+      await option('S').click()
+      await expect.poll(height).toBeLessThan(medium)
+      await option('M').click()
+      await expect.poll(height).toBe(medium)
+      await option('L').click()
+      await expect.poll(height).toBeGreaterThan(medium)
+      await page.keyboard.press('Escape')
+      await expect(form).toBeHidden()
+      expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.props.size)).toBe('L')
+      await edit(button)
+      await expect(option('L')).toBeChecked()
+      await form.getByRole('button', {name: 'Done'}).click()
+      await expect(page.locator('.ProseMirror').first()).toBeFocused()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect.poll(height).toBe(medium)
+    })
+  }
+
   test('keeps Button options at the right edge of the row for every alignment', async ({page}) => {
     await setupRealEditor(page, {fixture: 'empty'})
     const row = page.locator('[data-content-type="button"]')

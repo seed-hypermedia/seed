@@ -1,4 +1,4 @@
-import type {HMBlockImage} from '@seed-hypermedia/client/hm-types'
+import type {HMBlockDisplaySize, HMBlockImage} from '@seed-hypermedia/client/hm-types'
 import {
   HMAccountsMetadata,
   HMDocumentInfo,
@@ -279,33 +279,69 @@ export function documentCardContainerClassName({
   )
 }
 
+// Keep the menu and counts at their usual hit sizes in every layout.
+const embedCardSizes = {
+  S: {
+    row: 'gap-3 p-3',
+    thumbnail: 'size-8',
+    cover: '@md:h-11 @md:w-24',
+    icon: 'size-4',
+    title: 'text-sm!',
+    summary: 'mt-1 text-xs!',
+  },
+  M: {
+    row: 'gap-4 p-4',
+    thumbnail: 'size-10',
+    cover: '@md:h-14 @md:w-32',
+    icon: 'size-5',
+    title: 'text-base!',
+    summary: 'mt-2 text-sm!',
+  },
+  L: {
+    row: 'gap-5 p-5',
+    thumbnail: 'size-14',
+    cover: '@md:h-20 @md:w-40',
+    icon: 'size-7',
+    title: 'text-xl!',
+    summary: 'mt-2 text-base!',
+  },
+} satisfies Record<HMBlockDisplaySize, Record<string, string>>
+
 /** Left-hand thumbnail for a document card: wide cover, square icon, or the document type placeholder. */
 export function DocumentCardThumbnail({
   coverImage,
   iconImage,
   kind = 'document',
   variant = 'row',
+  embedSize = 'M',
 }: {
   coverImage?: string
   iconImage?: string
   /** Picks the placeholder icon when no image is available. */
   kind?: DocumentKind
   variant?: 'row' | 'banner' | 'compact' | 'embed'
+  embedSize?: HMBlockDisplaySize
 }) {
   const imageUrl = useImageUrl()
   if (variant === 'compact' || variant === 'embed') {
     const image = coverImage || iconImage
+    const styles = embedCardSizes[embedSize]
     return (
       <div
         className={cn(
-          'bg-accent flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg',
-          variant === 'embed' && coverImage && '@md:h-14 @md:w-32',
+          'bg-accent flex shrink-0 items-center justify-center overflow-hidden rounded-lg',
+          styles.thumbnail,
+          variant === 'embed' && coverImage && styles.cover,
         )}
       >
         {image ? (
           <img src={imageUrl(image, 'S')} alt="" className="size-full object-cover" />
         ) : (
-          <DocumentKindIcon kind={kind} className="text-primary dark:text-brand-4 size-5" strokeWidth={1.5} />
+          <DocumentKindIcon
+            kind={kind}
+            className={cn('text-primary dark:text-brand-4', styles.icon)}
+            strokeWidth={1.5}
+          />
         )}
       </div>
     )
@@ -351,6 +387,7 @@ export function DocumentCardShell({
   interactive = false,
   hasCover = false,
   compact = false,
+  embedSize = 'M',
   thumbnail,
   title,
   summary,
@@ -362,6 +399,7 @@ export function DocumentCardShell({
   interactive?: boolean
   hasCover?: boolean
   compact?: boolean
+  embedSize?: HMBlockDisplaySize
   thumbnail: ReactNode
   title: ReactNode
   summary?: ReactNode
@@ -382,7 +420,7 @@ export function DocumentCardShell({
         interactive && 'cursor-pointer',
         // Stack items vertically in narrow containers like grid items.
         // Switch to horizontal once the card has room.
-        compact ? 'flex-row items-center gap-4 p-4' : 'flex-col @md:flex-row @md:items-center',
+        compact ? ['flex-row items-center', embedCardSizes[embedSize].row] : 'flex-col @md:flex-row @md:items-center',
         wrapActions && 'flex-wrap gap-y-2',
         hasCover && !compact && '@md:items-stretch',
       )}
@@ -452,6 +490,7 @@ export function DocumentCard({
   details,
   actionDetails,
   embedded = false,
+  embedSize = 'M',
   menu,
   showCommentAction = true,
   relocationOrigin,
@@ -485,6 +524,7 @@ export function DocumentCard({
   showCommentAction?: boolean
   /** Card embeds keep counts and actions beside the text in both viewing and editing modes. */
   embedded?: boolean
+  embedSize?: HMBlockDisplaySize
   menu?: ReactNode
   relocationOrigin?: DocumentCardActionOrigin
 }) {
@@ -552,7 +592,7 @@ export function DocumentCard({
   const titleClassName = cn(
     'text-foreground font-sans leading-tight! font-bold',
     banner ? 'block text-2xl' : 'line-clamp-2 text-lg',
-    embedded && 'text-base!',
+    embedded && embedCardSizes[embedSize].title,
   )
   const title = resolvedMetadata?.name
   // Raised above the card's stretched link so the lock's tooltip can be pointed at.
@@ -568,10 +608,12 @@ export function DocumentCard({
     <DocumentCardShell
       interactive={navigateProp}
       compact={embedded}
+      embedSize={embedSize}
       hasCover={!!coverImage}
       thumbnail={
         <DocumentCardThumbnail
           variant={embedded ? 'embed' : banner ? 'banner' : 'row'}
+          embedSize={embedSize}
           coverImage={coverImage}
           iconImage={iconImage}
           kind={getDocumentKind({metadata: resolvedMetadata, isCollection, visibility: resolvedVisibility})}
@@ -605,7 +647,7 @@ export function DocumentCard({
           <p
             className={cn(
               'text-muted-foreground mt-2 line-clamp-2 font-sans',
-              embedded ? 'text-sm!' : !banner && 'text-sm',
+              embedded ? embedCardSizes[embedSize].summary : !banner && 'text-sm',
             )}
           >
             {textContent}

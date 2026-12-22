@@ -1,4 +1,4 @@
-import type {HMBlockChildrenType, HMBlockTextAlignment, HMEmbedView} from './hm-types'
+import type {HMBlockChildrenType, HMBlockDisplaySize, HMBlockTextAlignment, HMEmbedView} from './hm-types'
 
 export type EditorBlock =
   | EditorParagraphBlock
@@ -105,7 +105,7 @@ export interface EditorFileBlock extends EditorBaseBlock {
 
 export interface EditorButtonBlock extends EditorBaseBlock {
   type: 'button'
-  props: MediaBlockProps & {color?: string}
+  props: MediaBlockProps & {color?: string; size?: HMBlockDisplaySize | ''}
   content: Array<HMInlineContent>
 }
 
@@ -113,6 +113,7 @@ export interface EditorEmbedBlock extends EditorBaseBlock {
   type: 'embed'
   props: EditorBlockProps & {
     view: HMEmbedView
+    size?: HMBlockDisplaySize | ''
     /** JSON-encoded HMCollectionSettings for the Collection view. */
     collection?: string
     url: string

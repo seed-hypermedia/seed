@@ -38,6 +38,7 @@ import {
   useState,
 } from 'react'
 import {createPortal} from 'react-dom'
+import {blockSizeProp, readBlockSize} from './block-size'
 import {canEditBlock} from './block-menu'
 import {BlockSelectionWrapper, isBlockSelected} from './block-selection-wrapper'
 import {selectBlockNodeById} from './block-utils'
@@ -69,6 +70,7 @@ export const EmbedBlock = createReactBlockSpec({
       values: ['Content', 'Card', 'Comments', 'Link', 'Collection'],
       default: 'Content',
     },
+    size: blockSizeProp,
     collection: {default: ''},
     draftId: {
       default: '',
@@ -470,6 +472,7 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
               attributes: {
                 childrenType: 'Group',
                 view: HMEmbedViewSchema.parse(block.props.view),
+                size: readBlockSize(block.props.size),
               },
               annotations: [],
               link: block.props.url,

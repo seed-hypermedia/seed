@@ -46,6 +46,16 @@
             },
             "description": "Alternative label for the button."
           },
+          "size": {
+            "value": {
+              "anyOf": [
+                "S",
+                "M",
+                "L"
+              ]
+            },
+            "description": "Button size. Defaults to M."
+          },
           "alignment": {
             "value": {
               "type": "hm://hyper.media/block/button-alignment"

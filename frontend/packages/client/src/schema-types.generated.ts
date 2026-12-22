@@ -131,6 +131,8 @@ export type HMBlockButton = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** Alternative label for the button. */
     name?: string
+    /** Button size. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
     /** Horizontal position of the button in its column. */
     alignment?: HMBlockButtonAlignment
   } & {[key: string]: unknown}
@@ -229,6 +231,8 @@ export type HMBlockEmbed = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** Show the content, a card, comments, a link or a live collection. */
     view?: HMBlockEmbedView
+    /** Display size for the Card view. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
     /** Settings for the `Collection` view. The embed link supplies the source document. */
     collection?: {
       /** `Children` lists direct children of the path; `AllDescendants` lists everything below it. */

@@ -238,6 +238,7 @@ export function BlockEmbedCard({
         navigate={openOnClick && !titleLinkOnly}
         titleLinkOnly={titleLinkOnly}
         embedded
+        embedSize={block.attributes.size}
         menu={menu}
         relocationOrigin={relocationOrigin}
         showSummary

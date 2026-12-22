@@ -10,6 +10,7 @@ import type {
 } from './editor-types'
 import {
   getSupportedHMQueryFilters,
+  HMBlockDisplaySizeSchema,
   isSurrogate,
   type HMAnnotation,
   type HMBlock,
@@ -192,6 +193,10 @@ export function hmBlockToEditorBlock(block: HMBlock): EditorBlock {
         if (value !== undefined && key !== 'textAlignment') {
           if (key === 'collection' && out.type === 'embed') {
             if (attributes.view === 'Collection') out.props.collection = JSON.stringify(value)
+          } else if (key === 'size' && (out.type === 'button' || out.type === 'embed')) {
+            // Files use this key for bytes. Only buttons and Card embeds use a display size.
+            const size = HMBlockDisplaySizeSchema.safeParse(value)
+            if (size.success && (out.type === 'button' || attributes.view === 'Card')) out.props.size = size.data
           } else if (key == 'width' || key == 'size') {
             if (typeof value == 'number') {
               ;(out.props as any)[key] =

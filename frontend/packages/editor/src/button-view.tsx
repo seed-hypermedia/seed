@@ -5,6 +5,7 @@ import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {SizableText} from '@shm/ui/text'
 import {cn} from '@shm/ui/utils'
+import {readBlockSize} from './block-size'
 import {canEditBlock} from './block-menu'
 import {BlockActions} from './embed-actions'
 import type {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
@@ -56,6 +57,7 @@ export function ButtonBlockView({
   const canEditButton = canEditBlock(editor, canEdit)
   const url = block.props.url
   const showActions = canEditButton || !!url
+  const size = readBlockSize(block.props.size)
   const color = block.props.color
   // In read/view mode navigate to the URL. In edit mode the <button> face
   // swallows the mousedown before ProseMirror (tiptap NodeView.stopEvent), so
@@ -85,13 +87,16 @@ export function ButtonBlockView({
       >
         <Button
           variant="brand"
-          size="lg"
-          className="w-auto max-w-full justify-center border-none border-transparent text-center select-none"
+          size={size === 'S' ? 'sm' : 'lg'}
+          className={cn(
+            'w-auto max-w-full justify-center border-none border-transparent text-center select-none',
+            size === 'L' && 'h-12 px-8',
+          )}
           style={color ? {backgroundColor: color} : undefined}
           onClick={handleClick}
         >
           <SizableText
-            size="lg"
+            size={size === 'S' ? 'sm' : size === 'L' ? 'xl' : 'lg'}
             style={color ? {color: buttonTextColor(color)} : undefined}
             className="truncate text-center font-sans font-bold text-white"
           >

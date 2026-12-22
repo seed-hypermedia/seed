@@ -76,7 +76,7 @@ export function collectionBlock(
   if (block.type !== 'query')
     return {
       type: 'embed' as const,
-      props: {view: 'Collection', url, collection: JSON.stringify(settings), defaultOpen: 'false'},
+      props: {view: 'Collection', url, collection: JSON.stringify(settings), size: '', defaultOpen: 'false'},
     }
   const includes = source?.includes ?? []
   const sameTarget = source?.target?.id === id.id

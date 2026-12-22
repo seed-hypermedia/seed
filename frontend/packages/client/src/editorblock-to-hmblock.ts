@@ -292,6 +292,7 @@ export function editorBlockToHMBlock(editorBlock: EditorBlock): HMBlock {
   if (blockButton && editorBlock.type == 'button') {
     if (editorBlock.props.url) blockButton.link = editorBlock.props.url
     if (editorBlock.props.name) blockButton.attributes.name = editorBlock.props.name
+    if (editorBlock.props.size) blockButton.attributes.size = editorBlock.props.size
     if (editorBlock.props.color) blockButton.attributes.color = editorBlock.props.color
     if (editorBlock.props.alignment)
       blockButton.attributes.alignment = HMBlockButtonAlignmentSchema.parse(editorBlock.props.alignment)
@@ -307,6 +308,7 @@ export function editorBlockToHMBlock(editorBlock: EditorBlock): HMBlock {
     block.text = '' // for some reason the text was being set to " " but it should be "" according to the schema
     if (editorBlock.props.url) blockEmbed.link = editorBlock.props.url
     if (editorBlock.props.view) blockEmbed.attributes.view = editorBlock.props.view
+    if (editorBlock.props.view === 'Card' && editorBlock.props.size) blockEmbed.attributes.size = editorBlock.props.size
     if (editorBlock.props.view === 'Collection' && editorBlock.props.collection) {
       const settings = decodeCollectionSettings(editorBlock.props.collection)
       if (settings !== undefined) blockEmbed.attributes.collection = settings

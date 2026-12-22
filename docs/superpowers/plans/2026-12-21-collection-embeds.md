@@ -366,8 +366,8 @@ await expect(page.getByTestId('hm-link-preview')).toHaveCount(0)
       reader navigation and editor selection. Keep the button and menu trigger separate.
 - [ ] Reuse the Button panel for insertion and editing. Initialize state from the real Button props. Preserve the
       existing colour when present, use the theme default for previously uncoloured buttons, and keep an empty label
-      empty in storage. Show the live-title helper, Left / Center / Right alignment and Colour with its hex value.
-      **Size is deferred.**
+      empty in storage. Show the live-title helper, Left / Center / Right alignment and Colour with its hex value. Card
+      and Button share a Size selector with S, M and L. Existing blocks default to M.
 - [ ] Route the existing Button insertion entry to the same form with Button selected. For ordinary web links keep an
       editable URL and custom label in that shell. Do not require a Seed space or offer document-only actions for
       external targets. Suppress the old floating editor only where the new one owns the block. Leave inline Link,

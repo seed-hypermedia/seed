@@ -142,6 +142,46 @@ describe('compareBlocksWithMap', () => {
     expect(compareBlocksWithMap(map, [block], '').changes).toHaveLength(1)
   })
 
+  it.each(['embed', 'button'] as const)('round-trips %s sizes and publishes size-only changes', (type) => {
+    const make = (size: 'S' | 'M' | 'L' | ''): EditorBlock => {
+      const base = {id: 'projects', children: [], content: []}
+      const url = 'hm://studio/Projects'
+      return type === 'embed'
+        ? {...base, type, props: {url, view: 'Card', size}}
+        : {...base, type, props: {url, name: 'Visit', alignment: 'center', size}}
+    }
+    const original = editorBlockToHMBlock(make(''))
+    expect(original).not.toHaveProperty('attributes.size')
+    const map = createBlocksMap([{block: original, children: []}], '')
+    expect(compareBlocksWithMap(map, [make('')], '').changes).toEqual([])
+    for (const size of ['S', 'M', 'L'] as const) {
+      const sized = make(size)
+      const published = editorBlockToHMBlock(sized)
+      expect(hmBlockToEditorBlock(published).props).toMatchObject({size})
+      const {changes} = compareBlocksWithMap(map, [sized], '')
+      const payload = HMPrepareDocumentChangeInputSchema.parse({
+        account: 'studio',
+        path: '/page',
+        changes: documentChangesToPlain(changes),
+      })
+      expect(payload.changes).toMatchObject([{op: {case: 'replaceBlock', value: {attributes: {size}}}}])
+    }
+  })
+
+  it('keeps file sizes numeric and excludes display sizes from other embed views', () => {
+    const base = {id: 'item', children: [], content: []}
+    const file = editorBlockToHMBlock({...base, type: 'file', props: {url: 'ipfs://file', size: '4096'}})
+    expect(file).toMatchObject({attributes: {size: 4096}})
+    expect(hmBlockToEditorBlock(file).props).toMatchObject({size: '4096'})
+
+    const content = editorBlockToHMBlock({
+      ...base,
+      type: 'embed',
+      props: {url: 'hm://studio/Projects', view: 'Content', size: 'L'},
+    })
+    expect(content).not.toHaveProperty('attributes.size')
+  })
+
   it('keeps a custom button colour across publication and detects colour-only changes', () => {
     const button = (color: string): EditorBlock => ({
       type: 'button',
