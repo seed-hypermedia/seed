@@ -441,20 +441,21 @@ function renderRecording(rawPath, mp4Path, runRecords, recordingStart) {
   const assPath = mp4Path + '.ass'
   writeFileSync(assPath, header.concat(events).join('\n') + '\n')
   // Filter chain: normalize PTS to start at 0, render subtitles, scale down.
-  // In a filter_script, filters are separated by , (newlines are whitespace).
-  const filterScriptPath = mp4Path + '.filters.txt'
+  // Passed inline with -vf: ffmpeg 7.1+ dropped -filter_script. ffmpeg runs in the subtitle's
+  // directory so no drive-letter path has to survive filtergraph escaping; on Windows libass finds
+  // the font through fontconfig instead of fontsdir.
+  const fontsDir = process.platform === 'win32' ? '' : `:fontsdir=${escapeFilterPath(fontDir)}`
   const filterChain = [
     'setpts=PTS-STARTPTS',
-    `subtitles=filename=${escapeFilterPath(assPath)}:fontsdir=${escapeFilterPath(fontDir)}`,
+    `subtitles=filename=${escapeFilterPath(path.basename(assPath))}${fontsDir}`,
     'scale=w=1280:h=-2',
   ].join(',')
-  writeFileSync(filterScriptPath, filterChain + '\n')
   const args = [
     '-y',
     '-i',
     rawPath,
-    '-filter_script:v',
-    filterScriptPath,
+    '-vf',
+    filterChain,
     '-pix_fmt',
     'yuv420p',
     '-c:v',
@@ -465,7 +466,11 @@ function renderRecording(rawPath, mp4Path, runRecords, recordingStart) {
     '+faststart',
     mp4Path,
   ]
-  const out = spawnSync(ffmpegBin, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
+  const out = spawnSync(ffmpegBin, args, {
+    cwd: path.dirname(assPath),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   if (out.status !== 0) {
     throw new Error(`ffmpeg render failed (exit ${out.status})\nstdout: ${out.stdout}\nstderr: ${out.stderr}`)
   }
@@ -533,8 +538,14 @@ async function main() {
     recordingStart = recordingStartPts(rawPath, ffprobeBin)
     console.log(`Recording start (epoch s): ${recordingStart}`)
     const mp4Path = path.resolve(options.record)
-    renderRecording(rawPath, mp4Path, runRecords, recordingStart)
-    console.log(`Rendered ${mp4Path}`)
+    try {
+      renderRecording(rawPath, mp4Path, runRecords, recordingStart)
+      console.log(`Rendered ${mp4Path}`)
+    } catch (error) {
+      // The raw capture and the offsets in --json are enough to render it again.
+      console.error(error)
+      process.exitCode = 1
+    }
   }
 
   const names = ['process-start', ...MARKS]
@@ -599,7 +610,7 @@ async function main() {
     writeFileSync(options.json, JSON.stringify(jsonPayload, null, 2))
   }
   if (ownDataDir && !failed.length) rmSync(options.dataDir, {recursive: true, force: true})
-  process.exitCode = failed.length || overBudget ? 1 : 0
+  process.exitCode = failed.length || overBudget || process.exitCode ? 1 : 0
 }
 
 main().catch((error) => {
