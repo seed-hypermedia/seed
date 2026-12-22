@@ -135,9 +135,17 @@ export function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermedi
         </div>
       ))}
       {!host.loggedIn ? (
-        <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
-          Sign in to Seed Hosting
-        </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <SizableText weight="medium">Seed Hosting</SizableText>
+            <SizableText size="sm" color="muted">
+              Sign in to change this address or transfer the hosting.
+            </SizableText>
+          </div>
+          <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
+            Sign in to Seed Hosting
+          </Button>
+        </div>
       ) : null}
       {host.loggedIn && host.sites.isInitialLoading ? (
         <SizableText size="sm" color="muted">
@@ -174,7 +182,7 @@ export function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermedi
                 disabled={dedicatedService || pendingMove}
                 onClick={() => openAction('rename', site)}
               >
-                Change Space Address
+                Rename Seed Subdomain
               </Button>
               <Button
                 variant="outline"
@@ -214,7 +222,7 @@ export function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermedi
               }}
             >
               <DialogHeader>
-                <DialogTitle>{action.type === 'rename' ? 'Change Space Address' : 'Transfer Hosting'}</DialogTitle>
+                <DialogTitle>{action.type === 'rename' ? 'Rename Seed Subdomain' : 'Transfer Hosting'}</DialogTitle>
                 <DialogDescription>
                   {action.type === 'rename'
                     ? 'The old hosting address will stop working. Your space and its content stay the same.'

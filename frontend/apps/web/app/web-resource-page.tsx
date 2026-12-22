@@ -834,7 +834,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
         isHomeTarget && effectiveCanEdit && signingAccountId === docId.uid && !placeholderDraftId
           ? {
               key: 'web-domain',
-              label: 'Web Domain',
+              label: 'URL address',
               icon: <Globe className="size-4" />,
               onClick: () => openWebDomainSettings(hmId(docId.uid), signingAccountId),
             }

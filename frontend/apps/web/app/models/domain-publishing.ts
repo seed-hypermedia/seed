@@ -1,6 +1,7 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {writeableStateStream} from '@shm/shared/utils/stream'
+import type {PublishSiteStep} from '@shm/ui/publish-site'
 import {deleteAuthState, getAuthState, setAuthState} from '@/local-db'
 
 /** A browser hosting dialog request, retained while Remix changes pages. */
@@ -8,8 +9,10 @@ export type WebDomainRequest = {
   id: UnpackedHypermediaId
   requesterUid: string
   view: 'invitation' | 'hosting' | 'settings'
-  step?: 'seed-host-custom-domain' | 'seed-host-subdomain'
+  step?: PublishSiteStep
 }
+
+const PUBLISH_STEPS: PublishSiteStep[] = ['seed-host-subdomain', 'custom-domain', 'seed-host-custom-domain']
 
 const HOSTING_RETURN_KEY = 'delegation_hosting_return'
 
@@ -33,9 +36,7 @@ export async function takeWebDomainReturn(accountUid: string): Promise<WebDomain
       request?.requesterUid !== accountUid ||
       request?.id?.uid !== accountUid ||
       !['hosting', 'settings'].includes(request.view) ||
-      (request.step !== undefined &&
-        request.step !== 'seed-host-custom-domain' &&
-        request.step !== 'seed-host-subdomain')
+      (request.step !== undefined && !PUBLISH_STEPS.includes(request.step))
     )
       return null
     return {id: hmId(accountUid), requesterUid: accountUid, view: request.view, step: request.step}

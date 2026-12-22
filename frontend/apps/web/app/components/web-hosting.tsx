@@ -29,8 +29,18 @@ import {
   PublishStep,
   PublishError,
   publishDialogClassName,
+  type PublishSiteStep,
 } from '@shm/ui/publish-site'
 import {PathInput} from '@shm/ui/path-input'
+import {
+  ConnectOwnDomain,
+  ChangeWebAddressButton,
+  HostingAccount,
+  WebAddress,
+  WebAddressChoice,
+  isActiveDomain,
+  isFreeWebAddress,
+} from '@shm/ui/web-address-settings'
 import {UploadCloud} from '@shm/ui/icons'
 import {toast} from '@shm/ui/toast'
 import {useEffect, useRef, useState} from 'react'
@@ -171,9 +181,17 @@ function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermediaId; si
         </div>
       ))}
       {!host.loggedIn ? (
-        <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
-          Sign in to Seed Hosting
-        </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <SizableText weight="medium">Seed Hosting</SizableText>
+            <SizableText size="sm" color="muted">
+              Sign in to change this address or transfer the hosting.
+            </SizableText>
+          </div>
+          <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
+            Sign in to Seed Hosting
+          </Button>
+        </div>
       ) : null}
       {host.loggedIn && host.sites.isInitialLoading ? (
         <SizableText size="sm" color="muted">
@@ -500,7 +518,7 @@ type CloseProtection = {preventClose: boolean; showCloseButton: boolean}
 
 type HostingStep = 'free' | 'custom'
 
-type HostingInput = {id: UnpackedHypermediaId; step?: 'seed-host-custom-domain' | 'seed-host-subdomain'}
+type HostingInput = {id: UnpackedHypermediaId; step?: PublishSiteStep}
 
 /** Opens the browser hosting flow using the same shared dialog primitives as desktop. */
 export function useWebHostingDialog() {
@@ -547,20 +565,20 @@ export function WebHostingDialog({
   const {openUrl} = useUniversalAppContext()
   if (!identityLoaded || resource.isInitialLoading || account.isInitialLoading)
     return (
-      <PublishStep title="Web Domain">
+      <PublishStep title="URL address">
         <p role="status">Loading hosting settings…</p>
       </PublishStep>
     )
   if (!identity?.capabilityCid || identity.delegatedAccountUid !== id.uid)
     return (
-      <PublishStep title="Web Domain">
-        <p>Sign in as the space owner to change its web domain.</p>
+      <PublishStep title="URL address">
+        <p>Sign in as the space owner to change its URL address.</p>
       </PublishStep>
     )
   if (!document && !account.data?.isPrivate)
     return (
       <PublishStep title="Publish Your Space First">
-        <p>Publish your space before setting up its web domain.</p>
+        <p>Publish your space before setting up its URL address.</p>
       </PublishStep>
     )
   return (
@@ -709,22 +727,22 @@ function HostingDialogContent({
   if (!identityLoaded || resource.isInitialLoading || account.isInitialLoading || !host.isSessionLoaded)
     return (
       <>
-        <DialogTitle>Web Domain</DialogTitle>
+        <DialogTitle>URL address</DialogTitle>
         <p role="status">Loading hosting settings…</p>
       </>
     )
   if (!identity?.capabilityCid || identity.delegatedAccountUid !== id.uid)
     return (
       <>
-        <DialogTitle>Web Domain</DialogTitle>
-        <p>Sign in as the space owner to change its web domain.</p>
+        <DialogTitle>URL address</DialogTitle>
+        <p>Sign in as the space owner to change its URL address.</p>
       </>
     )
   if (!document && !account.data?.isPrivate)
     return (
       <>
         <DialogTitle>Publish Your Space First</DialogTitle>
-        <p>Publish your space before setting up its web domain.</p>
+        <p>Publish your space before setting up its URL address.</p>
       </>
     )
   if (!host.loggedIn) return <HostingLogin onAuthenticated={() => {}} onBack={onBack} skipVaultLogin={skipVaultLogin} />
@@ -867,7 +885,6 @@ function PendingDomainStatus({
   fullPage?: boolean
 }) {
   const host = useHostSession()
-  const navigate = useNavigate()
   const pending = host.pendingDomains?.find(
     (domain) => domain.siteUid === id.uid && (!hostname || domain.hostname === hostname),
   )
@@ -908,19 +925,9 @@ function PendingDomainStatus({
           }
         }}
       />
-      {fullPage ? (
-        <p className="text-muted-foreground text-sm">
-          This page checks progress every 20 seconds. Seed Hosting checks DNS every minute. DNS propagation depends on
-          your provider.
-        </p>
-      ) : (
-        <Button
-          variant="outline"
-          onClick={() => navigate({key: 'site-settings', id, tab: 'web-domain', domain: pending.hostname})}
-        >
-          Open Domain Setup
-        </Button>
-      )}
+      <p className="text-muted-foreground text-sm">
+        This page checks progress every 20 seconds. Seed Hosting checks DNS every minute.
+      </p>
     </div>
   )
 }
@@ -1039,7 +1046,9 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
             ? 'This domain is active, but it is not the current published address of this space.'
             : 'No domain setup was found for this space in the signed-in hosting account. It may have been canceled or moved to another account.'}
         </p>
-        <p>Return to Web Domain settings to review the space, or switch to the hosting account that started setup.</p>
+        <p>
+          Return to the URL address settings to review the space, or switch to the hosting account that started setup.
+        </p>
         <Button
           variant="outline"
           className="self-start"
@@ -1058,7 +1067,7 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
           className="self-start"
           onClick={() => navigate({key: 'site-settings', id: siteId, tab: 'web-domain'})}
         >
-          Back to Web Domain Settings
+          Back to URL address
         </Button>
         <div>
           <p className="text-muted-foreground text-sm">Custom domain setup</p>
@@ -1081,7 +1090,7 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
 
 /** Browser settings for publication and management of an owned Seed-hosted space. */
 export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHypermediaId; page?: boolean}) {
-  const title = page ? <h2 className="text-2xl font-bold">Web Domain</h2> : <DialogTitle>Web Domain</DialogTitle>
+  const title = page ? <h2 className="text-2xl font-bold">URL address</h2> : <DialogTitle>URL address</DialogTitle>
   const resource = useResource(siteId, {subscribed: true})
   const account = useAccount(siteId.uid, {subscribe: true})
   const identity = useLocalKeyPair()
@@ -1096,7 +1105,7 @@ export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHyper
     return (
       <>
         {title}
-        <p role="status">Loading web domain…</p>
+        <p role="status">Loading URL address…</p>
       </>
     )
   if (!document && !account.data?.isPrivate) return <p>This account doesn't have a space yet.</p>
@@ -1104,24 +1113,33 @@ export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHyper
     return (
       <>
         {title}
-        <p>Sign in as the space owner to change its web domain.</p>
+        <p>Sign in as the space owner to change its URL address.</p>
       </>
     )
+  const hostDomain = host.hostInfo.data?.hostDomain || 'hyper.media'
+  const isFree = !!siteUrl && isFreeWebAddress(siteUrl, hostDomain)
+  const hostedSite =
+    host.loggedIn && siteUrl
+      ? host.sites.data?.find((site) => matchesPublishedSite(site, siteId.uid, siteUrl))
+      : undefined
+  const hasOwnDomain = !!siteUrl && !!hostedSite?.customDomains.includes(new URL(siteUrl).hostname)
+  // Signed out, a free address is enough to offer it: the dialog asks for the hosting account first.
+  const canConnectDomain = !!hostedSite || (!host.loggedIn && isFree)
   return (
-    <div className="flex flex-col gap-4">
-      {title}
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        {title}
+        <p className="text-muted-foreground text-sm">Configure the URL address for your space</p>
+      </div>
       {siteUrl ? (
         <>
-          <p className="text-sm">Published at</p>
-          <a className="text-primary break-all underline" href={siteUrl} target="_blank" rel="noreferrer">
-            {siteUrl}
-          </a>
-          <HostedSiteSettings siteId={siteId} siteUrl={siteUrl} />
-          {host.loggedIn &&
-          host.sites.data?.some(
-            (site) =>
-              matchesPublishedSite(site, siteId.uid, siteUrl) && site.customDomains.includes(new URL(siteUrl).hostname),
-          ) ? (
+          <WebAddress
+            label={isFree ? 'Hypermedia domain' : 'Custom domain'}
+            url={siteUrl}
+            status={isActiveDomain(siteUrl, hostedSite?.domainDetails) ? 'connected' : undefined}
+            action={<ChangeWebAddressButton onClick={() => publish.open({id: siteId})} />}
+          />
+          {hasOwnDomain ? (
             <Button
               variant="outline"
               className="self-start"
@@ -1157,45 +1175,34 @@ export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHyper
                 )
             : null}
           {pending ? (
-            <PendingDomainStatus id={siteId} siteUrl={siteUrl} />
-          ) : host.loggedIn && host.sites.data?.some((site) => matchesPublishedSite(site, siteId.uid, siteUrl)) ? (
-            <Button
-              className="self-start"
-              variant="outline"
-              onClick={() => publish.open({id: siteId, step: 'seed-host-custom-domain'})}
-            >
-              Publish Custom Domain
-            </Button>
+            <>
+              <WebAddress label="Custom domain" url={`https://${pending.hostname}`} status="not-connected" />
+              <PendingDomainStatus id={siteId} siteUrl={siteUrl} />
+            </>
+          ) : canConnectDomain ? (
+            <ConnectOwnDomain
+              hasOwnDomain={!isFree}
+              onConnect={() => publish.open({id: siteId, step: 'seed-host-custom-domain'})}
+            />
           ) : null}
-          <Button className="self-start" variant="outline" onClick={() => publish.open({id: siteId})}>
-            Change Web Address
-          </Button>
+          <HostedSiteSettings siteId={siteId} siteUrl={siteUrl} />
         </>
       ) : (
         <>
-          <p className="text-muted-foreground">
-            {account.data?.isPrivate
-              ? 'You only need a server to share this space with other members. Choose one you trust. It can read your documents, but your space stays private.'
-              : 'Publish this space to make it available to anyone with a browser.'}
-          </p>
-          <Button variant="ghost" className="self-start" onClick={() => publish.open({id: siteId})}>
-            Publish to Web Domain
-          </Button>
+          {account.data?.isPrivate ? (
+            <p className="text-muted-foreground">
+              You only need a server to share this space with other members. Choose one you trust. It can read your
+              documents, but your space stays private.
+            </p>
+          ) : null}
+          <WebAddressChoice
+            hostDomain={hostDomain}
+            onFreeAddress={() => publish.open({id: siteId, step: 'seed-host-subdomain'})}
+            onOwnDomain={() => publish.open({id: siteId, step: 'custom-domain'})}
+          />
         </>
       )}
-      {host.loggedIn ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>Seed Hosting: {host.email}</span>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              void host.logout()
-            }}
-          >
-            Log out of Hosting
-          </Button>
-        </div>
-      ) : null}
+      {host.loggedIn ? <HostingAccount email={host.email} onLogout={() => void host.logout()} /> : null}
       {publish.content}
     </div>
   )
