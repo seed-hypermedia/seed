@@ -1,3 +1,4 @@
+import {isCollectionContent} from '@seed-hypermedia/client/document-placement'
 import type {HMResource} from '@seed-hypermedia/client/hm-types'
 import {
   HMBlock,
@@ -238,6 +239,7 @@ export function BlockEmbedCard({
         navigate={openOnClick && !titleLinkOnly}
         titleLinkOnly={titleLinkOnly}
         embedded
+        isCollection={isCollectionContent(document?.content, id)}
         embedSize={block.attributes.size}
         menu={menu}
         relocationOrigin={relocationOrigin}

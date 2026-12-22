@@ -84,7 +84,7 @@ The protocol defines a strict set of fifteen types, the [core block](../block/co
 | [Video](../block/video.md) | link | `width`, `name`, `autoplay`, `loop`, `muted` | an `ipfs://` file or a supported web video URL <!-- id:Ix7PVp-r --> |
 | [File](../block/file.md) | link (`ipfs://`) | `name`, `size` | any attachment <!-- id:eC1ljFnC --> |
 | [Button](../block/button.md) | text is the label, link | `name`, `alignment` (`flex-start`, `center`, `flex-end`) | <!-- id:2AaTnHtV --> |
-| [Embed](../block/embed.md) | link (`hm://`) | `view`, `collection` | another document, block, discussion or live listing, shown in place <!-- id:x1mftSFm --> |
+| [Embed](../block/embed.md) | link (`hm://`) | `view`, `size` | another document, block or discussion, shown in place <!-- id:x1mftSFm --> |
 | [WebEmbed](../block/web-embed.md) | link (`https://`) |  | an external page, tweet or post <!-- id:6PakYdG_ --> |
 | [Nostr](../block/nostr.md) | link (`nostr:`) |  | a Nostr event <!-- id:gJ48aXhU --> |
 | [Table](../block/table.md) |  |  | the container of a table <!-- id:_rGZQo9Z --> |
@@ -111,7 +111,7 @@ An `Embed` block shows another Hypermedia [resource](../protocol.md#a-note-on-wo
 
 The URL also decides which [version](./documents.md) you see. With `?v=` the embed is pinned to that exact version. With the `l` flag, or with no version, it follows the latest version. The Seed app pins the version when you embed a block from a [comment](./comments.md), and follows the latest by default everywhere else. [URLs](./urls.md) has the grammar.
 
-The [embed view](../block/embed-view.md) attribute chooses how the embed looks. `Content` shows the target's body. `Card` shows its title, summary and cover. `Comments` shows its discussion. `Link` shows a plain link. `Collection` lists the target document’s current children or descendants, regardless of any version or fragment in the link. Renderers keep a stack of the resources they are inside. They stop when an embed would show a document that already contains it. So a cycle renders as a link and does not repeat forever. <!-- id:v-l5BrCw -->
+The [embed view](../block/embed-view.md) attribute chooses how the embed looks. `Content` shows the target's body. `Card` shows its title, summary and cover. `Comments` shows its discussion. `Link` shows a plain link. Renderers keep a stack of the resources they are inside. They stop when an embed would show a document that already contains it. So a cycle renders as a link and does not repeat forever. <!-- id:v-l5BrCw -->
 
 # Query blocks <!-- id:2CLfvJsM -->
 
@@ -126,7 +126,7 @@ The query object can filter results by author. Attribute filters such as "status
 
 ## Collections <!-- id:HWyyW7c4 -->
 
-A **collection page** is a document whose content is exactly one top-level `Query` block that lists the document's own children. An inline `Collection` embed keeps the ordinary document layout, even as the only block. The TypeScript document machine and the Go indexer implement the same rule. A document is a collection when all three hold: <!-- id:RXWlzrq5 -->
+A **collection** is a document whose content is exactly one top-level `Query` block that lists the document's own children. The protocol has no collection concept, and no attribute declares one. The shape alone decides. The TypeScript document machine and the Go indexer implement the same rule. A document is a collection when all three hold: <!-- id:RXWlzrq5 -->
   - it has exactly one top-level block; <!-- id:uLThgBpv -->
   - that block is a `Query` block; <!-- id:1mikg4Rd -->
   - the query has no `includes`, an empty list, or exactly one inclusion that is either empty (no space and no path) or names the document's own space and normalized path. <!-- id:60tZZwqq -->

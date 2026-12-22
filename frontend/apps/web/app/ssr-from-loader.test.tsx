@@ -192,11 +192,12 @@ describe('SSR through the loader', () => {
       {
         block: {
           id: 'assets01',
-          type: 'Embed',
-          link: source.id + '?v=old#block',
+          type: 'Query',
           attributes: {
-            view: 'Collection',
-            collection: {mode: 'Children', style: 'List', columnCount: 3, banner: false, limit: 3, sort, filters},
+            style: 'List',
+            columnCount: 3,
+            banner: false,
+            query: {includes: [{space: OTHER_UID, path: 'assets', mode: 'Children'}], limit: 3, sort, filters},
           },
         },
       },

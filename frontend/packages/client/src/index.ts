@@ -65,15 +65,7 @@ export {
   serializeBlockRange,
   unpackHmId,
 } from './hm-types'
-export {HMCollectionSettingsSchema} from './hm-types'
-export type {HMCollectionSettings, HMRequest, HMSigner, UnpackedHypermediaId} from './hm-types'
-export {
-  asQueryBlock,
-  collectionQuery,
-  collectionSource,
-  defaultCollectionSettings,
-  parseCollectionSettings,
-} from './collection-embed'
+export type {HMRequest, HMSigner, UnpackedHypermediaId} from './hm-types'
 export {toHMSigner, toPrincipalSigner} from './signer'
 export type {AnySigner, PrincipalSigner} from './signer'
 

@@ -81,56 +81,33 @@ describe('compareBlocksWithMap', () => {
     }
   })
 
-  it('detects changes within Collection settings and ignores equivalent objects', () => {
-    const collection = {
-      mode: 'Children',
-      style: 'Card',
-      columnCount: 3,
-      banner: false,
-      sort: [{term: 'created', reverse: true}],
-    }
-    const embed = (changes = {}): EditorBlock => ({
-      id: 'assets01',
+  it('publishes a card changed to a collection as a Query on the same block', () => {
+    const card = editorBlockToHMBlock({
+      id: 'query-1',
       type: 'embed',
-      props: {url: 'hm://studio/assets', view: 'Collection', collection: JSON.stringify({...collection, ...changes})},
-      children: [],
+      props: {url: 'hm://studio/assets', view: 'Card'},
       content: [],
+      children: [],
     })
-    const published = editorBlockToHMBlock(embed())
-    for (const change of [
-      {},
-      {sort: [{term: 'title', reverse: false}]},
-      {limit: 5},
-      {filters: [{type: 'Author', uid: 'alice'}]},
-      {table: {columns: [{id: 'title', visible: true}]}},
-    ]) {
-      const map = createBlocksMap([{block: published, children: []}], '')
-      const {changes} = compareBlocksWithMap(map, [embed(change)], '')
-      if (!Object.keys(change).length) {
-        expect(changes).toEqual([])
-        continue
-      }
-      const payload = HMPrepareDocumentChangeInputSchema.parse({
-        account: 'studio',
-        path: '/page',
-        changes: documentChangesToPlain(changes),
-      })
-      expect(payload.changes).toMatchObject([
-        {
-          op: {
-            case: 'replaceBlock',
-            value: {
-              type: 'Embed',
-              link: 'hm://studio/assets',
-              attributes: {
-                view: 'Collection',
-                collection: {...collection, ...change},
-              },
-            },
-          },
+    const block = queryBlock('')
+    if (block.type !== 'query') throw new Error('Expected query')
+    const includes = [{space: 'studio', path: 'assets', mode: 'Children'}]
+    block.props.queryIncludes = JSON.stringify(includes)
+    block.props.queryLimit = '5'
+    const {changes} = compareBlocksWithMap(createBlocksMap([{block: card}], ''), [block], '')
+    const payload = HMPrepareDocumentChangeInputSchema.parse({
+      account: 'studio',
+      path: '/page',
+      changes: documentChangesToPlain(changes),
+    })
+    expect(payload.changes).toMatchObject([
+      {
+        op: {
+          case: 'replaceBlock',
+          value: {id: card.id, type: 'Query', attributes: {style: 'Table', query: {includes, limit: 5}}},
         },
-      ])
-    }
+      },
+    ])
   })
 
   it('publishes author-only filter changes on legacy queries', () => {

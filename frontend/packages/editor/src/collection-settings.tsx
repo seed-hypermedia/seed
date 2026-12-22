@@ -1,10 +1,4 @@
-import {collectionQuery} from '@seed-hypermedia/client/collection-embed'
-import {
-  normalizeQuerySort,
-  type HMCollectionSettings,
-  type HMQuery,
-  type UnpackedHypermediaId,
-} from '@seed-hypermedia/client/hm-types'
+import {normalizeQuerySort, type HMQuery, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {useUniversalClient} from '@shm/shared/routing'
 import {Input} from '@shm/ui/components/input'
@@ -12,6 +6,7 @@ import {SegmentedControl} from '@shm/ui/components/segmented-control'
 import {Switch} from '@shm/ui/components/switch'
 import {useQuery} from '@tanstack/react-query'
 import {useId} from 'react'
+import {collectionQuery, type CollectionSettingsValue} from './collection-model'
 import {QueryAccountFilterInput} from './query-account-filter-input'
 
 const orders = [
@@ -39,8 +34,8 @@ export function CollectionSettings({
 }: {
   target?: UnpackedHypermediaId
   additionalSources?: HMQuery['includes']
-  settings: HMCollectionSettings
-  onChange: (next: HMCollectionSettings) => void
+  settings: CollectionSettingsValue
+  onChange: (next: CollectionSettingsValue) => void
   limitEnabled: boolean
   onLimitEnabled: (enabled: boolean) => void
   limit: string

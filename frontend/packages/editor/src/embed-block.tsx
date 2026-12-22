@@ -44,7 +44,6 @@ import {BlockSelectionWrapper, isBlockSelected} from './block-selection-wrapper'
 import {selectBlockNodeById} from './block-utils'
 import {Block, BlockNoteEditor} from './blocknote'
 import {createReactBlockSpec} from './blocknote/react'
-import {CollectionView} from './collection-view'
 import {ActionDropdown, SubdocumentMenu, removeEmbed} from './embed-actions'
 import {resolveEmbedUrl} from './embed-url'
 import {useDraftActions} from './draft-actions-context'
@@ -67,11 +66,10 @@ export const EmbedBlock = createReactBlockSpec({
       default: 'false',
     },
     view: {
-      values: ['Content', 'Card', 'Comments', 'Link', 'Collection'],
+      values: ['Content', 'Card', 'Comments', 'Link'],
       default: 'Content',
     },
     size: blockSizeProp,
-    collection: {default: ''},
     draftId: {
       default: '',
     },
@@ -83,14 +81,9 @@ export const EmbedBlock = createReactBlockSpec({
   containsInlineContent: false,
   selectable: true,
 
-  render: ({block, editor}: {block: Block<HMBlockSchema>; editor: BlockNoteEditor<HMBlockSchema>}) =>
-    block.props.view === 'Collection' &&
-    !block.props.draftId &&
-    (block.props.url || block.props.defaultOpen !== 'true') ? (
-      <CollectionView editor={editor} block={block} />
-    ) : (
-      <EmbedRenderer block={block} editor={editor} />
-    ),
+  render: ({block, editor}: {block: Block<HMBlockSchema>; editor: BlockNoteEditor<HMBlockSchema>}) => (
+    <EmbedRenderer block={block} editor={editor} />
+  ),
 
   parseHTML: [
     {
@@ -150,9 +143,13 @@ function DraftEmbedPlaceholder({
 
   useEffect(() => {
     if (draftActions?.lastCreatedInlineDraftId !== draftId) return
-    containerRef.current?.scrollIntoView?.({behavior: 'smooth', block: 'nearest'})
-    inputRef.current?.focus()
-    draftActions.clearLastCreatedInlineDraftId?.(draftId)
+    // The slash menu queues editor focus on this frame when it removes the command.
+    const frame = requestAnimationFrame(() => {
+      containerRef.current?.scrollIntoView?.({behavior: 'smooth', block: 'nearest'})
+      inputRef.current?.focus()
+      draftActions.clearLastCreatedInlineDraftId?.(draftId)
+    })
+    return () => cancelAnimationFrame(frame)
   }, [draftActions, draftId])
 
   useEffect(() => {

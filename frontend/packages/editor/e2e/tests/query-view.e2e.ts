@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test'
 
-for (const fixture of ['queryAtEnd', 'collectionAtEnd']) {
+for (const fixture of ['queryAtEnd', 'externalQueryAtEnd']) {
   test(`edits a trailing ${fixture} in place with live settings and one-step undo`, async ({page}) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
@@ -25,8 +25,8 @@ for (const fixture of ['queryAtEnd', 'collectionAtEnd']) {
     await form.getByRole('switch', {name: 'Limit the number of documents'}).click()
     await form.getByRole('spinbutton', {name: 'Document limit'}).fill('5')
     const live = await blocks()
-    if (fixture === 'queryAtEnd') expect(live[1]!.props).toMatchObject({style: 'List', queryLimit: '5'})
-    else expect(JSON.parse(live[1]!.props.collection!)).toMatchObject({style: 'List', limit: 5})
+    expect(live[1]).toMatchObject({type: 'query', props: {style: 'List', queryLimit: '5'}})
+    expect(live[1]!.props.queryIncludes).toEqual(before[1]!.props.queryIncludes)
     await page.keyboard.press('Escape')
     await expect(form).toBeHidden()
     expect(await blocks()).toEqual(live)
@@ -40,11 +40,7 @@ for (const fixture of ['queryAtEnd', 'collectionAtEnd']) {
       await expect(form).toBeHidden()
       const block = (await blocks())[1]!
       expect(block.id).toBe('query-at-end')
-      if (fixture === 'queryAtEnd') expect(block).toMatchObject({type: 'query', props: {style}})
-      else {
-        expect(block).toMatchObject({type: 'embed', props: {view: 'Collection'}})
-        expect(JSON.parse(block.props.collection!).style).toBe(style)
-      }
+      expect(block).toMatchObject({type: 'query', props: {style}})
       expect(await page.evaluate(() => window.TEST_EDITOR.isEditable())).toBe(true)
       await expect(page.getByRole('heading', {name: 'Issues', exact: true})).toBeVisible()
       await expect(collection.getByText('QueryDocOne', {exact: true})).toBeVisible()
@@ -108,7 +104,7 @@ test('keeps advanced settings usable in a small viewport and restores a converte
 })
 
 test('saves author filters and sort together, then reopens the settings', async ({page}) => {
-  await page.goto('/?real=1&fixture=collectionAtEnd')
+  await page.goto('/?real=1&fixture=externalQueryAtEnd')
   await page.waitForFunction(() => window.TEST_MACHINE && window.TEST_EDITOR)
   const form = page.getByRole('dialog', {name: 'Edit Embed'})
   const edit = async () => {
@@ -124,10 +120,9 @@ test('saves author filters and sort together, then reopens the settings', async 
   await form.getByRole('button', {name: 'Done'}).click()
   await expect(form).toBeHidden()
   const block = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[1]!)
-  expect(JSON.parse(block.props.collection!)).toMatchObject({
-    filters: [{type: 'Author', uid: 'author-a'}],
-    sort: [{term: 'title', reverse: false}],
-  })
+  expect(block.type).toBe('query')
+  expect(JSON.parse(block.props.queryFilters!)).toEqual([{type: 'Author', uid: 'author-a'}])
+  expect(JSON.parse(block.props.querySort!)).toEqual([{term: 'title', reverse: false}])
   await edit()
   await expect(form.getByText('Alice', {exact: true})).toBeVisible()
   await expect(form.getByLabel('Sort order').locator('option:checked')).toHaveText('Title (A–Z)')

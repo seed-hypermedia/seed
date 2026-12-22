@@ -31,6 +31,30 @@ function clientWith(documents: Map<string, string>, redirects = new Set<string>(
 }
 
 describe('confirmed child deletion safety', () => {
+  it('protects a surviving Query source even if the child card was previously removed', async () => {
+    const client = clientWith(new Map([[childId.id, 'v1']]))
+    const content: HMBlockNode[] = [
+      {
+        block: {
+          id: 'list',
+          type: 'Query',
+          attributes: {
+            style: 'List',
+            columnCount: 1,
+            banner: false,
+            query: {includes: [{space: '', path: 'parent/child', mode: 'Children'}]},
+          },
+        },
+        children: [],
+      },
+    ]
+    const confirmations = await inspectChildDeletions(client, {parentId, childIds: [childId]})
+    expect(await inspectChildDeletions(client, {parentId, childIds: [childId], content})).toEqual([])
+    await expect(validateConfirmedChildDeletions(client, {parentId, content, confirmations})).rejects.toThrow(
+      'reference to this child',
+    )
+  })
+
   it('captures the child and its complete descendant scope', async () => {
     const client = clientWith(
       new Map([

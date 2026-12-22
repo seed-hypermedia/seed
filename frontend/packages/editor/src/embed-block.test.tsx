@@ -444,12 +444,14 @@ describe('DraftEmbedPlaceholder title input', () => {
   })
 
   it('focuses newly created draft title and clears the focus marker', () => {
+    vi.useFakeTimers()
     const clearLastCreatedInlineDraftId = vi.fn()
     const {input} = renderDraftEmbed({
       lastCreatedInlineDraftId: 'draft-1',
       clearLastCreatedInlineDraftId,
     })
 
+    act(() => vi.advanceTimersToNextFrame())
     expect(document.activeElement).toBe(input)
     expect(clearLastCreatedInlineDraftId).toHaveBeenCalledWith('draft-1')
   })

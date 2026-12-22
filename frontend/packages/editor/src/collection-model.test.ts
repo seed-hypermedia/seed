@@ -1,14 +1,14 @@
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {describe, expect, it} from 'vitest'
-import {readCollection, collectionBlock} from './collection-model'
+import {readCollection, collectionBlock, defaultCollectionSettings} from './collection-model'
 
 const container = hmId('studio', {path: ['parent']})
 const table = {columns: [{id: 'title', visible: true, width: 182}]}
 
-function legacyBlock(includes: unknown[]) {
+function queryBlock(includes: unknown[]) {
   return {
     type: 'query',
-    id: 'legacy',
+    id: 'existing',
     props: {
       style: 'Table',
       columnCount: '4',
@@ -22,9 +22,9 @@ function legacyBlock(includes: unknown[]) {
   } as Parameters<typeof readCollection>[0]
 }
 
-describe('editing a legacy Query', () => {
+describe('editing an existing Query', () => {
   it('displays the implicit source while leaving raw source and presentation props alone', () => {
-    const block = legacyBlock([])
+    const block = queryBlock([])
     const source = readCollection(block, container)!
     expect(source?.target?.id).toBe(container.id)
     expect(source.settings).toMatchObject({
@@ -35,47 +35,39 @@ describe('editing a legacy Query', () => {
       banner: true,
       filters: [{type: 'Author', uid: 'alice'}],
     })
-    expect(collectionBlock(block, source, container, {...source.settings, style: 'List'}, container.id)).toEqual({
+    expect(collectionBlock(source, container, {...source.settings, style: 'List'})).toEqual({
       type: 'query',
       props: {style: 'List'},
     })
   })
   it('replaces only the primary relative source and keeps all secondary sources', () => {
     const second = {space: 'remote', path: 'projects', mode: 'Children'}
-    const block = legacyBlock([{space: '', path: 'assets', mode: 'AllDescendants'}, second])
+    const block = queryBlock([{space: '', path: 'assets', mode: 'AllDescendants'}, second])
     const source = readCollection(block, container)!
     expect(source?.target?.id).toBe('hm://studio/assets')
     const replacement = hmId('elsewhere', {path: ['team']})
-    expect(collectionBlock(block, source, replacement, source.settings, replacement.id)).toEqual({
+    expect(collectionBlock(source, replacement, source.settings)).toEqual({
       type: 'query',
       props: {queryIncludes: JSON.stringify([{space: 'elsewhere', path: 'team', mode: 'AllDescendants'}, second])},
     })
   })
 })
 
-it.each(['', 'hm:///broken', 'hm://c/reply'])(
-  'keeps saved settings when repairing a missing or invalid source %s',
-  (url) => {
-    const settings = {
-      mode: 'Children',
-      style: 'Table',
-      columnCount: 2,
-      banner: false,
-      limit: 8,
-      table,
-      filters: [{type: 'Author', uid: 'alice'}],
-    }
-    const block = {
-      type: 'embed',
-      id: 'repair',
-      props: {view: 'Collection', url, collection: JSON.stringify(settings)},
-    } as Parameters<typeof readCollection>[0]
-    const source = readCollection(block, container)
-    expect(source).toMatchObject({target: null, input: null, settings})
-    const repaired = collectionBlock(block, source, container, source!.settings, container.id)
-    expect(repaired).toMatchObject({
-      type: 'embed',
-      props: {url: container.id, collection: JSON.stringify(source!.settings)},
-    })
-  },
-)
+it('turns the selected document into a live Query with the chosen settings', () => {
+  const target = hmId('studio', {path: ['team', 'assets'], blockRef: 'some-block', version: 'pinned'})
+  const settings = {
+    ...defaultCollectionSettings(),
+    table,
+    limit: 8,
+    filters: [{type: 'Author' as const, uid: 'alice'}],
+  }
+  const query = collectionBlock(null, target, settings)
+  expect(query.type).toBe('query')
+  expect(query.props).not.toHaveProperty('url')
+  expect(query.props).not.toHaveProperty('view')
+  expect(readCollection({...query, id: 'list'} as Parameters<typeof readCollection>[0], container)).toMatchObject({
+    target: {id: 'hm://studio/team/assets'},
+    includes: [{space: 'studio', path: 'team/assets', mode: 'Children'}],
+    settings: {...settings, style: 'Card', sort: [{term: 'created', reverse: true}], columnCount: 3, banner: false},
+  })
+})

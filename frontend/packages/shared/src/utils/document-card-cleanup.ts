@@ -4,7 +4,7 @@ import {
   documentHasSelfQuery,
   parentPlacementStatus,
   queryIncludeTargetsDocument,
-  queryTargetsDocument,
+  resolveQueryInclude,
 } from '@seed-hypermedia/client/document-placement'
 import {
   type HMBlockNode,
@@ -221,18 +221,6 @@ function documentContainsLinkToDocument(nodes: HMBlockNode[], documentKey: strin
   )
 }
 
-/** Only removal of an actual self-Query can prompt to delete its listed children. */
-export function hasDeletableSelfQuery(
-  nodes: HMBlockNode[],
-  parent: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
-): boolean {
-  return nodes.some(
-    ({block, children}) =>
-      (block.type === 'Query' && queryTargetsDocument(block.attributes?.query?.includes, parent)) ||
-      hasDeletableSelfQuery(children ?? [], parent),
-  )
-}
-
 /** Returns direct children that had a direct reference before an edit and have none afterward.
  * A surviving self-query covers the children. Removed query scopes are resolved by the publication inspector.
  * Callers must exclude system-maintenance edits.
@@ -243,11 +231,7 @@ export function getDirectChildrenLosingReferences(
   after: HMBlockNode[],
 ): UnpackedHypermediaId[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
-  return directChildrenLosingLinks(
-    parent,
-    getDocumentReferenceLinks(before, {excludeCollections: true}),
-    getDocumentReferenceLinks(after),
-  )
+  return directChildrenLosingLinks(parent, getDocumentReferenceLinks(before), getDocumentReferenceLinks(after, parent))
 }
 
 function directChildrenLosingLinks(
@@ -873,8 +857,8 @@ export function getRemovedChildReferenceTargets(
   after: HMBlockNode[],
 ): string[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
-  const previous = getDocumentReferenceLinks(before, {excludeCollections: true})
-  const current = getDocumentReferenceLinks(after)
+  const previous = getDocumentReferenceLinks(before)
+  const current = getDocumentReferenceLinks(after, parent)
   const remaining = new Set(current)
   return Array.from(
     new Set([
@@ -884,17 +868,22 @@ export function getRemovedChildReferenceTargets(
   )
 }
 
-/** Lists authored reference destinations recursively, excluding query results. */
+/**
+ * When checking remaining references, a Query protects its source document.
+ * Removing the Query alone does not imply deleting that source. Never expand results here.
+ */
 export function getDocumentReferenceLinks(
   nodes: HMBlockNode[],
-  options: {excludeCollections?: boolean} = {},
+  queryContainer?: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
 ): string[] {
-  // A surviving Collection protects its source, but removing the view carries
-  // no intent to delete it. Always consider the authored blocks beneath it.
-  return nodes.flatMap(({block, children}) => [
-    ...(options.excludeCollections && block.type === 'Embed' && block.attributes?.view === 'Collection'
-      ? []
-      : directBlockLinks(block)),
-    ...getDocumentReferenceLinks(children ?? [], options),
-  ])
+  return nodes.flatMap(({block, children}) => {
+    const links = directBlockLinks(block)
+    if (queryContainer && block.type === 'Query') {
+      for (const include of block.attributes?.query?.includes ?? []) {
+        const source = resolveQueryInclude(include, queryContainer)
+        if (source) links.push(documentIdForPath(source.uid, source.path ?? []))
+      }
+    }
+    return [...links, ...getDocumentReferenceLinks(children ?? [], queryContainer)]
+  })
 }

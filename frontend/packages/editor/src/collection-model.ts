@@ -1,8 +1,7 @@
-import {collectionQuery, collectionSource, parseCollectionSettings} from '@seed-hypermedia/client/collection-embed'
 import {
-  HMCollectionSettingsSchema,
   HMBlockQuerySchema,
-  type HMCollectionSettings,
+  HMQueryInclusionSchema,
+  HMQuerySchema,
   type HMQuery,
   type UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -14,43 +13,42 @@ import {defaultQueryIncludes, getQueryBlockInput} from './query-block-input'
 type Block = DisplayComponentProps['block']
 type Id = UnpackedHypermediaId
 
-// The original Query schema allowed arbitrary column counts, including on
-// tables. Enforce the new 1–3 range only on new Collection embeds.
-const legacySettingsSchema = HMCollectionSettingsSchema.extend({
-  columnCount: HMBlockQuerySchema.shape.attributes.shape.columnCount,
+// The picker edits the primary include. Preserve existing Query settings,
+// including column counts outside the 1–3 choices offered by the picker.
+const {style, columnCount, banner, table} = HMBlockQuerySchema.shape.attributes.shape
+const settingsSchema = HMQuerySchema.omit({includes: true}).extend({
+  mode: HMQueryInclusionSchema.shape.mode,
+  style,
+  columnCount,
+  banner,
+  table,
 })
+export type CollectionSettingsValue = ReturnType<typeof settingsSchema.parse>
 
-// The query renderer reads one format. Editing a legacy query must retain its
-// raw (possibly implicit, relative or multi-source) includes.
-export function readCollection(block: Block, container?: Id | null) {
-  const {props} = block
-  if (block.type === 'embed') {
-    const target = collectionSource(props.url)
-    const settings = parseCollectionSettings(props.collection)
-    if (!settings) return null
-    if (!target) return {target: null, settings, includes: [], input: null}
-    const query = collectionQuery(target, settings)
-    return {
-      target,
-      settings,
-      includes: query.includes,
-      input: getQueryBlockInput(
-        {
-          queryIncludes: JSON.stringify(query.includes),
-          querySort: JSON.stringify(query.sort ?? []),
-          queryLimit: String(query.limit ?? ''),
-          queryFilters: JSON.stringify(query.filters ?? []),
-        },
-        container,
-      ),
-    }
+export function defaultCollectionSettings(): CollectionSettingsValue {
+  return {
+    mode: 'Children',
+    style: 'Card',
+    columnCount: 3,
+    banner: false,
+    sort: [{term: 'created', reverse: true}],
   }
+}
+
+export function collectionQuery(id: Id, settings: CollectionSettingsValue): HMQuery {
+  const {mode, sort, filters, limit} = settings
+  return {includes: [{space: id.uid, path: (id.path ?? []).join('/'), mode}], sort, filters, limit}
+}
+
+export function readCollection(block: Block, container?: Id | null) {
+  if (block.type !== 'query') return null
+  const {props} = block
   try {
     const input = getQueryBlockInput(props, container)
     const include = input?.query.includes[0]
     const includes: HMQuery['includes'] = JSON.parse(props.queryIncludes || defaultQueryIncludes) ?? []
     const target = include?.space ? hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)}) : null
-    const settings = legacySettingsSchema.parse({
+    const settings = settingsSchema.parse({
       style: props.style || 'Card',
       columnCount: Number(props.columnCount || 3),
       banner: props.banner === 'true',
@@ -66,18 +64,7 @@ export function readCollection(block: Block, container?: Id | null) {
   }
 }
 
-export function collectionBlock(
-  block: Block,
-  source: ReturnType<typeof readCollection>,
-  id: Id,
-  settings: HMCollectionSettings,
-  url: string,
-) {
-  if (block.type !== 'query')
-    return {
-      type: 'embed' as const,
-      props: {view: 'Collection', url, collection: JSON.stringify(settings), size: '', defaultOpen: 'false'},
-    }
+export function collectionBlock(source: ReturnType<typeof readCollection>, id: Id, settings: CollectionSettingsValue) {
   const includes = source?.includes ?? []
   const sameTarget = source?.target?.id === id.id
   const first = sameTarget
@@ -94,5 +81,6 @@ export function collectionBlock(
   if (prev?.limit !== settings.limit) props.queryLimit = String(settings.limit ?? '')
   if (prev?.sort !== settings.sort) props.querySort = JSON.stringify(settings.sort ?? [])
   if (prev?.filters !== settings.filters) props.queryFilters = JSON.stringify(settings.filters ?? [])
+  if (prev?.table !== settings.table) props.tableConfig = settings.table ? JSON.stringify(settings.table) : ''
   return {type: 'query' as const, props}
 }

@@ -7,7 +7,7 @@ const pendingInsertions = new WeakSet<Node>()
 
 export function insertEmptyEmbed(
   editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>,
-  initialView: 'Card' | 'Collection' | 'Button' = 'Card',
+  initialView: 'Card' | 'Button' = 'Card',
 ) {
   const {view} = editor._tiptapEditor
   // Isolate the insertion from typing and removal of the slash command.
@@ -16,7 +16,7 @@ export function insertEmptyEmbed(
   insertOrUpdateBlock(editor, {
     type: 'embed',
     props: {
-      view: initialView === 'Collection' ? 'Collection' : 'Card',
+      view: 'Card',
       defaultOpen: initialView === 'Button' ? 'button' : 'true',
     },
   })

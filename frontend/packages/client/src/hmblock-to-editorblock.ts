@@ -191,9 +191,7 @@ export function hmBlockToEditorBlock(block: HMBlock): EditorBlock {
     if ((block as any).attributes) {
       Object.entries((block as any).attributes).forEach(([key, value]) => {
         if (value !== undefined && key !== 'textAlignment') {
-          if (key === 'collection' && out.type === 'embed') {
-            if (attributes.view === 'Collection') out.props.collection = JSON.stringify(value)
-          } else if (key === 'size' && (out.type === 'button' || out.type === 'embed')) {
+          if (key === 'size' && (out.type === 'button' || out.type === 'embed')) {
             // Files use this key for bytes. Only buttons and Card embeds use a display size.
             const size = HMBlockDisplaySizeSchema.safeParse(value)
             if (size.success && (out.type === 'button' || attributes.view === 'Card')) out.props.size = size.data

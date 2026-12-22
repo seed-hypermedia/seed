@@ -111,20 +111,18 @@ function opsFor(doc: HMDocument, markdown: string) {
   return {ops, change: describeContentChange(oldNodes, tree, ops)}
 }
 
-it('resolves a Collection as live query rows and preserves the original embed', async () => {
+it('resolves a limited Query and preserves the original block', async () => {
   const doc = richDocument()
   doc.content = [
     node({
       id: 'assets01',
-      type: 'Embed',
-      link: 'hm://site/embedded?v=old#block',
+      type: 'Query',
       attributes: {
-        view: 'Collection',
-        collection: {
-          mode: 'Children',
-          style: 'List',
-          columnCount: 2,
-          banner: false,
+        style: 'List',
+        columnCount: 2,
+        banner: false,
+        query: {
+          includes: [{space: 'site', path: 'embedded', mode: 'Children'}],
           limit: 1,
           sort: [{term: 'created', reverse: true}],
         },

@@ -51,6 +51,22 @@ function embed(id: string, link: string, view: string | undefined, children: HMB
   }
 }
 
+function query(path: string, children: HMBlockNode[] = []): HMBlockNode {
+  return {
+    block: {
+      id: 'list',
+      type: 'Query',
+      attributes: {
+        style: 'Card',
+        columnCount: 3,
+        banner: false,
+        query: {includes: [{space: 'studio', path, mode: 'Children'}]},
+      },
+    },
+    children,
+  }
+}
+
 function plainChanges(changes: ReturnType<typeof planDeletedDocumentCardEmbedCleanup>['changes']) {
   return changes.map((change) => {
     if (change.op.case === 'moveBlock') {
@@ -71,10 +87,7 @@ function plainChanges(changes: ReturnType<typeof planDeletedDocumentCardEmbedCle
 it('does not add a duplicate card or prompt for child deletion when a nested collection lists it', () => {
   const parent = 'hm://studio/assets'
   const child = parent + '/logo'
-  const collection = embed('collection', parent, 'Collection')
-  if (collection.block.type !== 'Embed') throw new Error('Expected embed')
-  collection.block.attributes.collection = {mode: 'Children', style: 'List', columnCount: 1, banner: false}
-  const after = [paragraph('container', [collection])]
+  const after = [paragraph('container', [query('assets')])]
   const before = [embedCard('card', child)]
   expect(planDocumentCardAppend(doc(after), parent, child, 'duplicate').changes).toEqual([])
   expect(getDirectChildrenLosingReferences(unpackHmId(parent)!, before, after)).toEqual([])
@@ -914,11 +927,17 @@ describe('getDirectChildrenLosingReferences', () => {
 })
 
 describe('getRemovedChildReferenceTargets', () => {
-  it('ignores a removed collection source but still detects removed child cards nested beneath it', () => {
+  it('keeps the source child when its card becomes a Query', () => {
     const parent = unpackHmId('hm://studio/assets')!
-    const collection = embed('list', 'hm://studio/assets/images', 'Collection', [
-      embedCard('card', 'hm://studio/assets/logo'),
-    ])
+    const before = [embedCard('card', 'hm://studio/assets/images')]
+    const after = [paragraph('nested', [query('assets/images')])]
+    expect(getDirectChildrenLosingReferences(parent, before, after)).toEqual([])
+    expect(getRemovedChildReferenceTargets(parent, before, after)).toEqual([])
+  })
+
+  it('ignores a removed Query source but still detects removed child cards nested beneath it', () => {
+    const parent = unpackHmId('hm://studio/assets')!
+    const collection = query('assets/images', [embedCard('card', 'hm://studio/assets/logo')])
     expect(getRemovedChildReferenceTargets(parent, [collection], [])).toEqual(['hm://studio/assets/logo'])
   })
 

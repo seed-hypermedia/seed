@@ -38,7 +38,7 @@
             "value": {
               "type": "hm://hyper.media/block/embed-view"
             },
-            "description": "Show the content, a card, comments, a link or a live collection."
+            "description": "How the target renders: its content, a card, its comments or a plain link."
           },
           "size": {
             "value": {
@@ -49,92 +49,6 @@
               ]
             },
             "description": "Display size for the Card view. Defaults to M."
-          },
-          "collection": {
-            "value": {
-              "type": "hm://hyper.media/struct",
-              "properties": {
-                "mode": {
-                  "value": {
-                    "anyOf": [
-                      "Children",
-                      "AllDescendants"
-                    ]
-                  },
-                  "required": true,
-                  "description": "`Children` lists direct children of the path; `AllDescendants` lists everything below it."
-                },
-                "style": {
-                  "value": {
-                    "type": "hm://hyper.media/query/style"
-                  },
-                  "required": true,
-                  "description": "Show results as cards, a list or a table."
-                },
-                "columnCount": {
-                  "value": {
-                    "type": "hm://hyper.media/integer",
-                    "minimum": 1,
-                    "maximum": 3
-                  },
-                  "required": true,
-                  "description": "Number of columns for the card layout."
-                },
-                "banner": {
-                  "value": {
-                    "type": "hm://hyper.media/boolean"
-                  },
-                  "required": true,
-                  "description": "Show the first result as a banner."
-                },
-                "sort": {
-                  "value": {
-                    "type": "hm://hyper.media/list",
-                    "items": {
-                      "type": "hm://hyper.media/query/sort"
-                    }
-                  },
-                  "description": "Sort terms for the results."
-                },
-                "limit": {
-                  "value": {
-                    "type": "hm://hyper.media/integer",
-                    "minimum": 0
-                  },
-                  "description": "Maximum number of results to return."
-                },
-                "filters": {
-                  "value": {
-                    "type": "hm://hyper.media/list",
-                    "items": {
-                      "type": "hm://hyper.media/struct",
-                      "properties": {
-                        "type": {
-                          "value": "Author",
-                          "required": true,
-                          "description": "Select documents by author."
-                        },
-                        "uid": {
-                          "value": {
-                            "type": "hm://hyper.media/string"
-                          },
-                          "required": true,
-                          "description": "Account ID of the author."
-                        }
-                      }
-                    }
-                  },
-                  "description": "Author filters applied to the live results."
-                },
-                "table": {
-                  "value": {
-                    "type": "hm://hyper.media/query/table-config"
-                  },
-                  "description": "Column settings for the `Table` style."
-                }
-              }
-            },
-            "description": "Settings for the `Collection` view. The embed link supplies the source document."
           }
         },
         "values": {

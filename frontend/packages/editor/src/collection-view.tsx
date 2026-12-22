@@ -1,4 +1,4 @@
-import type {HMQueryBlockInput, HMCollectionSettings} from '@seed-hypermedia/client/hm-types'
+import type {HMQueryBlockInput} from '@seed-hypermedia/client/hm-types'
 import {useContainingDocumentId} from '@shm/shared'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
@@ -14,18 +14,17 @@ import {useSpaceSettings} from '@shm/ui/space-settings'
 import {useQuery} from '@tanstack/react-query'
 import {FocusEvent, Profiler, useMemo, useState} from 'react'
 import {BlockSelectionWrapper} from './block-selection-wrapper'
-import {readCollection} from './collection-model'
+import {readCollection, type CollectionSettingsValue} from './collection-model'
 import {BlockActions} from './embed-actions'
 import type {DisplayComponentProps} from './media-render'
 
-/** One results surface for Collection embeds and existing Query blocks. */
+/** Render a Query block with the shared collection controls. */
 export function CollectionView({block, editor}: DisplayComponentProps) {
   const client = useUniversalClient()
   const container = useContainingDocumentId()
   const source = useMemo(() => readCollection(block, container), [block, container])
   const baseQueryBlockInput = source?.input ?? null
-  // Draft permissions and document actions follow the same live document
-  // as the listing. The popover retains the original version and fragment.
+  // Draft permissions and document actions follow the same live document as the listing.
   const queryTargetId = useMemo(
     () => (source?.target ? hmId(source.target.uid, {path: source.target.path, latest: true}) : null),
     [source],
@@ -60,15 +59,12 @@ export function CollectionView({block, editor}: DisplayComponentProps) {
   const [isSelected, setIsSelected] = useState(false)
   const [isFocusedWithin, setIsFocusedWithin] = useState(false)
 
-  function updateTable(changes: Pick<HMCollectionSettings, 'table' | 'sort'>) {
+  function updateTable(changes: Pick<CollectionSettingsValue, 'table' | 'sort'>) {
     if (!canEdit || !source) return
     gate.beginEditIfNeeded()
-    const props =
-      block.type === 'embed'
-        ? {collection: JSON.stringify({...source.settings, ...changes})}
-        : changes.table
-          ? {tableConfig: JSON.stringify(changes.table)}
-          : {querySort: JSON.stringify(changes.sort)}
+    const props = changes.table
+      ? {tableConfig: JSON.stringify(changes.table)}
+      : {querySort: JSON.stringify(changes.sort)}
     editor.updateBlock(block.id, {props})
   }
 

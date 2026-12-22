@@ -114,8 +114,6 @@ export interface EditorEmbedBlock extends EditorBaseBlock {
   props: EditorBlockProps & {
     view: HMEmbedView
     size?: HMBlockDisplaySize | ''
-    /** JSON-encoded HMCollectionSettings for the Collection view. */
-    collection?: string
     url: string
     /** References a child draft while it is unpublished; stripped at the publish boundary. */
     draftId?: string

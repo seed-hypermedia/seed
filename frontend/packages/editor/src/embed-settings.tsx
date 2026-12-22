@@ -1,4 +1,3 @@
-import {collectionSource, defaultCollectionSettings} from '@seed-hypermedia/client/collection-embed'
 import {useContainingDocumentId} from '@shm/shared'
 import {packHmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {Button} from '@shm/ui/button'
@@ -11,7 +10,7 @@ import {AtSign, BetweenHorizontalEnd, X} from 'lucide-react'
 import {type RefObject, useEffect, useId, useMemo, useState, useCallback, useRef} from 'react'
 import type {PartialBlock} from './blocknote/core'
 import {blockSizeOptions, readBlockSize} from './block-size'
-import {readCollection, collectionBlock} from './collection-model'
+import {readCollection, collectionBlock, defaultCollectionSettings} from './collection-model'
 import {CollectionSettings} from './collection-settings'
 import {useEditorPopover} from './blocknote/react/EditorPopover'
 import {startEmbedEdit} from './embed-edit'
@@ -112,17 +111,10 @@ function EmbedSettings({
     }
   }, [anchor, block.id, tiptap])
   // The edit session keeps its original source across view changes.
-  const [source] = useState(() =>
-    editing && (block.type === 'query' || block.props.view === 'Collection') ? readCollection(block, container) : null,
-  )
+  const [source] = useState(() => (editing ? readCollection(block, container) : null))
   const initialId = selectedMention
     ? unpackHmId(selectedMention.url)
-    : source?.target ??
-      (editing && block.props.url
-        ? block.props.view === 'Collection'
-          ? collectionSource(block.props.url)
-          : unpackHmId(block.props.url)
-        : null)
+    : source?.target ?? (editing && block.props.url ? unpackHmId(block.props.url) : null)
   const initialView: View = selectedMention
     ? 'Mention'
     : block.type === 'button' || block.props.defaultOpen === 'button'
@@ -221,13 +213,7 @@ function EmbedSettings({
         }
       case 'Collection':
         if (!target) return
-        return collectionBlock(
-          block,
-          source,
-          target.id,
-          {...settings, limit: limitEnabled ? Number(limit) : undefined},
-          url,
-        )
+        return collectionBlock(source, target.id, {...settings, limit: limitEnabled ? Number(limit) : undefined})
       default:
         return {
           type: 'embed',
@@ -235,7 +221,6 @@ function EmbedSettings({
             url,
             view: selectedView.value,
             size: selectedView.value === 'Card' ? size ?? '' : '',
-            collection: '',
             defaultOpen: 'false',
           },
         }

@@ -607,24 +607,6 @@ describe('retargetQueryBlockIncludesForPublish', () => {
   const draftId = {...mockDocumentId, path: ['parent', '-draft-123']}
   const publishedId = {...mockDocumentId, path: ['parent', 'published-title']}
 
-  it('retargets only draft self-collections, including nested blocks', () => {
-    const self = 'hm://z6Mktest/parent/-draft-123'
-    const embed = (url: string, view: 'Card' | 'Collection' = 'Collection'): EditorBlock => ({
-      id: 'embed',
-      type: 'embed',
-      content: [],
-      children: [],
-      props: {view, url, collection: JSON.stringify({mode: 'Children', style: 'Card', banner: false, columnCount: 3})},
-    })
-    const other = embed('hm://other/parent/-draft-123')
-    const card = embed(self, 'Card')
-    const blocks: EditorBlock[] = [
-      {id: 'p', type: 'paragraph', props: {}, content: [], children: [embed(self), other, card]},
-    ]
-    const result = retargetQueryBlockIncludesForPublish(blocks, draftId, publishedId)
-    expect(result[0]!.children).toEqual([embed('hm://z6Mktest/parent/published-title'), other, card])
-  })
-
   it('rewrites query includes that target the current draft placeholder', () => {
     const blocks: EditorBlock[] = [
       {

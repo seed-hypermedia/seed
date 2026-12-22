@@ -55,7 +55,6 @@ export const HMEmbedViewSchema = z.union([
   z.literal('Content'),
   z.literal('Card'),
   z.literal('Comments'),
-  z.literal('Collection'),
   z.literal('Link'),
 ])
 export type HMEmbedView = z.infer<typeof HMEmbedViewSchema>
@@ -399,7 +398,6 @@ export const HMBlockEmbedSchema = z
         ...parentBlockAttributes,
         view: HMEmbedViewSchema.optional(),
         size: optionalDisplaySize,
-        collection: z.lazy(() => HMCollectionSettingsSchema).optional(),
         // References a child draft while it is unpublished; stripped at the publish boundary.
         draftId: z.string().optional(),
       })
@@ -536,7 +534,6 @@ export type HMPublishableBlockEmbed = {
   link: string
   view?: HMEmbedView | undefined
   size?: HMBlockDisplaySize
-  collection?: HMCollectionSettings
   children?: HMPublishableBlock[]
 }
 
@@ -1043,16 +1040,6 @@ export const HMQuerySchema = z.object({
   filters: z.preprocess(removeUnsupportedQueryFilters, z.array(HMQueryFilterSchema).optional()),
 })
 export type HMQuery = z.infer<typeof HMQuerySchema>
-
-/** Settings for a live Collection embed. Its source address lives only in the embed link. */
-export const HMCollectionSettingsSchema = HMQuerySchema.omit({includes: true}).extend({
-  mode: HMQueryInclusionSchema.shape.mode,
-  style: HMQueryStyleSchema,
-  columnCount: z.number().int().min(1).max(3),
-  banner: z.boolean(),
-  table: HMQueryTableConfigSchema.optional(),
-})
-export type HMCollectionSettings = z.infer<typeof HMCollectionSettingsSchema>
 
 export type HMTimestamp = z.infer<typeof HMTimestampSchema>
 

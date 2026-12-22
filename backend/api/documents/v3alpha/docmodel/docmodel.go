@@ -896,8 +896,8 @@ func (dm *Document) FirstContentImage() string {
 // count: a link with no version, or with a version and the latest flag. A Card
 // pinned to a version is not navigation. A Query block with exactly one include
 // that names a path counts as a Card to the document at that path, in the
-// include's space or, when that is empty, this document's space. Collection
-// embeds follow the same rule and always list live results, even on pinned links.
+// include's space or, when that is empty, this document's space. The sidebar is
+// built from these.
 func (dm *Document) NavigationCards() []string {
 	if dm.mut != nil {
 		// A document with uncommitted changes has no stable committed state.
@@ -930,10 +930,7 @@ func (dm *Document) NavigationCards() []string {
 
 		switch {
 		case blk.Type == "Embed" && blk.Attributes()["view"] == "Card":
-			target, ok = navigationTarget(blk.Link, false)
-		case blk.Type == "Embed" && blk.Attributes()["view"] == "Collection" && self != "":
-			target, ok = navigationTarget(blk.Link, true)
-			ok = ok && target != self
+			target, ok = navigationTarget(blk.Link)
 		case blk.Type == "Query" && self != "":
 			target, ok = queryNavigationTarget(blk, space.String())
 			// A Query of the document's own children doesn't navigate anywhere.
@@ -951,19 +948,15 @@ func (dm *Document) NavigationCards() []string {
 	return out
 }
 
-// navigationTarget returns the document a Card or Collection link navigates to.
-func navigationTarget(link string, collection bool) (string, bool) {
+// navigationTarget returns the document a latest-following hm:// link points to.
+func navigationTarget(link string) (string, bool) {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "hm" || u.Host == "" || u.Host == "c" {
 		return "", false
 	}
 
-	if collection {
-		// Like an explicit Query include, only a non-root document is navigation.
-		if strings.Trim(u.EscapedPath(), "/") == "" {
-			return "", false
-		}
-	} else if q := u.Query(); q.Get("v") != "" && !q.Has("l") {
+	q := u.Query()
+	if q.Get("v") != "" && !q.Has("l") {
 		return "", false
 	}
 

@@ -116,7 +116,7 @@ export function ActionDropdown({
     >
       <OptionsDropdown
         align="end"
-        modal={block.type === 'embed' && block.props.view !== 'Collection'}
+        modal={block.type === 'embed'}
         ariaLabel={label}
         menuItems={allItems}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -129,7 +129,7 @@ export function ActionDropdown({
             <Button
               variant="ghost"
               size="icon"
-              className={cn('size-7', block.type === 'embed' && block.props.view !== 'Collection' && 'bg-background')}
+              className={cn('size-7', block.type === 'embed' && 'bg-background')}
               aria-label={label}
             >
               <MoreHorizontal className="size-3.5" />

@@ -1,4 +1,6 @@
-import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {
   BetweenHorizontalEnd,
   Circle,
@@ -13,6 +15,7 @@ import {
   Table as TableIcon,
   Video,
 } from 'lucide-react'
+import {nanoid} from 'nanoid'
 import {Node} from 'prosemirror-model'
 import {NodeSelection, TextSelection} from 'prosemirror-state'
 import {RiHeading, RiText} from 'react-icons/ri'
@@ -48,26 +51,22 @@ export function getSlashMenuItems({
   onCreateInlineDraft,
 }: {
   docId?: UnpackedHypermediaId
-  /** Provided by the host app (desktop). Creates a child
-   * draft under docId and returns its id. */
-  onCreateInlineDraft?: (
-    parentId: UnpackedHypermediaId,
-    options?: import('./draft-actions-context').CreateInlineDraftOptions,
-  ) => Promise<{draftId: string; draftPath: string[]}>
+  onCreateInlineDraft?: import('./draft-actions-context').DraftActions['onCreateInlineDraft']
 } = {}) {
   const slashMenuItems = []
 
-  // Embeds
+  const inDocument = (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) =>
+    editor.renderType === 'document' && !editor.commentEditor
   if (onCreateInlineDraft && docId) {
-    slashMenuItems.push({
-      name: 'Document',
-      aliases: ['document', 'new', 'subdoc', 'child', 'draft'],
-      group: 'New',
-      icon: <FileText size={18} />,
-      hint: 'Create a new document here',
-      execute: async (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
+    const createChild =
+      (kind: 'document' | 'collection') =>
+      async (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
         try {
-          const {draftId} = await onCreateInlineDraft(docId)
+          const seed = kind === 'collection' ? buildCollectionDraftSeed(nanoid(8)) : null
+          const {draftId} = await onCreateInlineDraft(
+            docId,
+            seed ? {metadata: seed.metadata, initialContent: editorBlocksToHMBlockNodes(seed.content)} : undefined,
+          )
           insertOrUpdateBlock(editor, {
             type: 'embed',
             props: {draftId, url: '', view: 'Card'},
@@ -75,21 +74,25 @@ export function getSlashMenuItems({
         } catch (err) {
           console.error('Failed to create inline draft:', err)
         }
-      },
+      }
+    slashMenuItems.push({
+      name: 'Document',
+      aliases: ['document', 'new', 'subdoc', 'child', 'draft'],
+      group: 'New',
+      icon: <FileText size={18} />,
+      hint: 'Create a new document here',
+      execute: createChild('document'),
+    })
+    slashMenuItems.push({
+      name: 'Collection',
+      aliases: ['collection'],
+      group: 'New',
+      icon: <Grid3X3 size={18} />,
+      hint: 'Create a new collection here',
+      isAvailable: inDocument,
+      execute: createChild('collection'),
     })
   }
-  const inDocument = (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) =>
-    editor.renderType === 'document' && !editor.commentEditor
-  slashMenuItems.push({
-    name: 'Collection',
-    aliases: ['collection'],
-    group: 'New',
-    icon: <Grid3X3 size={18} />,
-    hint: 'Documents inside, or a live view of others',
-    isAvailable: inDocument,
-    execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) =>
-      insertEmptyEmbed(editor, 'Collection'),
-  })
   slashMenuItems.push({
     name: 'Embed',
     aliases: ['embed'],

@@ -8,6 +8,7 @@ import {HMFormattingToolbar} from '@shm/editor/hm-formatting-toolbar'
 import {HypermediaLinkPreview} from '@shm/editor/hm-link-preview'
 import {hmId, SearchResultItem, UniversalAppProvider, writeableStateStream} from '@shm/shared'
 import {NavContextProvider} from '@shm/shared/utils/navigation'
+import {buildInlineDraftWrite} from '@shm/shared/utils/inline-draft'
 import {DocumentMachineProvider, useDocumentMachineRef} from '@shm/shared/models/use-document-machine'
 import {DocumentEditor} from '../../src/document-editor'
 import {CommentEditor} from '../../src/comment-editor'
@@ -291,7 +292,7 @@ type FixtureName =
   | 'draftAndPublished'
   | 'allBlocks'
   | 'queryAtEnd'
-  | 'collectionAtEnd'
+  | 'externalQueryAtEnd'
   | 'longText'
   | 'headingSizes'
   | 'queryCards'
@@ -462,21 +463,17 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
 
   // A published document ending in a query has no trailing paragraph in its
   // saved content. Entering edit mode must preserve its block identities.
-  collectionAtEnd: [
+  externalQueryAtEnd: [
     {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
     {
       id: 'query-at-end',
-      type: 'embed',
+      type: 'query',
       props: {
-        view: 'Collection',
-        url: 'hm://bafy-doc-uid/Projects',
-        collection: JSON.stringify({
-          style: 'Card',
-          mode: 'Children',
-          columnCount: 3,
-          banner: false,
-          sort: [{term: 'created', reverse: true}],
-        }),
+        style: 'Card',
+        columnCount: '3',
+        queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: 'Projects', mode: 'Children'}]),
+        querySort: JSON.stringify([{term: 'created', reverse: true}]),
+        banner: 'false',
       },
       content: [],
       children: [],
@@ -773,20 +770,30 @@ const blockToolCalls: {copyLink: any[]; comment: any[]} = {copyLink: [], comment
 // like on desktop, and records navigation calls for tests to assert on.
 const draftCalls: {onOpenDraft: any[]; onDeleteDraft: any[]} = {onOpenDraft: [], onDeleteDraft: []}
 ;(window as any).TEST_DRAFT_CALLS = draftCalls
+let createdDraft: ReturnType<typeof buildInlineDraftWrite> | undefined
 const mockDraftActions: DraftActions = {
   onCreateInlineDraft: new URLSearchParams(window.location.search).has('documentActions')
-    ? async () => ({draftId: 'draft-1', draftPath: ['-draft-1']})
+    ? async (parentId, options) => {
+        createdDraft = buildInlineDraftWrite({parentId, draftId: 'new-child', options})
+        mockDraftActions.lastCreatedInlineDraftId = createdDraft.id
+        return {draftId: createdDraft.id, draftPath: createdDraft.editPath}
+      }
     : undefined,
+  clearLastCreatedInlineDraftId: () => {
+    mockDraftActions.lastCreatedInlineDraftId = null
+  },
   useInlineDraft: (id) => ({
     data: id
-      ? ({
-          id,
-          metadata: {name: 'Draft card'},
-          locationUid: 'bafy-doc-uid',
-          locationPath: [],
-          editUid: 'bafy-doc-uid',
-          editPath: [`-${id}`],
-        } as any)
+      ? id === createdDraft?.id
+        ? createdDraft
+        : ({
+            id,
+            metadata: {name: 'Draft card'},
+            locationUid: 'bafy-doc-uid',
+            locationPath: [],
+            editUid: 'bafy-doc-uid',
+            editPath: [`-${id}`],
+          } as any)
       : null,
   }),
   onOpenDraft: (...args) => draftCalls.onOpenDraft.push(args),

@@ -76,7 +76,7 @@ test.describe('Document embed settings', () => {
     await expect(page.getByText('Collection', {exact: true})).toBeVisible()
     await expect(page.getByText('Embed', {exact: true})).toBeVisible()
     await page.getByText('Document', {exact: true}).click()
-    await expect(page.locator('[data-content-type="embed"] input')).toBeVisible()
+    await expect(page.getByPlaceholder('Untitled document')).toBeFocused()
   })
 
   test('keeps comment insertion and edits the resulting embed and button through their menus', async ({page}) => {
@@ -175,8 +175,8 @@ test.describe('Document embed settings', () => {
   })
 
   for (const entry of ['plus', 'slash']) {
-    test(`inserts a Collection from ${entry} with validated, undoable settings`, async ({page}) => {
-      await setupRealEditor(page, {fixture: 'empty'})
+    test(`creates a child Collection card from ${entry} with an editable title`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'empty', documentActions: true})
       await page.locator('.ProseMirror').first().click()
       if (entry === 'plus') {
         await page.getByTitle('Insert block').click()
@@ -185,10 +185,37 @@ test.describe('Document embed settings', () => {
         await page.keyboard.type('/collection')
         await page.keyboard.press('Enter')
       }
+      const card = page.locator('[data-content-type="embed"]')
+      const title = card.getByPlaceholder('Untitled collection')
+      await expect(title).toBeFocused()
+      await expect(card.getByLabel('Collection', {exact: true})).toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
+        type: 'embed',
+        props: {view: 'Card', draftId: 'new-child', url: ''},
+      })
+      await title.fill('Team projects')
+      await title.press('Enter')
+      await expect
+        .poll(() => page.evaluate(() => window.TEST_DRAFT_CALLS.onOpenDraft))
+        .toEqual([['new-child', ['-new-child']]])
+    })
+
+    test(`inserts a Query via Embed from ${entry} with validated, undoable settings`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'empty'})
+      await page.locator('.ProseMirror').first().click()
+      if (entry === 'plus') {
+        await page.getByTitle('Insert block').click()
+        await page.getByText('Embed', {exact: true}).click()
+      } else {
+        await page.keyboard.type('/embed')
+        await page.keyboard.press('Enter')
+      }
       const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
       const from = dialog.getByRole('combobox', {name: 'From'})
       await expect(from).toBeFocused()
       await expect(from).toHaveValue('Mock Doc')
+      await dialog.getByRole('radio', {name: 'Collection', exact: true}).click()
       await expect(dialog.getByRole('radio', {name: 'Collection', exact: true})).toBeChecked()
       await expect(dialog.getByRole('radio', {name: 'Cards', exact: true})).toBeChecked()
       await expect(dialog.getByLabel('Sort order').locator('option:checked')).toHaveText('Last created')
@@ -201,6 +228,7 @@ test.describe('Document embed settings', () => {
         await dialog.getByRole('option', {name: /Projects/}).click()
       }
       await expect(dialog.getByText(/Showing all 30 matching documents/)).toBeVisible()
+      await expect(page.locator('[data-content-type="query"]')).toBeVisible()
       const save = dialog.getByRole('button', {name: 'Done'})
       if (entry === 'plus') {
         await dialog.getByRole('switch', {name: 'Limit the number of documents'}).click()
@@ -220,18 +248,21 @@ test.describe('Document embed settings', () => {
       await expect(dialog).toBeHidden()
       await expect(page.getByTestId('collection-results')).toBeVisible()
       const block = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]!)
-      expect(block).toMatchObject({
-        type: 'embed',
-        props: {view: 'Collection', url: entry === 'plus' ? 'hm://bafy-doc-uid/Projects' : 'hm://bafy-doc-uid'},
-      })
-      expect(JSON.parse(block.props.collection!)).toMatchObject({
+      expect(block.type).toBe('query')
+      expect(block.props).toMatchObject({
         style: 'Card',
-        sort: [{term: 'created', reverse: true}],
-        ...(entry === 'plus'
-          ? {mode: 'AllDescendants', columnCount: 2, banner: true, limit: 5}
-          : {mode: 'Children', columnCount: 3, banner: false}),
+        columnCount: entry === 'plus' ? '2' : '3',
+        banner: entry === 'plus' ? 'true' : 'false',
+        queryLimit: entry === 'plus' ? '5' : '',
       })
-      await expect(page.locator('[data-content-type="query"]')).toHaveCount(0)
+      expect(JSON.parse(block.props.querySort!)).toEqual([{term: 'created', reverse: true}])
+      expect(JSON.parse(block.props.queryIncludes!)).toEqual([
+        {
+          space: 'bafy-doc-uid',
+          path: entry === 'plus' ? 'Projects' : '',
+          mode: entry === 'plus' ? 'AllDescendants' : 'Children',
+        },
+      ])
       await page.keyboard.press('ControlOrMeta+z')
       await expect(page.getByTestId('collection-results')).toHaveCount(0)
       await page.keyboard.press('ControlOrMeta+Shift+z')
@@ -440,6 +471,19 @@ test.describe('Document embed settings', () => {
     })
   })
 
+  test('shows the collection icon for a card pointing to a published Collection', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedCard'})
+    const card = page.locator('[data-content-type="embed"]')
+    await expect(card.getByLabel('Document', {exact: true})).toBeVisible()
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await dialog.getByRole('button', {name: 'Clear document'}).click()
+    await dialog.getByRole('combobox', {name: 'Search documents'}).fill('hm://bafy-doc-uid/Assets')
+    await dialog.getByRole('button', {name: 'Done'}).click()
+    await expect(card.getByLabel('Collection', {exact: true})).toBeVisible()
+  })
+
   for (const view of ['Link', 'Mention', 'Button', 'Collection']) {
     test('converts an existing card to ' + view + ' and undoes in one step', async ({page}) => {
       await setupRealEditor(page, {fixture: 'embedCard'})
@@ -447,6 +491,11 @@ test.describe('Document embed settings', () => {
       await page.getByRole('menuitem', {name: 'Edit embed'}).click()
       const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
       await dialog.getByRole('radio', {name: view, exact: true}).click()
+      if (view === 'Collection') {
+        await expect(page.locator('[data-content-type="query"]')).toBeVisible()
+        await expect(dialog.getByRole('radio', {name: 'Collection', exact: true})).toBeChecked()
+        await dialog.getByRole('radio', {name: 'List', exact: true}).click()
+      }
       if (view === 'Button') {
         await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
         await dialog.getByLabel('Button text').pressSequentially('Visit projects')
@@ -485,8 +534,10 @@ test.describe('Document embed settings', () => {
           props: {url, name: 'Visit projects', alignment: 'flex-end', color: '#335577'},
         })
       if (view === 'Collection') {
-        expect(block).toMatchObject({type: 'embed', props: {view: 'Collection', url}})
-        expect(JSON.parse(block!.props.collection!)).toMatchObject({mode: 'Children', style: 'Card'})
+        expect(block).toMatchObject({type: 'query', props: {style: 'List'}})
+        expect(JSON.parse(block!.props.queryIncludes!)).toEqual([
+          {space: 'bafy-doc-uid', path: 'Projects', mode: 'Children'},
+        ])
         await expect(page.getByTestId('collection-results')).toBeVisible()
       }
       if (view === 'Button') {
@@ -702,7 +753,7 @@ test.describe('Document embed settings', () => {
   })
 
   test('keeps the collection menu available to readers without granting block edits', async ({page}) => {
-    await setupRealEditor(page, {fixture: 'collectionAtEnd', documentActions: true, readOnly: true})
+    await setupRealEditor(page, {fixture: 'externalQueryAtEnd', documentActions: true, readOnly: true})
     const trigger = page.getByRole('button', {name: 'Collection options'})
     expect(await trigger.evaluate((el) => el.checkVisibility({checkOpacity: true}))).toBe(!SHOW_BLOCK_MENUS_ON_HOVER)
     await trigger.click()

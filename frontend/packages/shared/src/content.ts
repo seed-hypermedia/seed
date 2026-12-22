@@ -1,9 +1,3 @@
-import {
-  asQueryBlock,
-  collectionQuery,
-  collectionSource,
-  parseCollectionSettings,
-} from '@seed-hypermedia/client/collection-embed'
 import type {
   HMAnnotation,
   HMBlock,
@@ -194,7 +188,7 @@ export type RefDefinition = {
 export function extractRefs(children: HMBlockNode[], skipCards?: boolean): RefDefinition[] {
   let refs: RefDefinition[] = []
   function extractRefsFromBlock(block: HMBlockNode) {
-    if (block.block?.type === 'Embed' && block.block.link && block.block.attributes?.view !== 'Collection') {
+    if (block.block?.type === 'Embed' && block.block.link) {
       if (block.block.attributes?.view === 'Card' && skipCards) return
       const refId = unpackHmId(block.block.link)
       if (refId)
@@ -306,17 +300,6 @@ export function hasSelfQueryBlockInEditorContent(
 ): boolean {
   if (!blocks?.length) return false
   for (const block of blocks) {
-    if (block?.type === 'embed' && block.props?.view === 'Collection') {
-      const source = collectionSource(block.props.url)
-      const settings = parseCollectionSettings(block.props.collection)
-      if (
-        source &&
-        settings &&
-        queryTargetsDocument(collectionQuery(source, settings).includes, {uid: parentUid, path: parentPath})
-      ) {
-        return true
-      }
-    }
     if (block?.type === 'query') {
       const raw = block.props?.queryIncludes ?? DEFAULT_QUERY_INCLUDES
       let includes: unknown = false
@@ -339,8 +322,9 @@ export function hasSelfQueryBlockInEditorContent(
 export function extractQueryBlocks(children: HMBlockNode[]): HMBlockQuery[] {
   let queries: HMBlockQuery[] = []
   function extractQueriesFromBlock(block: HMBlockNode) {
-    const query = asQueryBlock(block.block)
-    if (query) queries.push(query)
+    if (block.block?.type === 'Query') {
+      queries.push(block.block)
+    }
     if (block.children) {
       block.children.forEach(extractQueriesFromBlock)
     }

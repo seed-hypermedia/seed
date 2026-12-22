@@ -32,7 +32,6 @@ import type {
   HMMetadata,
   UnpackedHypermediaId,
 } from './hm-types'
-import {asQueryBlock} from './collection-embed'
 import {normalizeQuerySort, unpackHmId} from './hm-types'
 
 // ─── Options ─────────────────────────────────────────────────────────────────
@@ -967,9 +966,8 @@ async function resolvedLines(nodes: HMBlockNode[], ctx: ResolveContext, home?: Q
           ),
         )
       }
-      const query = asQueryBlock(node.block)
-      if (query) show(block.id, queryLines(query, ctx, home))
-      else if (block.type === 'Embed' && block.attributes?.view !== 'Collection') show(block.id, embedLines(block, ctx))
+      if (block.type === 'Embed') show(block.id, embedLines(block, ctx))
+      else if (block.type === 'Query') show(block.id, queryLines(block, ctx, home))
       visit(node.children || [])
     }
   }
