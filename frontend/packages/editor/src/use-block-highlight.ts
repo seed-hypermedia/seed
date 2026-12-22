@@ -8,10 +8,13 @@ export function useBlockHighlight({
   editor,
   focusBlockId,
   focusBlockRange,
+  navigationKey,
 }: {
   editor: BlockNoteEditor<HMBlockSchema>
   focusBlockId?: string
   focusBlockRange?: DocumentContentProps['focusBlockRange']
+  /** Reopening the same reference restores a highlight cleared by text selection. */
+  navigationKey?: unknown
 }) {
   const rangeStart = useMemo(() => {
     return focusBlockRange && 'start' in focusBlockRange ? focusBlockRange.start : null
@@ -38,5 +41,5 @@ export function useBlockHighlight({
     } else {
       view.dispatch(view.state.tr.setMeta(blockHighlightPluginKey, {type: 'clear'}))
     }
-  }, [editor, focusBlockId, rangeStart, rangeEnd])
+  }, [editor, focusBlockId, rangeStart, rangeEnd, navigationKey])
 }

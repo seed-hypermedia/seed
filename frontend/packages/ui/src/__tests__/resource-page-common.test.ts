@@ -25,7 +25,6 @@ import {
   orderDocumentMenuItems,
   getDocumentPagePanelMenuItems,
   BACK_TO_TOP_SCROLL_OFFSET,
-  getBlockCitationsPanelRoute,
   hasRenderableBlock,
   getHashBlockRoute,
 } from '../resource-page-common'
@@ -128,17 +127,6 @@ describe('draft breadcrumb metadata', () => {
 describe('back to top visibility', () => {
   it('uses a 200px visibility threshold', () => {
     expect(BACK_TO_TOP_SCROLL_OFFSET).toBe(200)
-  })
-})
-
-describe('block citations panel route', () => {
-  it('opens citations scoped to the selected block', () => {
-    const docId = hmId('alice', {path: ['doc']})
-    expect(getBlockCitationsPanelRoute(docId, 'block-a')).toMatchObject({
-      key: 'activity',
-      id: docId,
-      targetBlockId: 'block-a',
-    })
   })
 })
 

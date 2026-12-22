@@ -1,3 +1,4 @@
+import {useCitationSourceNavigation} from './citation-sources'
 import {parentDocumentId} from '@seed-hypermedia/client/apps'
 import type {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
 import {
@@ -12,7 +13,6 @@ import {
   HMMetadata,
   HMQueryBlockInput,
   HMQueryTableConfig,
-  HMRawCitation,
   HMResource,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -21,7 +21,6 @@ import {
   DocumentPanelRoute,
   extractRefs,
   findContentBlock,
-  getBlockText,
   getSpaceName,
   hmId,
   NavRoute,
@@ -29,7 +28,6 @@ import {
   ProfileTab,
   replaceRouteDocumentId,
   routeToHref,
-  UNKNOWN_PROFILE_NAME,
   unpackHmId,
   useUniversalAppContext,
   deriveDocumentType,
@@ -119,10 +117,8 @@ import {
   activitySlugToFilter,
   getCommentTargetId,
   getVersionHeads,
-  hmIdToURL,
   latestId,
   parseFragment,
-  routeToUrl,
 } from '@shm/shared/utils/entity-id-url'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
@@ -184,7 +180,7 @@ import {
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
 import {Input} from './components/input'
 import {Label} from './components/label'
-import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
+import {Popover, PopoverContent, PopoverTrigger} from './components/popover'
 import {ScrollArea} from './components/scroll-area'
 import {Switch} from './components/switch'
 import {ConnectionsPanel} from './connections-panel'
@@ -204,7 +200,6 @@ import {ExplorePage} from './explore-page'
 import {Feed, type DraftVersionEntry} from './feed'
 import {FeedFilters} from './feed-filters'
 import {HMEntityField, HMEntityLink} from './hm-entity-field'
-import {HMIcon} from './hm-icon'
 import {
   AVATAR_IMAGE_POLICY,
   CONTENT_IMAGE_POLICY,
@@ -342,211 +337,9 @@ export function getDraftBreadcrumbEntry({
   }
 }
 
-/** Creates a right-panel route showing citations to one block. */
-export function getBlockCitationsPanelRoute(
-  docId: UnpackedHypermediaId,
-  targetBlockId: string,
-): Extract<DocumentPanelRoute, {key: 'activity'}> {
-  return {
-    key: 'activity',
-    id: docId,
-    filterEventType: activitySlugToFilter('citations'),
-    targetBlockId,
-  }
-}
-
 const LazyDocumentMachineDebugDrawer = lazy(() =>
   import('@shm/shared/models/document-machine-debug-drawer').then((m) => ({default: m.DocumentMachineDebugDrawer})),
 )
-
-function sourceTypeKind(sourceType?: string): CitationFragmentHighlight['sourceType'] {
-  const normalized = sourceType?.toLowerCase() ?? ''
-  if (normalized.startsWith('doc/') || normalized === 'ref') return 'document'
-  if (normalized.startsWith('comment/') || normalized === 'comment') return 'comment'
-  return 'unknown'
-}
-
-function sourceCommentId(source?: string): string | null {
-  if (!source) return null
-  if (source.startsWith('hm://')) return source.slice('hm://'.length)
-  const unpacked = unpackHmId(source)
-  if (!unpacked) return source || null
-  return [unpacked.uid, ...(unpacked.path ?? [])].join('/')
-}
-
-function normalizeCitationFragmentHighlights(citations: HMRawCitation[] | undefined): CitationFragmentHighlight[] {
-  return (citations ?? []).flatMap((citation, index) => {
-    const fragment = parseFragment(citation.targetFragment ?? null)
-    if (!fragment?.blockId || fragment.start == null || fragment.end == null || fragment.end <= fragment.start) {
-      return []
-    }
-
-    const kind = sourceTypeKind(citation.sourceType)
-    const sourceId = unpackHmId(citation.source) ?? null
-    const sourceDocumentId =
-      kind === 'comment' ? unpackHmId(citation.sourceDocument || citation.source) ?? sourceId : sourceId
-    const sourceBlockId = citation.sourceContext?.trim() || null
-
-    return [
-      {
-        id: `${citation.source || 'unknown'}:${citation.targetFragment || ''}:${citation.sourceContext || ''}:${index}`,
-        targetBlockId: fragment.blockId,
-        targetRange: {start: fragment.start, end: fragment.end},
-        sourceType: kind,
-        sourceId:
-          kind === 'document' && sourceId
-            ? {
-                ...sourceId,
-                version: sourceId.version,
-                blockRef: sourceBlockId,
-                blockRange: sourceBlockId ? {expanded: true} : null,
-              }
-            : sourceId,
-        sourceDocumentId,
-        sourceBlockId,
-        sourceCommentId: kind === 'comment' ? sourceCommentId(citation.source) : null,
-        sourceAuthorUid: citation.sourceBlob?.author || sourceId?.uid || null,
-        targetBlockRevision: citation.targetBlockRevision || null,
-        raw: citation,
-      },
-    ]
-  })
-}
-
-function blockNodeText(node: HMBlockNode): string {
-  const ownText = node.block ? getBlockText(node.block) : ''
-  const childText = (node.children ?? []).map(blockNodeText).join(' ')
-  return `${ownText} ${childText}`.trim()
-}
-
-function commentPreviewText(comment: HMComment | undefined): string {
-  if (!comment) return 'Loading comment…'
-  const text = comment.content.map(blockNodeText).join(' ').replace(/\s+/g, ' ').trim()
-  if (!text) return 'Comment'
-  if (text.length <= 50) return text
-  return `${text.slice(0, 50).trimEnd()}…`
-}
-
-function documentCitationTitle(citation: CitationFragmentHighlight, resource?: ReturnType<typeof useResource>['data']) {
-  if (resource?.type === 'document')
-    return resource.document?.metadata?.name || citation.sourceId?.path?.join('/') || 'Untitled document'
-  return citation.sourceId?.path?.join('/') || citation.sourceId?.uid || 'Document citation'
-}
-
-function CitationFragmentPopover({
-  click,
-  onClose,
-  onCitationSelect,
-}: {
-  click: CitationFragmentClick
-  onClose: () => void
-  onCitationSelect: (citation: CitationFragmentHighlight) => void
-}) {
-  const {universalClient} = useUniversalAppContext()
-  const documentCitations = click.citations.filter(
-    (citation) => citation.sourceType === 'document' && citation.sourceId,
-  )
-  const documentResources = useResources(
-    documentCitations.map((citation) => citation.sourceId),
-    {enabled: documentCitations.length > 0},
-  )
-  const sourceDocumentIds = Array.from(
-    new Map(
-      click.citations
-        .filter((citation) => citation.sourceType === 'comment' && citation.sourceDocumentId)
-        .map((citation) => [citation.sourceDocumentId!.id, citation.sourceDocumentId!]),
-    ).values(),
-  )
-  const commentsQuery = useQuery({
-    queryKey: ['citation-fragment-comment-previews', sourceDocumentIds.map((id) => id.id).join('|')],
-    queryFn: async () => {
-      const entries = await Promise.all(
-        sourceDocumentIds.map(async (id) => {
-          const result = await universalClient.request('ListComments', {targetId: id})
-          return [id.id, result] as const
-        }),
-      )
-      return Object.fromEntries(entries)
-    },
-    enabled: sourceDocumentIds.length > 0,
-  })
-  const accountMetadata = useAccountsMetadata(
-    Array.from(
-      new Set(click.citations.map((citation) => citation.sourceAuthorUid).filter((uid): uid is string => !!uid)),
-    ),
-  )
-  const documentResourceByCitation = new Map(
-    documentCitations.map((citation, index) => [citation.id, documentResources[index]?.data]),
-  )
-
-  return (
-    <Popover open onOpenChange={(open) => !open && onClose()}>
-      <PopoverAnchor asChild>
-        <span
-          className="pointer-events-none fixed z-50 size-px"
-          style={{left: click.clientX, top: click.clientY}}
-          aria-hidden="true"
-        />
-      </PopoverAnchor>
-      <PopoverContent align="start" side="bottom" className="w-80 p-2">
-        <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground px-2 py-1 text-xs font-medium">
-            Cited {click.citations.length === 1 ? 'here' : `${click.citations.length} times here`}
-          </div>
-          {click.citations.map((citation) => {
-            const commentData = citation.sourceDocumentId
-              ? commentsQuery.data?.[citation.sourceDocumentId.id]
-              : undefined
-            const comment = commentData?.comments?.find((item: HMComment) => item.id === citation.sourceCommentId)
-            const authorUid = comment?.author || citation.sourceAuthorUid || undefined
-            const author = authorUid ? commentData?.authors?.[authorUid] || accountMetadata.data[authorUid] : null
-            return (
-              <button
-                key={citation.id}
-                type="button"
-                className="hover:bg-accent flex w-full items-start gap-2 rounded-md px-2 py-2 text-left"
-                onClick={() => onCitationSelect(citation)}
-              >
-                {citation.sourceType === 'comment' ? (
-                  <>
-                    {authorUid ? (
-                      <HMIcon
-                        id={hmId(authorUid)}
-                        name={author?.metadata?.name}
-                        icon={author?.metadata?.icon}
-                        size={24}
-                      />
-                    ) : (
-                      <div className="bg-muted size-6 shrink-0 rounded-full" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-muted-foreground truncate text-xs">
-                        {author?.metadata?.name || authorUid || UNKNOWN_PROFILE_NAME}
-                      </div>
-                      <div className="line-clamp-2 text-sm">{commentPreviewText(comment)}</div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Quote className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">
-                        {documentCitationTitle(citation, documentResourceByCitation.get(citation.id))}
-                      </div>
-                      {citation.sourceBlockId ? (
-                        <div className="text-muted-foreground truncate text-xs">Block {citation.sourceBlockId}</div>
-                      ) : null}
-                    </div>
-                  </>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 /** Document tabs remain available as panels while the page owns the main view. */
 export function getDocumentPagePanelMenuItems(
@@ -2561,7 +2354,11 @@ function DocumentBody({
         : undefined,
     [routeBlockRef, documentIsPlaceholderData, shouldUseDraftOverlay, draftResolution, sourceBlocks],
   )
-  const {scrollToBlock} = useBlockScroll(routeBlockRef, {navigationKey: route, blockExists})
+  const {scrollToBlock} = useBlockScroll(routeBlockRef, {
+    navigationKey: route,
+    blockExists,
+    blockRange: route.key === 'document' ? route.id.blockRange : null,
+  })
 
   // On mount, sync URL hash (#blockId) into route if not already present
   useEffect(() => {
@@ -2879,89 +2676,22 @@ function DocumentBody({
   }, [])
 
   // Block tools handlers
-  const blockCitations = useMemo(() => interactionSummary.data?.blocks || null, [interactionSummary.data?.blocks])
   const copyHmLink = useCopyHmLink()
-  // Current origin for gateway-format links (web: site's own URL; desktop: the
-  // configured gateway). Used as a fallback when the document has no site URL.
-  const {origin: appOrigin, originHomeId, experiments, openRouteNewWindow, openUrl} = useUniversalAppContext()
+  const {origin: appOrigin, experiments} = useUniversalAppContext()
   const [showCitationFragments, setShowCitationFragments] = useState(true)
-  const [citationFragmentClick, setCitationFragmentClick] = useState<CitationFragmentClick | null>(null)
-  const citationFragmentHighlights = useMemo(
-    () => (showCitationFragments ? normalizeCitationFragmentHighlights(citations.data?.citations) : []),
-    [showCitationFragments, citations.data?.citations],
-  )
-
-  const handleCitationFragmentSelect = useCallback(
-    (citation: CitationFragmentHighlight) => {
-      setCitationFragmentClick(null)
-      if (citation.sourceType === 'comment' && citation.sourceDocumentId && citation.sourceCommentId) {
-        if (route.key !== 'document' && route.key !== 'feed') return
-        navigate({
-          ...route,
-          panel: {
-            key: 'comments',
-            id: citation.sourceDocumentId,
-            openComment: citation.sourceCommentId,
-          } as any,
-        })
-        return
-      }
-
-      if (citation.sourceType === 'document' && citation.sourceId) {
-        const sourceRoute: NavRoute = {
-          key: 'document',
-          id: {
-            ...citation.sourceId,
-            blockRef: citation.sourceBlockId,
-            blockRange: citation.sourceBlockId ? {expanded: true} : null,
-          },
-        }
-        if (openRouteNewWindow) {
-          openRouteNewWindow(sourceRoute)
-        } else {
-          const href = routeToUrl(sourceRoute, {hostname: appOrigin, originHomeId}) || hmIdToURL(sourceRoute.id)
-          openUrl(href, true)
-        }
-      }
-    },
-    [appOrigin, navigate, openRouteNewWindow, openUrl, originHomeId, route],
-  )
-
-  const handleCitationFragmentClick = useCallback(
-    (click: CitationFragmentClick) => {
-      const [singleCitation] = click.citations
-      if (singleCitation && click.citations.length === 1) {
-        handleCitationFragmentSelect(singleCitation)
-        return
-      }
-      setCitationFragmentClick(click)
-    },
-    [handleCitationFragmentSelect],
-  )
-  const handleBlockCitationClick = useCallback(
-    (blockId?: string | null) => {
-      if (route.key !== 'document' && route.key !== 'feed') return
-      navigate({
-        ...route,
-        id: {
-          ...route.id,
-          blockRef: blockId || null,
-          // Mark the block as expanded so the editor highlight plugin focuses
-          // and highlights the whole block (not just a text range).
-          blockRange: blockId ? {expanded: true} : null,
-        },
-        panel: blockId ? getBlockCitationsPanelRoute(route.id, blockId) : undefined,
-      })
-      if (blockId) scrollToBlock(blockId)
-    },
-    [route, navigate, scrollToBlock],
-  )
+  const citationNavigation = useCitationSourceNavigation(citations.data?.citations)
+  const {
+    blockCitations,
+    onBlockCitationClick: handleBlockCitationClick,
+    onCitationClick: handleCitationFragmentClick,
+  } = citationNavigation
+  const citationFragmentHighlights = showCitationFragments ? citationNavigation.fragmentHighlights : []
 
   const commentDraftReferences = useCommentDraftReferences()
   const commentQueryClient = useQueryClient()
   const commentClient = useUniversalClient()
   const handleBlockCommentClick = useCallback(
-    async (blockId?: string | null, blockRangeInput?: BlockRange | undefined, _startCommentingNow?: boolean) => {
+    async (blockId?: string | null, blockRangeInput?: BlockRange | undefined) => {
       if (route.key !== 'document' && route.key !== 'feed') return
       if (!blockId) return
       try {
@@ -3047,7 +2777,9 @@ function DocumentBody({
       }
       // Always scroll + navigate so the URL updates and the target block gets
       // visually focused/highlighted — even on copy clicks.
-      scrollToBlock(blockId)
+      // Fragment scrolling waits for the editor to resolve and render the range
+      // after navigation. A manual whole-block scroll would suppress that effect.
+      if (!blockRange || !('start' in blockRange)) scrollToBlock(blockId)
       navigate(blockRoute)
     },
     [
@@ -3130,10 +2862,10 @@ function DocumentBody({
       icon: <Quote className="size-4" />,
       onClick: () => {
         setShowCitationFragments((value) => !value)
-        setCitationFragmentClick(null)
+        citationNavigation.close()
       },
     }),
-    [showCitationFragments],
+    [showCitationFragments, citationNavigation.close],
   )
 
   const convertToDocumentMenuItem = useMemo<MenuItemType | null>(() => {
@@ -3689,13 +3421,7 @@ function DocumentBody({
             ) : null}
           </>
         )}
-        {citationFragmentClick ? (
-          <CitationFragmentPopover
-            click={citationFragmentClick}
-            onClose={() => setCitationFragmentClick(null)}
-            onCitationSelect={handleCitationFragmentSelect}
-          />
-        ) : null}
+        {citationNavigation.popover}
       </div>
       {pageFooter ? <div className="mt-auto">{pageFooter}</div> : null}
     </div>

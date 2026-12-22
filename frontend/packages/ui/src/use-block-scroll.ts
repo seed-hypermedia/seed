@@ -1,3 +1,4 @@
+import type {BlockRange} from '@seed-hypermedia/client/hm-types'
 import {useCallback, useEffect, useLayoutEffect, useRef} from 'react'
 import {toast} from './toast'
 
@@ -14,6 +15,8 @@ export type BlockScrollOptions = {
   navigationKey?: unknown
   /** False only after the source content has loaded and the block is absent. */
   blockExists?: boolean
+  /** Text fragment within the source block, resolved by the editor's highlight plugin. */
+  blockRange?: BlockRange | null
 }
 
 // Breathing room above the target block. Nothing is pinned over the scroll
@@ -134,7 +137,8 @@ const defaultOptions: BlockScrollOptions = {
  * }
  */
 export function useBlockScroll(blockRef: string | null | undefined, options: BlockScrollOptions = {}) {
-  const {block, behavior, navigationKey, blockExists} = {...defaultOptions, ...options}
+  const {block, behavior, navigationKey, blockExists, blockRange} = {...defaultOptions, ...options}
+  const rangeKey = blockRange && 'start' in blockRange ? `${blockRange.start}:${blockRange.end}` : null
   const lastScrolledBlockRef = useRef<string | null>(null)
 
   // Scroll to blockRef when it changes via URL (e.g., clicking embed in panel, initial load)
@@ -161,8 +165,18 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
     }
 
     const scrollToElement = () => {
-      const element = findSourceBlock(blockRef)
-      if (!element) return false
+      const sourceBlock = findSourceBlock(blockRef)
+      if (!sourceBlock) return false
+      // BlockHighlightPlugin marks the resolved range, including empty ranges.
+      // Wait for that exact range so a previous highlight cannot win a navigation
+      // race. Citation highlights share the visual class but not this marker.
+      if (rangeKey && sourceBlock.dataset.blockRange !== rangeKey) return false
+      const fragment =
+        rangeKey &&
+        Array.from(sourceBlock.querySelectorAll<HTMLElement>('[data-range-focus="true"]')).find(
+          (element) => !element.closest('[data-content-type="embed"]'),
+        )
+      const element = fragment || sourceBlock
 
       if (resizeObserver && resizeObservedElement !== element) {
         resizeObservedElement = element
@@ -204,13 +218,14 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
     mutationObserver = new MutationObserver(attemptScroll)
     if (typeof ResizeObserver !== 'undefined') resizeObserver = new ResizeObserver(attemptScroll)
     const rafId = requestAnimationFrame(() => {
-      if (!scrollToElement()) mutationObserver?.observe(document.body, {childList: true, subtree: true})
+      if (scrollToElement()) disconnectObservers()
+      else mutationObserver?.observe(document.body, {childList: true, subtree: true, attributes: true})
     })
     return () => {
       cancelAnimationFrame(rafId)
       disconnectObservers()
     }
-  }, [blockRef, behavior, block, navigationKey, blockExists])
+  }, [blockRef, rangeKey, behavior, block, navigationKey, blockExists])
 
   // Call this when manually scrolling to prevent double-scroll from effect
   const scrollToBlock = useCallback(

@@ -110,7 +110,6 @@ function ReadOnlyViewerContent({
   blockRange,
   onCopyBlockLink,
   onStartComment,
-  getBlockCommentCount,
   onCopyFragmentLink,
   onComment,
 }: ReadOnlyViewerProps) {
@@ -182,7 +181,6 @@ function ReadOnlyViewerContent({
           editor={editor}
           onCopyBlockLink={onCopyBlockLink}
           onStartComment={onStartComment}
-          getCommentCount={getBlockCommentCount}
         />
       )}
       {!embedded && hasRangeSelection && (

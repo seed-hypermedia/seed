@@ -369,7 +369,7 @@ test.describe('Block selection consistency across block types (real editor)', ()
     await page.mouse.move(5, 5)
     await clickBlockBody(page, 'blk-image')
 
-    await page.locator('[aria-label="Copy block link"]').click()
+    await page.locator('[aria-label="Copy link to block"]').click()
     await page.waitForTimeout(150)
 
     const calls = await page.evaluate(() => window.TEST_BLOCK_TOOL_CALLS.copyLink)
@@ -386,7 +386,7 @@ test.describe('Block selection consistency across block types (real editor)', ()
     const s = await snapshot(page)
     expect(s.tools, 'block tools must be visible even for draft-only blocks').toBe('blk-image')
 
-    await page.locator('[aria-label="Copy block link"]').click()
+    await page.locator('[aria-label="Copy link to block"]').click()
     await page.waitForTimeout(200)
 
     await expect(page.locator('[data-testid="publish-required-dialog"]')).toBeVisible()
