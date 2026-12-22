@@ -9,7 +9,11 @@ import {
   getNotificationState,
   type NotificationSigner,
 } from './notification-service'
-import type {NotificationMutationAction, NotificationStateSnapshot} from './notification-state'
+import {
+  notifyServiceSendsEmail,
+  type NotificationMutationAction,
+  type NotificationStateSnapshot,
+} from './notification-state'
 
 const NOTIFICATION_REFETCH_MS = 15_000
 const DESKTOP_NOTIFICATION_CONFIG_REFETCH_MS = 30_000
@@ -62,7 +66,8 @@ export function useNotificationConfig(
     queryFn: async (): Promise<NotificationStateSnapshot> => {
       return getNotificationState(notifyServiceHost!, signer!, {siteUid: opts?.siteUid})
     },
-    select: (state: NotificationStateSnapshot) => state.config,
+    // `emailEnabled` rides along so a caller can hide email settings on a server that sends no email.
+    select: (state: NotificationStateSnapshot) => ({...state.config, emailEnabled: notifyServiceSendsEmail(state)}),
     enabled: !!notifyServiceHost && !!signer && !!accountId,
     refetchOnMount: 'always',
     refetchInterval: IS_DESKTOP

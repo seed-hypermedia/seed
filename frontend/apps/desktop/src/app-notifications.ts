@@ -8,6 +8,7 @@ import {
 import {
   createEmptyNotificationState,
   reduceNotificationState,
+  notifyServiceSendsEmail,
   reduceNotificationStateActions,
   type NotificationConfigState,
   type NotificationMutationAction,
@@ -15,6 +16,7 @@ import {
   type NotificationStateSnapshot,
   type QueuedNotificationAction,
 } from '@shm/shared/models/notification-state'
+import {countUnreadNotificationsBySite} from '@shm/shared/models/notification-read-logic'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {base58btc} from 'multiformats/bases/base58'
 import {isAnyWindowFocused} from './app-focus'
@@ -32,7 +34,14 @@ const SYNC_DEBOUNCE_MS = 1_000
 // state + saved email) within a few seconds instead of waiting a full interval.
 const PENDING_VERIFICATION_SYNC_MS = 3_000
 
+/**
+ * One entry of the store: an account's notifications at one notify service. The entry keyed by the account uid
+ * alone is the account's default service (the vault's, or the app's). An entry for the service of a space's own
+ * site carries `serviceHost`, and is keyed by `scopeKey`.
+ */
 type AccountNotificationsState = {
+  accountUid?: string
+  serviceHost?: string
   snapshot: NotificationStateSnapshot
   pendingActions: QueuedNotificationAction[]
   lastSyncAtMs: number | null
@@ -60,6 +69,36 @@ type NotificationReadMutationResult = NotificationReadState &
 type NotificationConfigResponse = NotificationConfigState & {
   isNotifyServerConnected: boolean
   syncError: string | null
+  /** Whether the service sends email at all. When it doesn't, the app shows no email settings for it. */
+  emailEnabled: boolean
+}
+
+/** Names whose notifications are meant: the account's default service, or the service of a space's own site. */
+export type NotificationScopeInput = {accountUid: string; serviceHost?: string | null}
+
+/** The store key of an account at a notify service. `serviceHost` is empty for the account's default service. */
+export function scopeKey(accountUid: string, serviceHost?: string | null): string {
+  const host = normalizeNotifyServiceUrl(serviceHost)
+  return host ? `${accountUid}@${host}` : accountUid
+}
+
+function scopeOf(key: string): {accountUid: string; serviceHost: string | null} {
+  const entry = store.accounts[key]
+  if (entry?.serviceHost) return {accountUid: entry.accountUid ?? key, serviceHost: entry.serviceHost}
+  const pending = pendingScopes.get(key)
+  if (pending) return pending
+  return {accountUid: key, serviceHost: null}
+}
+
+// Scopes named by a caller before their store entry exists.
+const pendingScopes = new Map<string, {accountUid: string; serviceHost: string}>()
+
+/** Resolves a caller's scope to its store key, remembering which account and service the key stands for. */
+function keyForScope(input: NotificationScopeInput): string {
+  const host = normalizeNotifyServiceUrl(input.serviceHost)
+  const key = scopeKey(input.accountUid, host)
+  if (host && !store.accounts[key]) pendingScopes.set(key, {accountUid: input.accountUid, serviceHost: host})
+  return key
 }
 
 type NotificationIngestStatus = {
@@ -173,7 +212,8 @@ function hasSyncStatusChanged(previous: NotificationSyncStatus, next: Notificati
   )
 }
 
-function invalidateAllNotificationQueries(accountUid: string) {
+function invalidateAllNotificationQueries(key: string) {
+  const {accountUid} = scopeOf(key)
   appInvalidateQueries([queryKeys.NOTIFICATION_INBOX, accountUid])
   appInvalidateQueries([queryKeys.NOTIFICATION_READ_STATE, accountUid])
   appInvalidateQueries([queryKeys.NOTIFICATION_SYNC_STATUS, accountUid])
@@ -187,21 +227,22 @@ function toReadState(snapshot: NotificationStateSnapshot): NotificationReadState
   return snapshot.readState
 }
 
-function toSyncStatus(accountUid: string): NotificationSyncStatus {
-  const account = getOrCreateAccountState(accountUid)
+function toSyncStatus(key: string): NotificationSyncStatus {
+  const account = getOrCreateAccountState(key)
   return {
-    accountId: accountUid,
+    accountId: scopeOf(key).accountUid,
     dirty: account.pendingActions.length > 0,
     lastSyncAtMs: account.lastSyncAtMs,
     lastSyncError: account.lastSyncError,
   }
 }
 
-function toConfigResponse(accountUid: string, notifyServiceHost?: string): NotificationConfigResponse {
-  const account = getOrCreateAccountState(accountUid)
-  const hasHost = Boolean(notifyServiceHost?.trim() || getNotifyServiceHostDefault())
+function toConfigResponse(key: string, notifyServiceHost?: string): NotificationConfigResponse {
+  const account = getOrCreateAccountState(key)
+  const hasHost = Boolean(account.serviceHost || notifyServiceHost?.trim() || getNotifyServiceHostDefault())
   return {
     ...account.snapshot.config,
+    emailEnabled: notifyServiceSendsEmail(account.snapshot),
     isNotifyServerConnected: hasHost && !account.lastSyncError,
     syncError: hasHost ? account.lastSyncError : 'No notification server is configured.',
   }
@@ -246,11 +287,14 @@ const syncDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const syncInFlight = new Map<string, Promise<NotificationReadMutationResult>>()
 let nextClientActionId = 0
 
-function getOrCreateAccountState(accountUid: string): AccountNotificationsState {
-  let account = store.accounts[accountUid]
+function getOrCreateAccountState(key: string): AccountNotificationsState {
+  let account = store.accounts[key]
   if (account) return account
+  const scope = scopeOf(key)
+  const accountUid = key
   account = {
-    snapshot: createEmptyNotificationState(accountUid),
+    ...(scope.serviceHost ? {accountUid: scope.accountUid, serviceHost: scope.serviceHost} : {}),
+    snapshot: createEmptyNotificationState(scope.accountUid),
     pendingActions: [],
     lastSyncAtMs: null,
     lastSyncError: null,
@@ -263,6 +307,7 @@ function getOrCreateAccountState(accountUid: string): AccountNotificationsState 
     },
   }
   writeStore()
+  pendingScopes.delete(key)
   if (hasStartedSyncLoop) {
     scheduleSync(accountUid, 0, 'init-account')
   }
@@ -309,6 +354,8 @@ const accountNotifyHostHints = new Map<string, string>()
 function rememberNotifyHost(accountUid: string, notifyServiceHost?: string) {
   const host = notifyServiceHost?.trim()
   if (!host) return
+  // A space's own service is fixed by its entry; only the account's default service takes a hint.
+  if (scopeOf(accountUid).serviceHost) return
   accountNotifyHostHints.set(accountUid, host)
   if (host !== getNotifyServiceHostDefault()) {
     appStore.set(NOTIFY_SERVICE_HOST_KEY, host)
@@ -355,9 +402,11 @@ function enqueueAction(accountUid: string, action: NotificationMutationAction): 
 async function runSync(accountUid: string, notifyServiceHost?: string): Promise<NotificationReadMutationResult> {
   const previousReadState = toReadState(getOrCreateAccountState(accountUid).snapshot)
   const previousSyncStatus = toSyncStatus(accountUid)
+  const scope = scopeOf(accountUid)
   let host: string
   try {
-    host = await resolveNotifyHost(notifyServiceHost)
+    // An entry for a space's own service always syncs with that service.
+    host = scope.serviceHost ?? (await resolveNotifyHost(notifyServiceHost))
   } catch (error: any) {
     log.warn('Notification sync skipped: no notify host configured', {accountUid})
     updateAccountState(accountUid, (current) => ({
@@ -368,7 +417,7 @@ async function runSync(accountUid: string, notifyServiceHost?: string): Promise<
     return toReadMutationResult(accountUid, previousReadState, previousSyncStatus)
   }
 
-  const signer = buildDesktopSigner(accountUid)
+  const signer = buildDesktopSigner(scope.accountUid)
   const syncStart = Date.now()
 
   try {
@@ -471,19 +520,37 @@ export function startNotificationInboxBackgroundIngestor() {
 /** Schedules a fresh sync whenever the configured notify-service host changes. */
 export function handleNotifyServiceHostChanged(notifyServiceHost: string) {
   const host = notifyServiceHost.trim()
-  for (const accountUid of Object.keys(store.accounts)) {
-    void syncAccount(accountUid, host)
+  for (const [key, entry] of Object.entries(store.accounts)) {
+    // The setting is the default service; entries for a space's own service don't follow it.
+    if (entry.serviceHost) continue
+    void syncAccount(key, host)
   }
 }
 
 /** Returns the local optimistic inbox cache for an account. */
-export function getLocalNotificationInbox(accountUid: string) {
-  return getOrCreateAccountState(accountUid).snapshot.inbox.notifications
+export function getLocalNotificationInbox(accountUid: string, serviceHost?: string | null) {
+  return getOrCreateAccountState(keyForScope({accountUid, serviceHost})).snapshot.inbox.notifications
+}
+
+/**
+ * Unread notifications of an account per space, across every notify service the account is synced with on this
+ * device: the default one and the own service of each space that was opened here.
+ */
+export function getLocalUnreadNotificationsBySpace(accountUid: string): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const [key, entry] of Object.entries(store.accounts)) {
+    if ((entry.accountUid ?? key) !== accountUid) continue
+    const unread = countUnreadNotificationsBySite(entry.snapshot.inbox.notifications, entry.snapshot.readState)
+    for (const [spaceUid, count] of Object.entries(unread)) {
+      counts[spaceUid] = (counts[spaceUid] ?? 0) + count
+    }
+  }
+  return counts
 }
 
 /** Returns the local optimistic read state for an account. */
-export function getLocalNotificationReadState(accountUid: string) {
-  const account = getOrCreateAccountState(accountUid)
+export function getLocalNotificationReadState(accountUid: string, serviceHost?: string | null) {
+  const account = getOrCreateAccountState(keyForScope({accountUid, serviceHost}))
   return {
     ...toReadState(account.snapshot),
     dirty: account.pendingActions.length > 0,
@@ -493,12 +560,17 @@ export function getLocalNotificationReadState(accountUid: string) {
 }
 
 /** Returns the local notification sync status for an account. */
-export function getLocalNotificationSyncStatus(accountUid: string) {
-  return toSyncStatus(accountUid)
+export function getLocalNotificationSyncStatus(accountUid: string, serviceHost?: string | null) {
+  return toSyncStatus(keyForScope({accountUid, serviceHost}))
 }
 
 /** Returns the local optimistic notification config state for an account. */
-export function getLocalNotificationConfig(accountUid: string, notifyServiceHost?: string) {
+export function getLocalNotificationConfig(
+  accountUid: string,
+  notifyServiceHost?: string,
+  serviceHost?: string | null,
+) {
+  if (normalizeNotifyServiceUrl(serviceHost)) return toConfigResponse(keyForScope({accountUid, serviceHost}))
   // The renderer resolves the notify host (vault URL / NOTIFY_SERVICE_HOST) but
   // the main process can't (no Vite env). Learn it from the host the frontend
   // passes here so background syncs have a host to hit; re-sync if it changed.
@@ -512,8 +584,8 @@ export function getLocalNotificationConfig(accountUid: string, notifyServiceHost
 }
 
 /** Queues a read mutation and applies it optimistically in the desktop store. */
-export function markNotificationEventRead(input: {accountUid: string; eventId: string; eventAtMs: number}) {
-  return enqueueAction(input.accountUid, {
+export function markNotificationEventRead(input: NotificationScopeInput & {eventId: string; eventAtMs: number}) {
+  return enqueueAction(keyForScope(input), {
     type: 'mark-event-read',
     eventId: input.eventId,
     eventAtMs: input.eventAtMs,
@@ -521,13 +593,14 @@ export function markNotificationEventRead(input: {accountUid: string; eventId: s
 }
 
 /** Queues an unread mutation and applies it optimistically in the desktop store. */
-export function markNotificationEventUnread(input: {
-  accountUid: string
-  eventId: string
-  eventAtMs: number
-  otherLoadedEvents: Array<{eventId: string; eventAtMs: number}>
-}) {
-  return enqueueAction(input.accountUid, {
+export function markNotificationEventUnread(
+  input: NotificationScopeInput & {
+    eventId: string
+    eventAtMs: number
+    otherLoadedEvents: Array<{eventId: string; eventAtMs: number}>
+  },
+) {
+  return enqueueAction(keyForScope(input), {
     type: 'mark-event-unread',
     eventId: input.eventId,
     eventAtMs: input.eventAtMs,
@@ -539,68 +612,74 @@ export function markNotificationEventUnread(input: {
  * Queues marking every notification of one space read and applies it optimistically to the loaded inbox.
  * Activity is space-scoped, so a global watermark would also mark other spaces' notifications read.
  */
-export function markSiteNotificationsRead(input: {accountUid: string; siteUid: string}) {
-  return enqueueAction(input.accountUid, {
+export function markSiteNotificationsRead(input: NotificationScopeInput & {siteUid: string}) {
+  return enqueueAction(keyForScope(input), {
     type: 'mark-site-read',
     siteUid: input.siteUid,
   })
 }
 
 /** Queues a config update and applies it optimistically in the desktop store. */
-export function setLocalNotificationConfig(input: {accountUid: string; email: string; notifyServiceHost?: string}) {
+export function setLocalNotificationConfig(
+  input: NotificationScopeInput & {email: string; notifyServiceHost?: string},
+) {
+  const key = keyForScope(input)
   const action: NotificationMutationAction = {
     type: 'set-config',
     email: input.email,
     createdAtMs: Date.now(),
   }
-  updateAccountState(input.accountUid, (current) => ({
+  updateAccountState(key, (current) => ({
     ...current,
     snapshot: reduceNotificationState(current.snapshot, action),
     pendingActions: [...current.pendingActions, createQueuedAction(action)],
     lastSyncError: null,
   }))
-  invalidateAllNotificationQueries(input.accountUid)
-  scheduleSync(input.accountUid, 0, 'set-config', input.notifyServiceHost)
-  return toConfigResponse(input.accountUid, input.notifyServiceHost)
+  invalidateAllNotificationQueries(key)
+  scheduleSync(key, 0, 'set-config', input.notifyServiceHost)
+  return toConfigResponse(key, input.notifyServiceHost)
 }
 
 /** Queues a verification resend and applies it optimistically in the desktop store. */
-export function resendLocalNotificationVerification(input: {accountUid: string; notifyServiceHost?: string}) {
+export function resendLocalNotificationVerification(input: NotificationScopeInput & {notifyServiceHost?: string}) {
+  const key = keyForScope(input)
   const action: NotificationMutationAction = {
     type: 'resend-config-verification',
     createdAtMs: Date.now(),
   }
-  updateAccountState(input.accountUid, (current) => ({
+  updateAccountState(key, (current) => ({
     ...current,
     snapshot: reduceNotificationState(current.snapshot, action),
     pendingActions: [...current.pendingActions, createQueuedAction(action)],
     lastSyncError: null,
   }))
-  invalidateAllNotificationQueries(input.accountUid)
-  scheduleSync(input.accountUid, 0, 'resend-config-verification', input.notifyServiceHost)
-  return toConfigResponse(input.accountUid, input.notifyServiceHost)
+  invalidateAllNotificationQueries(key)
+  scheduleSync(key, 0, 'resend-config-verification', input.notifyServiceHost)
+  return toConfigResponse(key, input.notifyServiceHost)
 }
 
 /** Queues a config removal and applies it optimistically in the desktop store. */
-export function removeLocalNotificationConfig(input: {accountUid: string; notifyServiceHost?: string}) {
+export function removeLocalNotificationConfig(input: NotificationScopeInput & {notifyServiceHost?: string}) {
+  const key = keyForScope(input)
   const action: NotificationMutationAction = {
     type: 'remove-config',
   }
-  updateAccountState(input.accountUid, (current) => ({
+  updateAccountState(key, (current) => ({
     ...current,
     snapshot: reduceNotificationState(current.snapshot, action),
     pendingActions: [...current.pendingActions, createQueuedAction(action)],
     lastSyncError: null,
   }))
-  invalidateAllNotificationQueries(input.accountUid)
-  scheduleSync(input.accountUid, 0, 'remove-config', input.notifyServiceHost)
-  return toConfigResponse(input.accountUid, input.notifyServiceHost)
+  invalidateAllNotificationQueries(key)
+  scheduleSync(key, 0, 'remove-config', input.notifyServiceHost)
+  return toConfigResponse(key, input.notifyServiceHost)
 }
 
 /** Forces an immediate desktop notification sync for one account. */
-export async function syncNotificationsNow(input: {accountUid: string; notifyServiceHost?: string}) {
-  rememberNotifyHost(input.accountUid, input.notifyServiceHost)
-  return syncAccount(input.accountUid, input.notifyServiceHost)
+export async function syncNotificationsNow(input: NotificationScopeInput & {notifyServiceHost?: string}) {
+  const key = keyForScope(input)
+  rememberNotifyHost(key, input.notifyServiceHost)
+  return syncAccount(key, input.notifyServiceHost)
 }
 
 /** Returns the unified desktop notification sync status used by the old inbox debug API. */

@@ -44,7 +44,7 @@ The app has four settings that matter to a person who builds or runs it.
 
 - **Ports.** A released app and a development app use different daemon and bridge ports, so both can run at the same time. The development values come from `.env.vars`. See the [port table](../software.md).
 - **Local app environment.** The **Local app environment** switch in Settings > General settings turns the bundled server on or off. It is on by default. Three checks under it say what the server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked by default. `SEED_NO_APPS_SPAWN` skips it, and `SEED_APPS_SERVER_URL` attaches the app to a server that you name. [The app environment](./app-environment.md) gives the full order.
-- **Notify service.** The build sets the default with `VITE_NOTIFY_SERVICE_HOST`, and account settings can override it. See [The notify API](../build/notify-api.md).
+- **Notify service.** The build sets the default with `VITE_NOTIFY_SERVICE_HOST`, and account settings can override it. A space whose site runs its own notify service is served by that service instead. See [The notify API](../build/notify-api.md).
 - **Integrated web browser.** Off by default. See [The web browser](#the-web-browser).
 
 # Where it keeps things <!-- id:rXZ_ZjIJ -->
@@ -136,7 +136,7 @@ The desktop app shows the agents interface. It talks to the hosted [app environm
 
 ## Notifications <!-- id:riGr4_J9 -->
 
-The inbox page reads a local copy of the account's notification state. The main process syncs that copy with the [notify service](./notify.md) and signs its requests through the daemon. You can mark things as read offline, and the app syncs the change later. [Notify](./notify.md) describes the store. [The notify API](../build/notify-api.md) describes how the app finds its notify service, and the read-state rules. <!-- id:rYGtdY_I -->
+The inbox page reads a local copy of the account's notification state. The main process syncs that copy with the [notify service](./notify.md) of the space on screen and signs its requests through the daemon. You can mark things as read offline, and the app syncs the change later. [Notify](./notify.md) describes the store. [The notify API](../build/notify-api.md) describes how the app finds its notify service, and the read-state rules. <!-- id:rYGtdY_I -->
 
 ## Creating a space
 

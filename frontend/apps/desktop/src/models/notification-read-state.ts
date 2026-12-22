@@ -17,18 +17,21 @@ function invalidateChangedNotificationQueries(result: NotificationReadMutationRe
   }
 }
 
-export function useLocalNotificationReadState(accountUid: string | null | undefined) {
+export function useLocalNotificationReadState(
+  accountUid: string | null | undefined,
+  serviceHost: string | null = null,
+) {
   return useQuery({
-    queryKey: [queryKeys.NOTIFICATION_READ_STATE, accountUid],
-    queryFn: () => client.notificationRead.getLocalState.query(accountUid!),
+    queryKey: [queryKeys.NOTIFICATION_READ_STATE, accountUid, serviceHost],
+    queryFn: () => client.notificationRead.getLocalState.query({accountUid: accountUid!, serviceHost}),
     enabled: !!accountUid,
   })
 }
 
-export function useNotificationSyncStatus(accountUid: string | null | undefined) {
+export function useNotificationSyncStatus(accountUid: string | null | undefined, serviceHost: string | null = null) {
   return useQuery({
-    queryKey: [queryKeys.NOTIFICATION_SYNC_STATUS, accountUid],
-    queryFn: () => client.notificationRead.getSyncStatus.query(accountUid!),
+    queryKey: [queryKeys.NOTIFICATION_SYNC_STATUS, accountUid, serviceHost],
+    queryFn: () => client.notificationRead.getSyncStatus.query({accountUid: accountUid!, serviceHost}),
     enabled: !!accountUid,
     refetchInterval: 5_000,
   })
@@ -36,7 +39,7 @@ export function useNotificationSyncStatus(accountUid: string | null | undefined)
 
 export function useMarkNotificationEventRead() {
   return useMutation({
-    mutationFn: (input: {accountUid: string; eventId: string; eventAtMs: number}) =>
+    mutationFn: (input: {accountUid: string; serviceHost?: string | null; eventId: string; eventAtMs: number}) =>
       client.notificationRead.markEventRead.mutate(input),
     onSuccess: (result) => {
       invalidateChangedNotificationQueries(result)
@@ -48,6 +51,7 @@ export function useMarkNotificationEventUnread() {
   return useMutation({
     mutationFn: (input: {
       accountUid: string
+      serviceHost?: string | null
       eventId: string
       eventAtMs: number
       otherLoadedEvents: Array<{eventId: string; eventAtMs: number}>
@@ -61,7 +65,8 @@ export function useMarkNotificationEventUnread() {
 /** Marks every notification of one space read. */
 export function useMarkAllNotificationsRead() {
   return useMutation({
-    mutationFn: (input: {accountUid: string; siteUid: string}) => client.notificationRead.markAllRead.mutate(input),
+    mutationFn: (input: {accountUid: string; serviceHost?: string | null; siteUid: string}) =>
+      client.notificationRead.markAllRead.mutate(input),
     onSuccess: (result) => {
       invalidateChangedNotificationQueries(result)
     },
@@ -70,7 +75,7 @@ export function useMarkAllNotificationsRead() {
 
 export function useSyncNotificationReadState() {
   return useMutation({
-    mutationFn: (input: {accountUid: string; notifyServiceHost?: string}) =>
+    mutationFn: (input: {accountUid: string; serviceHost?: string | null; notifyServiceHost?: string}) =>
       client.notificationRead.syncNow.mutate(input),
   })
 }

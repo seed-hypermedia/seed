@@ -6,6 +6,7 @@ import {
   createDiscussionEmail,
   createMentionEmail,
   createNotificationsEmail,
+  createPrivateActivityEmail,
   createReplyEmail,
   Notification,
 } from '@shm/emails/notifier'
@@ -59,7 +60,16 @@ import {persistNotificationsForInboxAccounts} from './notification-persistence'
 import {resolveEmbeddedCommentAuthorUids} from './embedded-comment-authors'
 import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
+import {daemonAuthHeaders, daemonReadsClosedContent} from './daemon-auth'
 import {grpcClient, requestAPI} from './notify-request'
+import {
+  filterBlobReaders,
+  getSpaceUrlForClosedContent,
+  resolveEventAccess,
+  type CheckBlobReaders,
+  type EventAccess,
+} from './event-access'
+import {createSpaceNotifyServiceResolver} from './space-notify-service'
 
 /**
  * Returns the document of a loaded resource, or null when there is no document to notify about: the resource was
@@ -110,7 +120,11 @@ type NotificationSubscription = {
   email: string | null
   adminToken: string | null
   shouldSendEmail: boolean
-  source: 'notification-config' | 'inbox-registration' | 'legacy-email-subscription'
+  /**
+   * `private-member` is an account that never registered with this service but is named by a closed event: the
+   * server knows who a private space's members are, so they get inbox rows without registering first.
+   */
+  source: 'notification-config' | 'inbox-registration' | 'legacy-email-subscription' | 'private-member'
   notifyAllMentions: boolean
   notifyAllReplies: boolean
   notifyAllDiscussions: boolean
@@ -123,6 +137,66 @@ type QueuedNotification = {
   accountMeta: HMMetadata | null
   adminToken: string
   notif: Notification
+  /** The notification is about content only the private members of its space read. */
+  closed: boolean
+}
+
+type AppendNotification = (
+  subscription: NotificationSubscription,
+  notif: Notification,
+  opts?: {closed?: boolean},
+) => Promise<void>
+
+const checkBlobReaders: CheckBlobReaders = async (input) => {
+  const response = await grpcClient.accessControl.checkBlobReaders(input)
+  return {open: response.open, readers: response.readers}
+}
+
+const spaceNotifyService = createSpaceNotifyServiceResolver({
+  ownOrigin: (() => {
+    try {
+      return getNotifyEmailOrigin()
+    } catch {
+      return null
+    }
+  })(),
+})
+
+/** Subscriptions that may be told about a closed event: accounts, never bare email addresses. */
+function closedEventSubscriptions(subscriptions: NotificationSubscription[]) {
+  return subscriptions.filter((subscription) => subscription.source !== 'legacy-email-subscription')
+}
+
+/**
+ * For a closed event, adds an inbox-only subscription for every account the event names that has none. A member
+ * of a private space may never have opened it in an app that registered them with this server. Whether each
+ * account really is a member is checked afterwards, for registered and unregistered accounts alike.
+ */
+export function withPrivateMemberSubscriptions(
+  subscriptions: NotificationSubscription[],
+  access: EventAccess,
+  accountIds: Iterable<string | null | undefined>,
+): NotificationSubscription[] {
+  if (!access.closed) return subscriptions
+  const known = new Set(subscriptions.map((subscription) => subscription.id))
+  const added: NotificationSubscription[] = []
+  for (const accountId of accountIds) {
+    if (!accountId || known.has(accountId)) continue
+    known.add(accountId)
+    added.push({
+      id: accountId,
+      email: null,
+      adminToken: null,
+      shouldSendEmail: false,
+      source: 'private-member',
+      notifyAllMentions: true,
+      notifyAllReplies: true,
+      notifyAllDiscussions: true,
+      notifyOwnedDocChange: false,
+      notifySiteDiscussions: false,
+    })
+  }
+  return added.length ? [...subscriptions, ...added] : subscriptions
 }
 
 type NotificationsByEmail = Record<string, QueuedNotification[]>
@@ -647,13 +721,14 @@ async function collectNotificationsForEvents({
     subscriptions: subscriptions.length,
   })
 
-  async function appendNotification(subscription: NotificationSubscription, notif: Notification) {
+  const appendNotification: AppendNotification = async (subscription, notif, opts) => {
     if (getNotificationDeliveryKind(notif.reason) !== deliveryKind) return
     const queuedNotification: QueuedNotification = {
       accountId: subscription.id,
       adminToken: subscription.adminToken ?? '',
       accountMeta: null,
       notif,
+      closed: opts?.closed === true,
     }
     queuedNotifications.push(queuedNotification)
     if (subscription.shouldSendEmail && subscription.email && subscription.adminToken) {
@@ -745,6 +820,18 @@ function withImmediateActionUrl(notification: QueuedNotification): QueuedNotific
   }
 }
 
+/** Points a closed notification's link at its space, before the read-redirect link is built around it. */
+function withClosedContentUrl(notification: QueuedNotification): QueuedNotification {
+  if (!notification.closed) return notification
+  return {
+    ...notification,
+    notif: {
+      ...notification.notif,
+      url: getSpaceUrlForClosedContent(notification.notif.url, notification.notif.targetId.uid),
+    },
+  }
+}
+
 function withActionUrlLogContext(notification: QueuedNotification) {
   if (
     notification.notif.reason !== 'mention' &&
@@ -771,6 +858,19 @@ async function buildImmediateNotificationEmail(
   // The body links go to the settings page; only the List-Unsubscribe header (RFC 8058 POST) unsubscribes,
   // since link scanners prefetch GET links in the body.
   const unsubscribeUrl = buildEmailSettingsUrl(notifyEmailOrigin, adminToken)
+
+  if (notification.closed) {
+    // Mail leaves our control: an email about closed content names the space and links to it, nothing more.
+    if (notif.reason !== 'mention' && notif.reason !== 'reply' && notif.reason !== 'discussion') return null
+    const spaceMeta = await getAccountMetadata(notif.targetId.uid)
+    return createPrivateActivityEmail({
+      reason: notif.reason,
+      spaceName: spaceMeta?.name || 'a private space',
+      actionUrl: notif.actionUrl || notif.url,
+      unsubscribeUrl,
+      siteUrl: extractSiteOrigin(notif.url),
+    })
+  }
   const authorName = notif.authorMeta?.name || 'Someone'
   const documentName = notif.targetMeta?.name || 'Untitled Document'
   const siteUrl = extractSiteOrigin(notif.url)
@@ -837,7 +937,7 @@ async function sendImmediateNotificationEmails(notificationsToSend: Notification
   for (const [email, notifications] of emailsToSend) {
     for (const notification of notifications) {
       try {
-        const notificationWithAction = withImmediateActionUrl(notification)
+        const notificationWithAction = withImmediateActionUrl(withClosedContentUrl(notification))
         const notificationEmail = await buildImmediateNotificationEmail(notificationWithAction)
         if (!notificationEmail) continue
         const {subject, text, html} = notificationEmail
@@ -920,6 +1020,7 @@ export async function processImmediateNotifications(events: PlainMessage<Event>[
         notif: notification.notif,
         eventId: notifWithEvent.eventId,
         eventAtMs: notifWithEvent.eventAtMs,
+        closed: notification.closed,
       },
     ]
   })
@@ -1131,7 +1232,7 @@ export function isNotificationEventTooOld(event: PlainMessage<Event>, nowMs: num
 async function evaluateEventForNotifications(
   event: PlainMessage<Event>,
   allSubscriptions: NotificationSubscription[],
-  appendNotification: (subscription: NotificationSubscription, notif: Notification) => Promise<void>,
+  appendNotification: AppendNotification,
 ) {
   const eventTime = normalizeDate(event.eventTime)
   const observeTime = normalizeDate(event.observeTime)
@@ -1163,6 +1264,54 @@ async function evaluateEventForNotifications(
     account: event.account,
   })
 
+  const access = await resolveEventAccess(event, {readsClosedContent: daemonReadsClosedContent, checkBlobReaders})
+  if (!access) {
+    logNotifDebug('skip event: no blob to check readers of', {eventId: eventMeta.eventId})
+    return
+  }
+  if (!access.closed) {
+    await evaluateReadableEvent(event, allSubscriptions, appendNotification, eventMeta, access)
+    return
+  }
+
+  // A closed event: collect who it would notify, then keep only those who may read it. The daemon's filter no
+  // longer protects this content once notify reads it, so the check is made here, for every recipient.
+  const candidates: Array<{subscription: NotificationSubscription; notif: Notification}> = []
+  await evaluateReadableEvent(
+    event,
+    closedEventSubscriptions(allSubscriptions),
+    async (subscription, notif) => {
+      candidates.push({subscription, notif})
+    },
+    eventMeta,
+    access,
+  )
+  if (!candidates.length) return
+  const readers = await filterBlobReaders(
+    access.cid,
+    candidates.map(({subscription}) => subscription.id),
+    checkBlobReaders,
+  )
+  for (const {subscription, notif} of candidates) {
+    if (!readers.has(subscription.id)) {
+      logNotifDebug('skip closed notification: recipient cannot read it', {
+        eventId: eventMeta.eventId,
+        accountId: subscription.id,
+      })
+      continue
+    }
+    await appendNotification(subscription, notif, {closed: true})
+  }
+}
+
+/** Evaluates an event whose readers are already settled: everyone, or those `access` is checked against after. */
+async function evaluateReadableEvent(
+  event: PlainMessage<Event>,
+  allSubscriptions: NotificationSubscription[],
+  appendNotification: AppendNotification,
+  eventMeta: NotificationEventMeta,
+  access: EventAccess,
+) {
   if (event.data.case === 'newMention') {
     logNotifVerbose('new mention event received', {
       eventId: eventMeta.eventId,
@@ -1186,6 +1335,7 @@ async function evaluateEventForNotifications(
       appendNotification,
       eventMeta,
       event.account,
+      access,
     )
     return
   }
@@ -1212,7 +1362,7 @@ async function evaluateEventForNotifications(
         reportError(`Slow loadRefEvent: ${blob.cid} took ${refTime}ms (threshold: 5000ms)`)
       }
       if (!refEvent) return
-      await evaluateDocUpdateForNotifications(refEvent, allSubscriptions, appendNotification)
+      await evaluateDocUpdateForNotifications(refEvent, allSubscriptions, appendNotification, access)
       return
     }
 
@@ -1238,7 +1388,7 @@ async function evaluateEventForNotifications(
       replyParent: comment.replyParent ?? null,
       threadRoot: comment.threadRoot ?? null,
     })
-    await evaluateNewCommentForNotifications(comment, allSubscriptions, appendNotification, eventMeta)
+    await evaluateNewCommentForNotifications(comment, allSubscriptions, appendNotification, eventMeta, access)
   }
 }
 
@@ -1247,14 +1397,22 @@ async function evaluateDocUpdateForNotifications(
     newMentions: MentionMap
     isNewDocument: boolean
     openUrl: string
+    siteUrl: string | null
     metadata: HMMetadata
     id: UnpackedHypermediaId
     authorId: string
     authorMeta: HMMetadata | null
   },
-  allSubscriptions: NotificationSubscription[],
-  appendNotification: (subscription: NotificationSubscription, notif: Notification) => Promise<void>,
+  registeredSubscriptions: NotificationSubscription[],
+  appendNotification: AppendNotification,
+  access: EventAccess,
 ) {
+  if (await spaceNotifyService.belongsToAnotherService(refEvent.siteUrl)) return
+  const allSubscriptions = withPrivateMemberSubscriptions(
+    registeredSubscriptions,
+    access,
+    Object.keys(refEvent.newMentions),
+  )
   for (const sub of allSubscriptions) {
     if (sub.notifyAllMentions && refEvent.newMentions[sub.id]) {
       const subjectAccountMeta = await getAccountMetadata(sub.id)
@@ -1440,10 +1598,11 @@ async function buildVerifiedResourceUrl(
 
 async function evaluateMentionEventForNotifications(
   mentionEvent: any,
-  allSubscriptions: NotificationSubscription[],
-  appendNotification: (subscription: NotificationSubscription, notif: Notification) => Promise<void>,
+  registeredSubscriptions: NotificationSubscription[],
+  appendNotification: AppendNotification,
   eventMeta: NotificationEventMeta,
   fallbackAuthorAccountId: string,
+  access: EventAccess,
 ) {
   if (!mentionEvent) {
     logNotifDebug('skip mention: missing mention payload', {
@@ -1463,6 +1622,7 @@ async function evaluateMentionEventForNotifications(
     })
     return
   }
+  const allSubscriptions = withPrivateMemberSubscriptions(registeredSubscriptions, access, [targetAccountUid])
 
   const sourceType = mentionEvent.sourceType?.toLowerCase() || ''
   const isCommentMention = sourceType.startsWith('comment/')
@@ -1525,6 +1685,10 @@ async function evaluateMentionEventForNotifications(
   if (effectiveAuthorUid === targetAccountUid) return
 
   const siteUrl = await getAccountSiteUrl(sourceDocId.uid)
+  if (await spaceNotifyService.belongsToAnotherService(siteUrl)) {
+    logNotifDebug('skip mention: the space has its own notify service', {eventId: eventMeta.eventId, siteUrl})
+    return
+  }
 
   let mentionUrl: string
   let mentionComment: HMComment | undefined
@@ -1621,9 +1785,10 @@ async function evaluateMentionEventForNotifications(
 
 async function evaluateNewCommentForNotifications(
   comment: HMComment,
-  allSubscriptions: NotificationSubscription[],
-  appendNotification: (subscription: NotificationSubscription, notif: Notification) => Promise<void>,
+  registeredSubscriptions: NotificationSubscription[],
+  appendNotification: AppendNotification,
   eventMeta: NotificationEventMeta,
+  access: EventAccess,
 ) {
   logNotifDebug('evaluate comment notification', {
     eventId: eventMeta.eventId,
@@ -1687,6 +1852,14 @@ async function evaluateNewCommentForNotifications(
     reportError(`Error getting target account ${comment.targetAccount}: ${error.message}`)
   }
 
+  if (await spaceNotifyService.belongsToAnotherService(targetAccountSiteUrl)) {
+    logNotifDebug('skip comment: the space has its own notify service', {
+      eventId: eventMeta.eventId,
+      siteUrl: targetAccountSiteUrl,
+    })
+    return
+  }
+
   // Create comment-specific URL for comment-related notifications.
   // The site is the one the target space's account reports.
   // Uses domain verification to produce clean URLs on live custom domains.
@@ -1732,6 +1905,12 @@ async function evaluateNewCommentForNotifications(
       reportError(`Error getting parent comment ${comment.replyParent}: ${error.message}`)
     }
   }
+
+  const allSubscriptions = withPrivateMemberSubscriptions(registeredSubscriptions, access, [
+    ...mentionedUsers,
+    parentCommentAuthor,
+    ...targetAuthorUids,
+  ])
 
   logNotifVerbose('evaluating comment notification candidates', {
     eventId: eventMeta.eventId,
@@ -2107,6 +2286,7 @@ async function loadRefEvent(event: PlainMessage<Event>) {
     newMentions,
     isNewDocument,
     openUrl,
+    siteUrl,
     metadata: changedDoc.metadata,
     authorId: blob.author,
     authorMeta,
@@ -2159,7 +2339,7 @@ async function loadRefFromIpfs(cid: string): Promise<any> {
   const timeoutId = setTimeout(() => controller.abort(), IPFS_FETCH_TIMEOUT_MS)
 
   try {
-    const response = await fetch(url, {signal: controller.signal})
+    const response = await fetch(url, {signal: controller.signal, headers: daemonAuthHeaders})
 
     // Check HTTP status before attempting to decode - a 404/500 would cause CBOR decode errors
     if (!response.ok) {

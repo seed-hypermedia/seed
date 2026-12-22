@@ -4,10 +4,17 @@ import (
 	"context"
 	"seed/backend/core"
 	"seed/backend/keyline"
+	"seed/backend/util/dqb"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // AuthenticatePeer verifies an authentication token and stores the authenticated peer.
@@ -127,3 +134,184 @@ func (idx *Index) SignedInToSite(pid peer.ID) bool {
 	confirmed := auth.siteSignIns[pid]
 	return confirmed != nil && *confirmed
 }
+
+// servedDomainsTTL is how long the answer of ServedDomains is reused.
+const servedDomainsTTL = time.Minute
+
+// servedDomainsLookupTimeout caps looking up one site.
+const servedDomainsLookupTimeout = 5 * time.Second
+
+// servedDomains remembers which domains this node is the server of.
+type servedDomains struct {
+	mu      sync.Mutex
+	self    peer.ID
+	domains []keyline.Node
+	expires time.Time
+}
+
+// SetSelfPeer tells the index the peer ID of its own node, which
+// ServedDomains compares site lookups against.
+func (idx *Index) SetSelfPeer(pid peer.ID) {
+	idx.served.mu.Lock()
+	defer idx.served.mu.Unlock()
+
+	idx.served.self = pid
+	idx.served.expires = time.Time{}
+}
+
+// ServedDomains lists the domains this node is the site server of, among the
+// spaces that keep something everyone doesn't read. It applies the rule peers
+// are gated by, see PeerPrincipals: a space's server is the peer its current
+// siteUrl resolves to, so this node serves the space only if that lookup
+// gives its own peer ID. A failed or stale lookup withholds the domain.
+//
+// The answer is reused for a minute. Lookups go over HTTP, so call this
+// before taking a database connection, not while holding one.
+func (idx *Index) ServedDomains(ctx context.Context) ([]keyline.Node, error) {
+	s := &idx.served
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.self == "" {
+		return nil, nil
+	}
+
+	if time.Now().Before(s.expires) {
+		return s.domains, nil
+	}
+
+	var siteURLs []string
+
+	if err := idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return sqlitex.Exec(conn, qClosedSpaceSiteURLs(), func(stmt *sqlite.Stmt) error {
+			siteURLs = append(siteURLs, stmt.ColumnText(0))
+			return nil
+		})
+	}); err != nil {
+		return nil, err
+	}
+
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		out []keyline.Node
+		sem = make(chan struct{}, 8)
+	)
+
+	for _, siteURL := range siteURLs {
+		host := siteHost(siteURL)
+		if host == "" {
+			continue
+		}
+
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			ctx, cancel := context.WithTimeout(ctx, servedDomainsLookupTimeout)
+			defer cancel()
+
+			resolved, err := idx.sitePeerResolver.getPeerID(ctx, siteURL)
+			if err != nil || resolved != s.self {
+				return
+			}
+
+			mu.Lock()
+			out = append(out, DomainNode(host))
+			mu.Unlock()
+		}()
+	}
+
+	wg.Wait()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	slices.Sort(out)
+	s.domains = slices.Compact(out)
+	s.expires = time.Now().Add(servedDomainsTTL)
+
+	return s.domains, nil
+}
+
+// qClosedSpaceSiteURLs lists the siteUrls of the spaces that may hold blobs
+// not everyone reads: private spaces, and spaces with a private area.
+var qClosedSpaceSiteURLs = dqb.Str(`
+	SELECT DISTINCT ` + SiteURLSQL + ` AS site_url
+	FROM spaces
+	WHERE (
+		spaces.private = 1
+		OR EXISTS (SELECT 1 FROM areas WHERE areas.node = 'area:' || spaces.id || '/private')
+	)
+	AND ` + SiteURLSQL + ` != ''
+`)
+
+// BlobReaders reports who reads a blob this node holds: whether everyone
+// does, and which of the given accounts do, in the order given. A blob is
+// read by those who read an area where it's live.
+//
+// With restrict set, the caller in ctx must read the blob itself, or the blob
+// is reported as not found: who reads a closed blob says who the members of
+// its space are.
+func (idx *Index) BlobReaders(ctx context.Context, c cid.Cid, accounts []core.Principal, restrict bool) (open bool, readers []bool, err error) {
+	readers = make([]bool, len(accounts))
+
+	err = idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		res, err := dbBlobsGetSize(conn, c.Hash(), false)
+		if err != nil {
+			return err
+		}
+
+		if res.BlobsID == 0 || res.BlobsSize < 0 {
+			return status.Errorf(codes.NotFound, "blob %s is not found", c)
+		}
+
+		isOpen, err := sqlitex.QueryOne[int](conn, qBlobIsOpen(), res.BlobsID)
+		if err != nil {
+			return err
+		}
+
+		open = isOpen != 0
+
+		if open {
+			for i := range readers {
+				readers[i] = true
+			}
+
+			return nil
+		}
+
+		if restrict {
+			caller, _ := CallerNodes(ctx)
+
+			allowed := false
+			if len(caller) > 0 {
+				allowed, err = dbBlobCanCallerAccess(conn, res.BlobsID, caller...)
+				if err != nil {
+					return err
+				}
+			}
+
+			if !allowed {
+				return status.Errorf(codes.NotFound, "blob %s is not found", c)
+			}
+		}
+
+		for i, account := range accounts {
+			readers[i], err = dbBlobCanCallerAccess(conn, res.BlobsID, keyNode(account))
+			if err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+
+	return open, readers, err
+}
+
+var qBlobIsOpen = dqb.Str(`SELECT EXISTS (SELECT 1 FROM open_placements WHERE blob = ?1)`)

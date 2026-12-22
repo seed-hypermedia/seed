@@ -208,3 +208,37 @@ func capToProto(c cid.Cid, cpb *blob.Capability) (*documents.Capability, error) 
 
 	return pb, nil
 }
+
+// CheckBlobReaders implements Access Control API.
+func (srv *Server) CheckBlobReaders(ctx context.Context, in *documents.CheckBlobReadersRequest) (*documents.CheckBlobReadersResponse, error) {
+	if in.Cid == "" {
+		return nil, errutil.MissingArgument("cid")
+	}
+
+	c, err := cid.Decode(in.Cid)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "failed to parse '%s' as CID: %v", in.Cid, err)
+	}
+
+	accounts := make([]core.Principal, len(in.Accounts))
+	for i, a := range in.Accounts {
+		accounts[i], err = core.DecodePrincipal(a)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "failed to parse account '%s': %v", a, err)
+		}
+	}
+
+	open, readers, err := srv.idx.BlobReaders(ctx, c, accounts, srv.cfg.ServerMode)
+	if err != nil {
+		return nil, err
+	}
+
+	resp := &documents.CheckBlobReadersResponse{Open: open}
+	for i, ok := range readers {
+		if ok {
+			resp.Readers = append(resp.Readers, in.Accounts[i])
+		}
+	}
+
+	return resp, nil
+}

@@ -20,6 +20,13 @@ service AccessControl {
   // Get a single capability by ID.
   rpc GetCapability(GetCapabilityRequest) returns (Capability);
 
+  // Reports who reads a blob this node holds: whether everyone does, and which
+  // of the given accounts do. A blob is read by those who read an area where
+  // it is live. A node in server mode answers only a caller that reads the
+  // blob itself, and reports the blob as not found to anyone else, since the
+  // readers of a closed blob are the private members of its space.
+  rpc CheckBlobReaders(CheckBlobReadersRequest) returns (CheckBlobReadersResponse);
+
   // TODO: implement capability revocation.
   //
   // rpc RevokeCapability(RevokeCapabilityRequest) returns (Revocation);
@@ -66,6 +73,25 @@ message ListCapabilitiesForDelegateRequest {
 
   // Optional. Page token to continue listing capabilities.
   string page_token = 3;
+}
+
+// Request to check who reads a blob.
+message CheckBlobReadersRequest {
+  // Required. CID of the blob, such as a Comment, a Ref or a Change.
+  string cid = 1;
+
+  // Optional. Accounts to check.
+  repeated string accounts = 2;
+}
+
+// Response with the readers of a blob.
+message CheckBlobReadersResponse {
+  // Whether everyone reads the blob.
+  bool open = 1;
+
+  // The accounts of the request that read the blob, spelled as in the request.
+  // When the blob is open these are all of them.
+  repeated string readers = 2;
 }
 
 // Request to create a new capability.

@@ -109,6 +109,10 @@ func WithGRPCServerOption(opt grpc.ServerOption) Option {
 //
 // To shut down the app gracefully cancel the provided context and call Wait().
 func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option) (a *App, err error) {
+	if err := cfg.Base.Validate(); err != nil {
+		return nil, err
+	}
+
 	access, err := newAPIAccess(cfg.Base)
 	if err != nil {
 		return nil, err
@@ -216,6 +220,9 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 		return nil, err
 	}
 
+	// The node's own peer ID tells which spaces name it as their site server.
+	a.Index.SetSelfPeer(a.Net.AddrInfo().ID)
+
 	a.Syncing, err = initSyncing(cfg.Syncing, &a.clean, a.g, a.Storage.DB(), a.Index, a.Net, cfg.LogLevel)
 	if err != nil {
 		return nil, err
@@ -254,7 +261,7 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 	}
 
 	a.HTTPServer, a.HTTPListener, err = initHTTP(cfg.Base, access, cfg.HTTP.Port, a.GRPCServer, &a.clean, a.g,
-		fm, a.Net, a.RPC.Daemon, a.RPC.Telemetry)
+		fm, a.Net, a.RPC.Daemon, a.RPC.Telemetry, a.Index)
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"seed/backend/blob"
 	"seed/backend/config"
 	"seed/backend/hmnet"
+	"seed/backend/keyline"
 	"seed/backend/logging"
 	"seed/backend/util/cleanup"
 	"seed/backend/util/ctxkey"
@@ -62,6 +64,7 @@ func initHTTP(
 	p2pnet *hmnet.Node,
 	apiServer *daemonapi.Server,
 	telemetrySrv *telemetryapi.Server,
+	idx *blob.Index,
 ) (srv *http.Server, lis net.Listener, err error) {
 	router := &Router{mux: http.NewServeMux()}
 	// Admit every route before CORS/preflight handling, including grpc-web and
@@ -70,7 +73,7 @@ func initHTTP(
 	router.Use(
 		access.middleware,
 		openCORSMiddleware,
-		authContextMiddleware(apiServer),
+		authContextMiddleware(apiServer, siteService{token: cfg.SiteServiceToken, domains: idx}),
 		serverModeMiddleware(cfg.ServerMode),
 		handlerNameMiddleware(router.mux),
 		instrument,
@@ -189,7 +192,20 @@ func makeGRPCUIHandler(rpc *grpc.Server, clean *cleanup.Stack, g *errgroup.Group
 	}), nil
 }
 
-func authContextMiddleware(auth *daemonapi.Server) func(http.Handler) http.Handler {
+// siteService recognises the services deployed beside this node by the secret
+// they share with it, and says which domains they read as.
+type siteService struct {
+	token   string
+	domains interface {
+		ServedDomains(context.Context) ([]keyline.Node, error)
+	}
+}
+
+func (s siteService) matches(token string) bool {
+	return s.token != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) == 1
+}
+
+func authContextMiddleware(auth *daemonapi.Server, service siteService) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw := r.Header.Get("Authorization")
@@ -200,7 +216,22 @@ func authContextMiddleware(auth *daemonapi.Server) func(http.Handler) http.Handl
 				return
 			}
 
-			caller, err := auth.AuthenticateBearerToken(r.Context(), strings.TrimSpace(token))
+			token = strings.TrimSpace(token)
+
+			// A service of this deployment reads as the site server. The domains
+			// are looked up here, before any handler holds a database connection.
+			if service.matches(token) {
+				domains, err := service.domains.ServedDomains(r.Context())
+				if err != nil {
+					http.Error(w, "failed to resolve served domains", http.StatusServiceUnavailable)
+					return
+				}
+
+				next.ServeHTTP(w, r.WithContext(blob.WithSiteServerCaller(r.Context(), domains)))
+				return
+			}
+
+			caller, err := auth.AuthenticateBearerToken(r.Context(), token)
 			if err != nil {
 				http.Error(w, "bad bearer authorization", http.StatusUnauthorized)
 				return

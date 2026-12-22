@@ -280,6 +280,117 @@ func (x *ListCapabilitiesForDelegateRequest) GetPageToken() string {
 	return ""
 }
 
+// Request to check who reads a blob.
+type CheckBlobReadersRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. CID of the blob, such as a Comment, a Ref or a Change.
+	Cid string `protobuf:"bytes,1,opt,name=cid,proto3" json:"cid,omitempty"`
+	// Optional. Accounts to check.
+	Accounts      []string `protobuf:"bytes,2,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckBlobReadersRequest) Reset() {
+	*x = CheckBlobReadersRequest{}
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckBlobReadersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckBlobReadersRequest) ProtoMessage() {}
+
+func (x *CheckBlobReadersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckBlobReadersRequest.ProtoReflect.Descriptor instead.
+func (*CheckBlobReadersRequest) Descriptor() ([]byte, []int) {
+	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CheckBlobReadersRequest) GetCid() string {
+	if x != nil {
+		return x.Cid
+	}
+	return ""
+}
+
+func (x *CheckBlobReadersRequest) GetAccounts() []string {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+// Response with the readers of a blob.
+type CheckBlobReadersResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether everyone reads the blob.
+	Open bool `protobuf:"varint,1,opt,name=open,proto3" json:"open,omitempty"`
+	// The accounts of the request that read the blob, spelled as in the request.
+	// When the blob is open these are all of them.
+	Readers       []string `protobuf:"bytes,2,rep,name=readers,proto3" json:"readers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckBlobReadersResponse) Reset() {
+	*x = CheckBlobReadersResponse{}
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckBlobReadersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckBlobReadersResponse) ProtoMessage() {}
+
+func (x *CheckBlobReadersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckBlobReadersResponse.ProtoReflect.Descriptor instead.
+func (*CheckBlobReadersResponse) Descriptor() ([]byte, []int) {
+	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CheckBlobReadersResponse) GetOpen() bool {
+	if x != nil {
+		return x.Open
+	}
+	return false
+}
+
+func (x *CheckBlobReadersResponse) GetReaders() []string {
+	if x != nil {
+		return x.Readers
+	}
+	return nil
+}
+
 // Request to create a new capability.
 type CreateCapabilityRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -307,7 +418,7 @@ type CreateCapabilityRequest struct {
 
 func (x *CreateCapabilityRequest) Reset() {
 	*x = CreateCapabilityRequest{}
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[3]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -319,7 +430,7 @@ func (x *CreateCapabilityRequest) String() string {
 func (*CreateCapabilityRequest) ProtoMessage() {}
 
 func (x *CreateCapabilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[3]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -332,7 +443,7 @@ func (x *CreateCapabilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCapabilityRequest.ProtoReflect.Descriptor instead.
 func (*CreateCapabilityRequest) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{3}
+	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateCapabilityRequest) GetSigningKeyName() string {
@@ -395,7 +506,7 @@ type GetCapabilityRequest struct {
 
 func (x *GetCapabilityRequest) Reset() {
 	*x = GetCapabilityRequest{}
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[4]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +518,7 @@ func (x *GetCapabilityRequest) String() string {
 func (*GetCapabilityRequest) ProtoMessage() {}
 
 func (x *GetCapabilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[4]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +531,7 @@ func (x *GetCapabilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCapabilityRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilityRequest) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{4}
+	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetCapabilityRequest) GetId() string {
@@ -460,7 +571,7 @@ type Capability struct {
 
 func (x *Capability) Reset() {
 	*x = Capability{}
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[5]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -472,7 +583,7 @@ func (x *Capability) String() string {
 func (*Capability) ProtoMessage() {}
 
 func (x *Capability) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_access_control_proto_msgTypes[5]
+	mi := &file_documents_v3alpha_access_control_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -485,7 +596,7 @@ func (x *Capability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capability.ProtoReflect.Descriptor instead.
 func (*Capability) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{5}
+	return file_documents_v3alpha_access_control_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Capability) GetId() string {
@@ -570,7 +681,13 @@ const file_documents_v3alpha_access_control_proto_rawDesc = "" +
 	"\bdelegate\x18\x01 \x01(\tR\bdelegate\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\"\xfc\x01\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"G\n" +
+	"\x17CheckBlobReadersRequest\x12\x10\n" +
+	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x1a\n" +
+	"\baccounts\x18\x02 \x03(\tR\baccounts\"H\n" +
+	"\x18CheckBlobReadersResponse\x12\x12\n" +
+	"\x04open\x18\x01 \x01(\bR\x04open\x12\x18\n" +
+	"\areaders\x18\x02 \x03(\tR\areaders\"\xfc\x01\n" +
 	"\x17CreateCapabilityRequest\x12(\n" +
 	"\x10signing_key_name\x18\x01 \x01(\tR\x0esigningKeyName\x12\x1a\n" +
 	"\bdelegate\x18\x02 \x01(\tR\bdelegate\x12\x18\n" +
@@ -597,12 +714,13 @@ const file_documents_v3alpha_access_control_proto_rawDesc = "" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
 	"\x06WRITER\x10\x02\x12\t\n" +
-	"\x05AGENT\x10\x032\x80\x04\n" +
+	"\x05AGENT\x10\x032\xff\x04\n" +
 	"\rAccessControl\x12}\n" +
 	"\x10ListCapabilities\x123.com.seed.documents.v3alpha.ListCapabilitiesRequest\x1a4.com.seed.documents.v3alpha.ListCapabilitiesResponse\x12\x93\x01\n" +
 	"\x1bListCapabilitiesForDelegate\x12>.com.seed.documents.v3alpha.ListCapabilitiesForDelegateRequest\x1a4.com.seed.documents.v3alpha.ListCapabilitiesResponse\x12o\n" +
 	"\x10CreateCapability\x123.com.seed.documents.v3alpha.CreateCapabilityRequest\x1a&.com.seed.documents.v3alpha.Capability\x12i\n" +
-	"\rGetCapability\x120.com.seed.documents.v3alpha.GetCapabilityRequest\x1a&.com.seed.documents.v3alpha.CapabilityB3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
+	"\rGetCapability\x120.com.seed.documents.v3alpha.GetCapabilityRequest\x1a&.com.seed.documents.v3alpha.Capability\x12}\n" +
+	"\x10CheckBlobReaders\x123.com.seed.documents.v3alpha.CheckBlobReadersRequest\x1a4.com.seed.documents.v3alpha.CheckBlobReadersResponseB3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
 
 var (
 	file_documents_v3alpha_access_control_proto_rawDescOnce sync.Once
@@ -617,32 +735,36 @@ func file_documents_v3alpha_access_control_proto_rawDescGZIP() []byte {
 }
 
 var file_documents_v3alpha_access_control_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_documents_v3alpha_access_control_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_documents_v3alpha_access_control_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_documents_v3alpha_access_control_proto_goTypes = []any{
 	(Role)(0),                                  // 0: com.seed.documents.v3alpha.Role
 	(*ListCapabilitiesRequest)(nil),            // 1: com.seed.documents.v3alpha.ListCapabilitiesRequest
 	(*ListCapabilitiesResponse)(nil),           // 2: com.seed.documents.v3alpha.ListCapabilitiesResponse
 	(*ListCapabilitiesForDelegateRequest)(nil), // 3: com.seed.documents.v3alpha.ListCapabilitiesForDelegateRequest
-	(*CreateCapabilityRequest)(nil),            // 4: com.seed.documents.v3alpha.CreateCapabilityRequest
-	(*GetCapabilityRequest)(nil),               // 5: com.seed.documents.v3alpha.GetCapabilityRequest
-	(*Capability)(nil),                         // 6: com.seed.documents.v3alpha.Capability
-	(*timestamppb.Timestamp)(nil),              // 7: google.protobuf.Timestamp
+	(*CheckBlobReadersRequest)(nil),            // 4: com.seed.documents.v3alpha.CheckBlobReadersRequest
+	(*CheckBlobReadersResponse)(nil),           // 5: com.seed.documents.v3alpha.CheckBlobReadersResponse
+	(*CreateCapabilityRequest)(nil),            // 6: com.seed.documents.v3alpha.CreateCapabilityRequest
+	(*GetCapabilityRequest)(nil),               // 7: com.seed.documents.v3alpha.GetCapabilityRequest
+	(*Capability)(nil),                         // 8: com.seed.documents.v3alpha.Capability
+	(*timestamppb.Timestamp)(nil),              // 9: google.protobuf.Timestamp
 }
 var file_documents_v3alpha_access_control_proto_depIdxs = []int32{
-	6, // 0: com.seed.documents.v3alpha.ListCapabilitiesResponse.capabilities:type_name -> com.seed.documents.v3alpha.Capability
+	8, // 0: com.seed.documents.v3alpha.ListCapabilitiesResponse.capabilities:type_name -> com.seed.documents.v3alpha.Capability
 	0, // 1: com.seed.documents.v3alpha.CreateCapabilityRequest.role:type_name -> com.seed.documents.v3alpha.Role
 	0, // 2: com.seed.documents.v3alpha.Capability.role:type_name -> com.seed.documents.v3alpha.Role
-	7, // 3: com.seed.documents.v3alpha.Capability.create_time:type_name -> google.protobuf.Timestamp
+	9, // 3: com.seed.documents.v3alpha.Capability.create_time:type_name -> google.protobuf.Timestamp
 	1, // 4: com.seed.documents.v3alpha.AccessControl.ListCapabilities:input_type -> com.seed.documents.v3alpha.ListCapabilitiesRequest
 	3, // 5: com.seed.documents.v3alpha.AccessControl.ListCapabilitiesForDelegate:input_type -> com.seed.documents.v3alpha.ListCapabilitiesForDelegateRequest
-	4, // 6: com.seed.documents.v3alpha.AccessControl.CreateCapability:input_type -> com.seed.documents.v3alpha.CreateCapabilityRequest
-	5, // 7: com.seed.documents.v3alpha.AccessControl.GetCapability:input_type -> com.seed.documents.v3alpha.GetCapabilityRequest
-	2, // 8: com.seed.documents.v3alpha.AccessControl.ListCapabilities:output_type -> com.seed.documents.v3alpha.ListCapabilitiesResponse
-	2, // 9: com.seed.documents.v3alpha.AccessControl.ListCapabilitiesForDelegate:output_type -> com.seed.documents.v3alpha.ListCapabilitiesResponse
-	6, // 10: com.seed.documents.v3alpha.AccessControl.CreateCapability:output_type -> com.seed.documents.v3alpha.Capability
-	6, // 11: com.seed.documents.v3alpha.AccessControl.GetCapability:output_type -> com.seed.documents.v3alpha.Capability
-	8, // [8:12] is the sub-list for method output_type
-	4, // [4:8] is the sub-list for method input_type
+	6, // 6: com.seed.documents.v3alpha.AccessControl.CreateCapability:input_type -> com.seed.documents.v3alpha.CreateCapabilityRequest
+	7, // 7: com.seed.documents.v3alpha.AccessControl.GetCapability:input_type -> com.seed.documents.v3alpha.GetCapabilityRequest
+	4, // 8: com.seed.documents.v3alpha.AccessControl.CheckBlobReaders:input_type -> com.seed.documents.v3alpha.CheckBlobReadersRequest
+	2, // 9: com.seed.documents.v3alpha.AccessControl.ListCapabilities:output_type -> com.seed.documents.v3alpha.ListCapabilitiesResponse
+	2, // 10: com.seed.documents.v3alpha.AccessControl.ListCapabilitiesForDelegate:output_type -> com.seed.documents.v3alpha.ListCapabilitiesResponse
+	8, // 11: com.seed.documents.v3alpha.AccessControl.CreateCapability:output_type -> com.seed.documents.v3alpha.Capability
+	8, // 12: com.seed.documents.v3alpha.AccessControl.GetCapability:output_type -> com.seed.documents.v3alpha.Capability
+	5, // 13: com.seed.documents.v3alpha.AccessControl.CheckBlobReaders:output_type -> com.seed.documents.v3alpha.CheckBlobReadersResponse
+	9, // [9:14] is the sub-list for method output_type
+	4, // [4:9] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
 	4, // [4:4] is the sub-list for extension extendee
 	0, // [0:4] is the sub-list for field type_name
@@ -659,7 +781,7 @@ func file_documents_v3alpha_access_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_documents_v3alpha_access_control_proto_rawDesc), len(file_documents_v3alpha_access_control_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

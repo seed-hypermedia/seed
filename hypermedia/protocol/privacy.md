@@ -50,6 +50,8 @@ The daemon's own `CreateRef` RPC writes version Refs and tombstone Refs in the a
 
 ## Who may read private content over HTTP <!-- id:WVM-iNfP -->
 
+A server-mode node can also name a secret for the services deployed beside it (`-site-service-token`, at least 32 characters). A request that carries the secret as its bearer token reads as the site server does: it speaks for the site's domain, for the spaces whose `siteUrl` resolves to this node's own peer ID, the same test as for a peer. It reads those spaces' closed areas and nothing else that is closed. The site's [notify service](../software/notify.md) uses it, and then applies the rules for private content itself. The `CheckBlobReaders` call tells such a service whether a blob is open and which of the accounts it names may read it.
+
 The daemon filters by area only in server mode (`-server-mode` or `SEED_SERVER_MODE=true`). Hosted [sites](./sites.md) and gateways run in server mode. In default mode the daemon accepts only callers on the same computer and trusts them, so they can read every blob. [Integrity](./integrity.md) describes both modes. <!-- id:ofQB_uNE -->
 
 On a server-mode node, anything live in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. That is a private member's key. AGENT keys read nothing beyond the open areas, and the [Seed web app](../software/web.md) signs with session keys, so it has no access to private documents, nor to a private space's default area. <!-- id:cckJb-G0 -->
