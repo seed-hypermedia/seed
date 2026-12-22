@@ -8,11 +8,35 @@
 
 import {MemoryBlockstore} from 'blockstore-core/memory'
 import {importer as unixFSImporter} from 'ipfs-unixfs-importer'
+import type {CID} from 'multiformats/cid'
 import type {HMBlockNode} from './hm-types'
 
 export type CollectedBlob = {
   cid: string
   data: Uint8Array
+}
+
+/**
+ * A blockstore that remembers every block under the CID it was stored with.
+ *
+ * The memory blockstore keys blocks by multihash, and its `getAll()` hands each one back as a
+ * raw CID. A chunked file's root and inner nodes are dag-pb: published under a raw CID, a server
+ * stores them as opaque bytes, never learns which chunks they link, and so never serves the
+ * chunks. `collected()` returns the blocks as the importer named them, leaves before the nodes
+ * that link them.
+ */
+class CollectingBlockstore extends MemoryBlockstore {
+  private readonly blocks = new Map<string, CollectedBlob>()
+
+  override put(key: CID, val: Uint8Array, options?: Parameters<MemoryBlockstore['put']>[2]) {
+    const cid = key.toString()
+    if (!this.blocks.has(cid)) this.blocks.set(cid, {cid, data: val})
+    return super.put(key, val, options)
+  }
+
+  collected(): CollectedBlob[] {
+    return Array.from(this.blocks.values())
+  }
 }
 
 /**
@@ -25,23 +49,14 @@ export async function fileToIpfsBlobs(data: Uint8Array): Promise<{
   cid: string
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = new CollectingBlockstore()
   const results = unixFSImporter([{content: data}], blockstore)
   const result = await results.next()
   if (!result.value) {
     throw new Error('Failed to chunk file into IPFS blocks')
   }
 
-  const rootCid = result.value.cid.toString()
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {cid: rootCid, blobs}
+  return {cid: result.value.cid.toString(), blobs: blockstore.collected()}
 }
 
 /**
@@ -55,7 +70,7 @@ export async function filesToIpfsBlobs(binaries: Uint8Array[]): Promise<{
   resultCIDs: string[]
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = new CollectingBlockstore()
   const resultCIDs: string[] = []
 
   for (const binary of binaries) {
@@ -67,15 +82,7 @@ export async function filesToIpfsBlobs(binaries: Uint8Array[]): Promise<{
     resultCIDs.push(result.value.cid.toString())
   }
 
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {resultCIDs, blobs}
+  return {resultCIDs, blobs: blockstore.collected()}
 }
 
 /** One file of a folder to publish: a slash-separated path inside the folder and its bytes. */
@@ -101,27 +108,15 @@ export async function directoryToIpfsBlobs(files: IpfsDirectoryFile[]): Promise<
     seen.add(path)
     return {path, content: file.content}
   })
-  const blockstore = new MemoryBlockstore()
+  const blockstore = new CollectingBlockstore()
   let rootCid: string | undefined
-  const blobs: CollectedBlob[] = []
-  const published = new Set<string>()
   // With wrapWithDirectory the importer yields each file, each intermediate directory, and
-  // last the wrapping root, whose path is empty. Entries carry the codec-correct CID (dag-pb
-  // for directories and chunked files); the memory blockstore keys by multihash and would
-  // hand those back as raw CIDs, so entries come first and the store only adds leaf chunks.
+  // last the wrapping root, whose path is empty.
   for await (const entry of unixFSImporter(entries, blockstore, {wrapWithDirectory: true})) {
     if (entry.path === '' || entry.path === undefined) rootCid = entry.cid.toString()
-    blobs.push({cid: entry.cid.toString(), data: await blockstore.get(entry.cid)})
-    published.add(entry.cid.multihash.digest.join(','))
   }
   if (!rootCid) throw new Error('Failed to build the folder root')
-  for await (const pair of blockstore.getAll()) {
-    const key = pair.cid.multihash.digest.join(',')
-    if (published.has(key)) continue
-    published.add(key)
-    blobs.push({cid: pair.cid.toString(), data: pair.block})
-  }
-  return {cid: rootCid, blobs}
+  return {cid: rootCid, blobs: blockstore.collected()}
 }
 
 /** A folder path is relative, slash-separated, and never climbs out or hides in dot segments. */
@@ -177,21 +172,12 @@ export async function resolveFileLinksInBlocks(
   nodes: HMBlockNode[]
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = new CollectingBlockstore()
   const cidMap = new Map<string, string>() // filePath -> ipfs://CID
 
   const resolved = await resolveNodes(nodes, blockstore, cidMap, readFile)
 
-  // Collect all blocks from the blockstore
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {nodes: resolved, blobs}
+  return {nodes: resolved, blobs: blockstore.collected()}
 }
 
 async function resolveNodes(
