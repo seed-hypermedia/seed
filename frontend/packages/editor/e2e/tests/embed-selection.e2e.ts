@@ -69,6 +69,16 @@ async function clickEmbedBody(page: Page, blockIndex: 0 | 1) {
 }
 
 test.describe('Document embed settings', () => {
+  test('offers the Document command when the host can create child drafts', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'empty', documentActions: true})
+    await page.locator('.ProseMirror').first().click()
+    await page.keyboard.type('/')
+    await expect(page.getByText('Collection', {exact: true})).toBeVisible()
+    await expect(page.getByText('Embed', {exact: true})).toBeVisible()
+    await page.getByText('Document', {exact: true}).click()
+    await expect(page.locator('[data-content-type="embed"] input')).toBeVisible()
+  })
+
   test('keeps comment insertion and edits the resulting embed and button through their menus', async ({page}) => {
     await page.goto('/?real=1&fixture=empty&comment=1')
     await page.locator('.ProseMirror').first().click()

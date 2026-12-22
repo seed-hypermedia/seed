@@ -1412,13 +1412,14 @@ function QueryBlockCard({
       navigate={navigateCards}
       titleLinkOnly={titleLinkOnly}
       showSummary
+      uniformHeight
       details={
         <SelectedAttributes
           item={item}
           context={context}
           descriptors={visibleDescriptors}
           kind="values"
-          className="mt-3 flex-wrap"
+          className={banner ? 'mt-3 flex-wrap' : 'min-w-0'}
         />
       }
       showCommentAction={false}

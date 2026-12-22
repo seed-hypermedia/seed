@@ -314,6 +314,7 @@ export function DocumentCardThumbnail({
   kind = 'document',
   variant = 'row',
   embedSize = 'M',
+  fill = false,
 }: {
   coverImage?: string
   iconImage?: string
@@ -321,6 +322,8 @@ export function DocumentCardThumbnail({
   kind?: DocumentKind
   variant?: 'row' | 'banner' | 'compact' | 'embed'
   embedSize?: HMBlockDisplaySize
+  /** Fills a fixed thumbnail slot: without a cover, the icon sits centred on a panel the size of a cover. */
+  fill?: boolean
 }) {
   const imageUrl = useImageUrl()
   if (variant === 'compact' || variant === 'embed') {
@@ -352,12 +355,27 @@ export function DocumentCardThumbnail({
     // vertically to fill the card's row height.
     return (
       <div
+        data-testid="document-card-thumbnail"
         className={cn(
           'relative m-3 h-24 shrink-0 overflow-hidden rounded-md @md:m-3 @md:h-auto',
           variant === 'banner' ? '@md:w-1/2' : '@md:w-32',
         )}
       >
         <img className="absolute top-0 left-0 h-full w-full object-cover" src={imageUrl(coverImage, 'L')} alt="" />
+      </div>
+    )
+  }
+  if (fill) {
+    return (
+      <div
+        data-testid="document-card-thumbnail"
+        className="bg-muted m-3 flex flex-1 items-center justify-center overflow-hidden rounded-md"
+      >
+        {iconImage ? (
+          <img src={imageUrl(iconImage, 'S')} alt="" className="size-14 rounded-md object-cover" />
+        ) : (
+          <DocumentKindIcon kind={kind} className="text-muted-foreground size-8" strokeWidth={1.5} />
+        )}
       </div>
     )
   }
@@ -388,6 +406,7 @@ export function DocumentCardShell({
   hasCover = false,
   compact = false,
   embedSize = 'M',
+  uniformHeight = false,
   thumbnail,
   title,
   summary,
@@ -400,6 +419,11 @@ export function DocumentCardShell({
   hasCover?: boolean
   compact?: boolean
   embedSize?: HMBlockDisplaySize
+  /**
+   * Gives the card a fixed height whatever its cover, summary and badges: 264px stacked, 104px horizontal.
+   * Callers clamp the title and summary so the content fits.
+   */
+  uniformHeight?: boolean
   thumbnail: ReactNode
   title: ReactNode
   summary?: ReactNode
@@ -410,7 +434,9 @@ export function DocumentCardShell({
 }) {
   // A card with nothing under its title puts the title and its actions on one row, centred with the thumbnail,
   // instead of pinning the title to the top and the actions to the bottom.
-  const inlineActions = compact || (!summary && !details && !actionDetails)
+  const inlineActions = !uniformHeight && (compact || (!summary && !details && !actionDetails))
+  const raisedClassName =
+    'pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto'
   // Give the title room before the counts and menu wrap to a second line together.
   const wrapActions = compact && !!actionDetails
   return (
@@ -423,31 +449,53 @@ export function DocumentCardShell({
         compact ? ['flex-row items-center', embedCardSizes[embedSize].row] : 'flex-col @md:flex-row @md:items-center',
         wrapActions && 'flex-wrap gap-y-2',
         hasCover && !compact && '@md:items-stretch',
+        // The card's 1px borders make these 264px and 104px tall.
+        uniformHeight && 'h-[262px] @md:h-[102px]',
       )}
     >
-      {thumbnail}
+      {uniformHeight ? (
+        // A thumbnail slot as tall as a cover, so titles line up across stacked cards with and without one.
+        // Side by side, the slot is as wide as a cover so titles line up in the same way.
+        <div className="flex h-[120px] shrink-0 flex-col @md:h-auto @md:w-[152px] @md:flex-row @md:self-stretch">
+          {thumbnail}
+        </div>
+      ) : (
+        thumbnail
+      )}
       <div
         className={cn(
           'flex min-h-0 min-w-0 flex-1',
           inlineActions ? 'items-center' : 'flex-col justify-between',
           wrapActions && 'contents',
+          uniformHeight && '@md:flex-row @md:items-center',
         )}
       >
-        <div className={cn(!compact && 'p-3', inlineActions && 'min-w-0 flex-1', wrapActions && 'basis-32')}>
+        <div
+          className={cn(
+            !compact && !uniformHeight && 'p-3',
+            inlineActions && 'min-w-0 flex-1',
+            wrapActions && 'basis-32',
+            uniformHeight && 'min-h-0 overflow-hidden px-3 @md:min-w-0 @md:flex-1',
+          )}
+        >
           {title}
-          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
-            {badges}
-          </div>
+          {uniformHeight ? null : <div className={raisedClassName}>{badges}</div>}
           {summary}
-          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
-            {details}
-          </div>
+          {uniformHeight ? (
+            // Badges and details share one line that clips instead of growing the card.
+            <div className={cn(raisedClassName, 'mt-1.5 flex items-center gap-2 overflow-hidden empty:hidden')}>
+              {badges}
+              {details}
+            </div>
+          ) : (
+            <div className={raisedClassName}>{details}</div>
+          )}
         </div>
         <div
           data-testid="document-card-action-row"
           className={cn(
             'flex items-center justify-between pl-3',
-            compact ? 'shrink-0' : 'py-2 pr-2',
+            compact ? 'shrink-0' : uniformHeight ? 'shrink-0 pr-2 pb-1 @md:pb-0' : 'py-2 pr-2',
             wrapActions && 'ml-auto max-w-full gap-3 pl-0',
           )}
         >
@@ -493,6 +541,7 @@ export function DocumentCard({
   embedSize = 'M',
   menu,
   showCommentAction = true,
+  uniformHeight = false,
   relocationOrigin,
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
@@ -526,6 +575,8 @@ export function DocumentCard({
   embedded?: boolean
   embedSize?: HMBlockDisplaySize
   menu?: ReactNode
+  /** Keep the same height as sibling cards: one title line, and the summary clamped to fit. Ignored for banners. */
+  uniformHeight?: boolean
   relocationOrigin?: DocumentCardActionOrigin
 }) {
   const highlighter = useHighlighter()
@@ -589,9 +640,10 @@ export function DocumentCard({
     ...highlighter(docId),
     className: documentCardContainerClassName({banner, hasCover: !!coverImage}),
   }
+  const uniform = uniformHeight && !banner && !embedded
   const titleClassName = cn(
     'text-foreground font-sans leading-tight! font-bold',
-    banner ? 'block text-2xl' : 'line-clamp-2 text-lg',
+    banner ? 'block text-2xl' : uniform ? 'line-clamp-1 text-lg' : 'line-clamp-2 text-lg',
     embedded && embedCardSizes[embedSize].title,
   )
   const title = resolvedMetadata?.name
@@ -610,6 +662,7 @@ export function DocumentCard({
       compact={embedded}
       embedSize={embedSize}
       hasCover={!!coverImage}
+      uniformHeight={uniform}
       thumbnail={
         <DocumentCardThumbnail
           variant={embedded ? 'embed' : banner ? 'banner' : 'row'}
@@ -617,6 +670,7 @@ export function DocumentCard({
           coverImage={coverImage}
           iconImage={iconImage}
           kind={getDocumentKind({metadata: resolvedMetadata, isCollection, visibility: resolvedVisibility})}
+          fill={uniform}
         />
       }
       title={
@@ -646,8 +700,10 @@ export function DocumentCard({
         textContent ? (
           <p
             className={cn(
-              'text-muted-foreground mt-2 line-clamp-2 font-sans',
-              embedded ? embedCardSizes[embedSize].summary : !banner && 'text-sm',
+              'text-muted-foreground font-sans',
+              !embedded && !banner && 'text-sm',
+              uniform ? 'mt-1 line-clamp-2 leading-5 @md:line-clamp-1' : 'mt-2 line-clamp-2',
+              embedded && embedCardSizes[embedSize].summary,
             )}
           >
             {textContent}

@@ -392,7 +392,7 @@ describe('getLatestRouteForCurrentDocumentRoute', () => {
       key: 'comments',
       openComment: 'alice/comment-tsid',
       width: 420,
-      panel: route.panel,
+      panel: {key: 'activity', filterEventType: ['Change']},
     })
     expect(nextRoute.id).toMatchObject({
       uid: 'alice',
@@ -403,6 +403,37 @@ describe('getLatestRouteForCurrentDocumentRoute', () => {
     })
     expect(route.id.version).toBe('old-version')
     expect(route.id.latest).toBe(false)
+  })
+
+  it('moves a comments panel on the same document to the latest version too', () => {
+    const oldDocId = hmId('alice', {path: ['doc'], version: 'old-version', latest: false})
+    const route: Extract<NavRoute, {key: 'document'}> = {
+      key: 'document',
+      id: oldDocId,
+      panel: {key: 'comments', id: oldDocId, targetBlockId: 'block-1'},
+    }
+
+    const nextRoute = getLatestRouteForCurrentDocumentRoute(route) as Extract<NavRoute, {key: 'document'}>
+
+    expect(nextRoute.panel).toMatchObject({key: 'comments', targetBlockId: 'block-1'})
+    expect(nextRoute.panel?.id).toMatchObject({uid: 'alice', path: ['doc'], version: null, latest: true})
+    // What the comment editor in the panel receives: no pinned version, so it
+    // pins the version the page resolves and shows.
+    expect(getCommentsPanelTarget(nextRoute.id, nextRoute.panel ?? null).docId.version).toBeNull()
+    expect(route.panel?.id?.version).toBe('old-version')
+  })
+
+  it('leaves a panel on another document untouched', () => {
+    const otherDocId = hmId('alice', {path: ['other'], version: 'other-version'})
+    const route: Extract<NavRoute, {key: 'document'}> = {
+      key: 'document',
+      id: hmId('alice', {path: ['doc'], version: 'old-version', latest: false}),
+      panel: {key: 'comments', id: otherDocId},
+    }
+
+    const nextRoute = getLatestRouteForCurrentDocumentRoute(route) as Extract<NavRoute, {key: 'document'}>
+
+    expect(nextRoute.panel).toEqual(route.panel)
   })
 })
 
@@ -713,6 +744,21 @@ describe('getCommentsPanelTarget', () => {
     }
 
     expect(getCommentsPanelTarget(resolvedMainDocId, panelRoute).docId.version).toBe('resolved-version')
+  })
+
+  it('follows the document on screen when the panel still holds an older version of it', () => {
+    const staleMainDocId = hmId('alice', {path: ['embedded-doc'], version: 'old-version', latest: false})
+    const panelRoute: Extract<NavRoute, {key: 'document'}>['panel'] = {key: 'comments', id: staleMainDocId}
+
+    // The page was moved to the latest version: the route id is unpinned.
+    expect(
+      getCommentsPanelTarget(hmId('alice', {path: ['embedded-doc'], latest: true}), panelRoute).docId,
+    ).toMatchObject({version: null, latest: true})
+    // The page shows a specific version: the panel targets that same version.
+    expect(
+      getCommentsPanelTarget(hmId('alice', {path: ['embedded-doc'], version: 'shown-version'}), panelRoute).docId
+        .version,
+    ).toBe('shown-version')
   })
 
   it('uses the main document when no comments panel is open or another panel type is open', () => {

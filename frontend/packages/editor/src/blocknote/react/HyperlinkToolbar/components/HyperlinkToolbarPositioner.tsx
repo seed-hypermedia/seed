@@ -1,7 +1,7 @@
 import {useHideOnDocumentScroll} from '@shm/shared/models/use-document-machine'
 import Tippy from '@tippyjs/react'
 import type {Instance as TippyInstance} from 'tippy.js'
-import {FC, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {FC, useCallback, useEffect, useRef, useState} from 'react'
 import {
   BaseUiElementState,
   BlockNoteEditor,
@@ -12,54 +12,50 @@ import {
 } from '../../../core'
 
 import {HMBlockSchema} from '../../../../schema'
+import {useMobile} from '../../../../use-mobile'
 import {DefaultHyperlinkToolbar} from './DefaultHyperlinkToolbar'
 
-export type HyperlinkToolbarProps = Pick<
-  HyperlinkToolbarProsemirrorPlugin<any>,
+export type HyperlinkToolbarProps<BSchema extends BlockSchema = HMBlockSchema> = Pick<
+  HyperlinkToolbarProsemirrorPlugin<BSchema>,
   'deleteHyperlink' | 'updateHyperlink' | 'resetHyperlink'
 > &
-  Omit<HyperlinkToolbarState, keyof BaseUiElementState> & {
-    editor: BlockNoteEditor<HMBlockSchema>
-    onChangeLink: any
+  Omit<HyperlinkToolbarState, keyof BaseUiElementState | 'type' | 'props'> & {
+    type: NonNullable<HyperlinkToolbarState['type']>
+    editor: BlockNoteEditor<BSchema>
+    openUrl: (url: string, newWindow?: boolean) => void
+    toolbarProps?: HyperlinkToolbarState['props']
   }
 
 export const HyperlinkToolbarPositioner = <BSchema extends BlockSchema = DefaultBlockSchema>(props: {
-  openUrl: (url?: string | undefined, newWindow?: boolean | undefined) => void
+  openUrl: HyperlinkToolbarProps['openUrl']
   editor: BlockNoteEditor<BSchema>
-  hyperlinkToolbar?: FC<HyperlinkToolbarProps>
+  hyperlinkToolbar?: FC<HyperlinkToolbarProps<BSchema>>
 }) => {
-  const [show, setShow] = useState<boolean>(false)
-  const [url, setUrl] = useState<string>()
-  const [text, setText] = useState<string>()
-  const [type, setType] = useState<string>()
-  const [id, setId] = useState<string>()
-  const [toolbarProps, setToolbarProps] = useState<HyperlinkToolbarState['props']>()
-
-  const referencePos = useRef<DOMRect>()
+  const mobile = useMobile()
+  const [state, setState] = useState<HyperlinkToolbarState>()
+  const {inline, type, show = false, referencePos} = state ?? {}
   const tippyInstance = useRef<TippyInstance>()
-  const buttonBlockId = useRef<string>()
+  const toolbar = props.editor.hyperlinkToolbar
 
   useEffect(() => {
-    return props.editor.hyperlinkToolbar!.on('update', (hyperlinkToolbarState) => {
-      setShow(hyperlinkToolbarState.show)
-      setUrl(hyperlinkToolbarState.url)
-      setText(hyperlinkToolbarState.text)
-      setType(hyperlinkToolbarState.type)
-      setId(hyperlinkToolbarState.id)
-      setToolbarProps(hyperlinkToolbarState.props)
+    if (!toolbar) return
+    toolbar.inlineEnabled = !!props.hyperlinkToolbar && !mobile
+    const unsubscribe = toolbar.onUpdate((next) => setState({...next}))
+    return () => {
+      toolbar.inlineEnabled = false
+      unsubscribe()
+    }
+  }, [toolbar, props.hyperlinkToolbar, mobile])
 
-      referencePos.current = hyperlinkToolbarState.referencePos
-      buttonBlockId.current = hyperlinkToolbarState.type === 'button' ? hyperlinkToolbarState.id : undefined
-    })
-  }, [props.editor])
-
-  useHideOnDocumentScroll(() => setShow(false))
+  useHideOnDocumentScroll(() => {
+    if (inline) toolbar?.closeInlineLink()
+    else setState(undefined)
+  })
 
   const getReferenceClientRect = useCallback(() => {
-    // Measure the button position live to rerender the menu in a correct position immediatelly.
-    const liveButton = buttonBlockId.current ? findButtonFace(props.editor.domElement, buttonBlockId.current) : null
-    return liveButton?.getBoundingClientRect() ?? referencePos.current ?? new DOMRect()
-  }, [props.editor])
+    const liveButton = type === 'button' && state?.id ? findButtonFace(props.editor.domElement, state.id) : null
+    return liveButton?.getBoundingClientRect() ?? referencePos ?? new DOMRect()
+  }, [props.editor, type, state?.id, referencePos])
 
   // Follow the button while the toolbar is open. The whole editor is
   // watched because updating a block can replace its DOM element.
@@ -71,44 +67,24 @@ export const HyperlinkToolbarPositioner = <BSchema extends BlockSchema = Default
   }, [show, type, props.editor])
 
   const estimatedFormHeight = 400
-  const isTop = useMemo(() => {
-    if (!referencePos.current) return false
-    const spaceBelow = window.innerHeight - referencePos.current.bottom
-    return spaceBelow < estimatedFormHeight
-  }, [show])
-
-  const hyperlinkToolbarElement = useMemo(() => {
-    if (!type || !id) {
-      return null
-    }
-
-    const HyperlinkToolbar = props.hyperlinkToolbar || DefaultHyperlinkToolbar
-
-    return (
+  const isTop = !!inline || (!!referencePos && window.innerHeight - referencePos.bottom < estimatedFormHeight)
+  const HyperlinkToolbar = props.hyperlinkToolbar ?? DefaultHyperlinkToolbar
+  const hyperlinkToolbarElement =
+    show && state && type && toolbar && (inline || state.id) ? (
       <HyperlinkToolbar
-        url={url ?? ''}
-        text={text ?? ''}
-        updateHyperlink={props.editor.hyperlinkToolbar!.updateHyperlink}
-        deleteHyperlink={props.editor.hyperlinkToolbar!.deleteHyperlink}
-        resetHyperlink={props.editor.hyperlinkToolbar!.resetHyperlink}
-        onChangeLink={(key: 'url' | 'text', value: string) => {
-          if (key == 'text') {
-            setText(value)
-          } else {
-            setUrl(value)
-          }
-        }}
-        openUrl={props.openUrl}
-        stopEditing={!show}
-        // @ts-ignore
         editor={props.editor}
-        // @ts-expect-error
+        id={state.id}
         type={type}
-        id={id}
-        toolbarProps={toolbarProps}
+        text={state.text}
+        url={state.url}
+        inline={inline}
+        toolbarProps={state.props}
+        openUrl={props.openUrl}
+        updateHyperlink={toolbar.updateHyperlink}
+        deleteHyperlink={toolbar.deleteHyperlink}
+        resetHyperlink={toolbar.resetHyperlink}
       />
-    )
-  }, [props.hyperlinkToolbar, props.editor, text, url, show, toolbarProps, id])
+    ) : null
 
   return (
     <Tippy
@@ -116,13 +92,13 @@ export const HyperlinkToolbarPositioner = <BSchema extends BlockSchema = Default
         tippyInstance.current = instance
       }}
       appendTo={props.editor.domElement.parentElement ?? document.body}
-      // onHidden={() => setIsEditing(false)}
       content={hyperlinkToolbarElement}
       getReferenceClientRect={getReferenceClientRect}
       interactive={true}
-      visible={show}
+      visible={!!hyperlinkToolbarElement}
       animation={'fade'}
       placement={isTop ? 'top' : 'bottom'}
+      maxWidth={inline ? 'none' : 350}
       popperOptions={{
         strategy: 'fixed',
         modifiers: [
