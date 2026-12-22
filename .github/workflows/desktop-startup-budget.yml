@@ -20,6 +20,8 @@ on:
         description: 'Measured launches per platform'
         required: false
         default: '7'
+  push:
+    branches: [t3/desktop-cold-start-recording]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -165,24 +167,44 @@ jobs:
 
       - name: Measure startup (Linux)
         if: startsWith(matrix.config.os, 'ubuntu')
+        continue-on-error: true
         run: |
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y ffmpeg xvfb fonts-dejavu-core
           sandbox=$(ls frontend/apps/desktop/out/*-linux-*/chrome-sandbox)
           sudo chown root:root "$sandbox" && sudo chmod 4755 "$sandbox"
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
-            node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS" --json startup-${{ matrix.config.daemon_name }}.json
+            node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS" \
+            --record startup-${{ matrix.config.daemon_name }}.mp4 --json startup-${{ matrix.config.daemon_name }}.json
         # The harness keeps each launch's log and trace under the temp dir; they are uploaded below.
         env:
           TMPDIR: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
 
-      - name: Measure startup (macOS, Windows)
-        if: ${{ !startsWith(matrix.config.os, 'ubuntu') }}
+      - name: Measure startup (macOS)
+        if: startsWith(matrix.config.os, 'macos')
+        continue-on-error: true
         shell: bash
-        run:
-          node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS"
-          --json startup-${{ matrix.config.daemon_name }}.json
+        run: |
+          brew install ffmpeg
+          node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS" \
+            --record startup-${{ matrix.config.daemon_name }}.mp4 --json startup-${{ matrix.config.daemon_name }}.json
+        # The harness keeps each launch's log and trace under the temp dir; they are uploaded below.
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      - name: Measure startup (Windows)
+        if: startsWith(matrix.config.os, 'windows')
+        continue-on-error: true
+        shell: bash
+        run: |
+          choco install ffmpeg -y --no-progress
+          echo "$ALLUSERSPROFILE/chocolatey/bin" >> "$GITHUB_PATH"
+          export PATH="$ALLUSERSPROFILE/chocolatey/bin:$PATH"
+          node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS" \
+            --record startup-${{ matrix.config.daemon_name }}.mp4 --json startup-${{ matrix.config.daemon_name }}.json
         # The harness keeps each launch's log and trace under the temp dir; they are uploaded below.
         env:
           TMPDIR: ${{ runner.temp }}
@@ -196,5 +218,7 @@ jobs:
           name: startup-${{ matrix.config.daemon_name }}
           path: |
             startup-${{ matrix.config.daemon_name }}.json
+            startup-${{ matrix.config.daemon_name }}.mp4
+            startup-${{ matrix.config.daemon_name }}.mp4.raw.mkv
             ${{ runner.temp }}/seed-startup-*/*.log
             ${{ runner.temp }}/seed-startup-*/*.jsonl

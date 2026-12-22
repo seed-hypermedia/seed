@@ -3,7 +3,8 @@
  * Cold-start benchmark for a packaged Seed desktop build.
  *
  *   node scripts/measure-startup.mjs [--executable <path>] [--runs 5] [--warmup 1] [--budget-ms 1000]
- *     [--metric first-window-shown] [--timeout-ms 120000] [--data-dir <dir>] [--json <file>] [-- <app args>]
+ *     [--metric first-window-shown] [--timeout-ms 120000] [--data-dir <dir>] [--json <file>]
+ *     [--record <file.mp4>] [--ffmpeg <path>] [-- <app args>]
  *
  * Each run launches the app as a user's open command would, with SEED_STARTUP_TRACE pointing at a
  * file where the main process appends its startup marks (src/startup-trace.ts). Times are measured
@@ -13,11 +14,17 @@
  * Warmup runs initialize the profile (a first install creates the daemon database) and are
  * reported but not counted. The budget applies to the median of `--metric` over the counted runs;
  * the process exits with code 1 when the median exceeds it or any run fails to reach the metric.
+ *
+ * `--record <file.mp4>` captures the whole screen to a raw mkv during the runs, then renders a
+ * final mp4 with a burned-in timer overlay (seconds since each launch, plus the first-window-shown
+ * trace mark). The raw mkv is kept next to the mp4. `--ffmpeg <path>` overrides the ffmpeg/ffprobe
+ * binary (defaults to `ffmpeg` on PATH).
  */
 import {spawn, spawnSync} from 'node:child_process'
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -60,6 +67,8 @@ function parseArgs(argv) {
     timeoutMs: 120_000,
     dataDir: undefined,
     json: undefined,
+    record: undefined,
+    ffmpeg: 'ffmpeg',
     appArgs: separator === -1 ? [] : argv.slice(separator + 1),
   }
   for (let i = 0; i < own.length; i++) {
@@ -73,6 +82,8 @@ function parseArgs(argv) {
     else if (flag === '--timeout-ms') options.timeoutMs = Number(value())
     else if (flag === '--data-dir') options.dataDir = value()
     else if (flag === '--json') options.json = value()
+    else if (flag === '--record') options.record = value()
+    else if (flag === '--ffmpeg') options.ffmpeg = value()
     else throw new Error(`Unknown option ${own[i]}`)
   }
   return options
@@ -170,6 +181,7 @@ async function runOnce({executable, appArgs, dataDir, timeoutMs, metric}, index,
     await sleep(25)
   }
   marks = readMarks(traceFile)
+  const stoppedAt = Date.now()
   await stopTree(child)
 
   const times = Object.fromEntries(marks.map((mark) => [mark.name, mark.epochMs - launchedAt]))
@@ -182,7 +194,7 @@ async function runOnce({executable, appArgs, dataDir, timeoutMs, metric}, index,
         ? `app exited early (${JSON.stringify(exitInfo)})`
         : `timed out waiting for ${metric}`
       : undefined
-  return {index, times, error, logFile, traceFile}
+  return {index, launchedAt, stoppedAt, times, error, logFile, traceFile}
 }
 
 function percentile(values, p) {
@@ -219,9 +231,252 @@ function table(rows) {
   return lines.join('\n')
 }
 
+// ── Recording ──────────────────────────────────────────────────────────────
+
+/** Resolves the ffprobe binary next to a given ffmpeg path, or on PATH. */
+function resolveFfprobe(ffmpegPath) {
+  const dir = path.dirname(ffmpegPath)
+  const candidate = path.join(dir, 'ffprobe')
+  if (existsSync(candidate)) return candidate
+  return 'ffprobe'
+}
+
+/** Returns the screen size for x11grab, defaulting to 1920x1080. */
+function x11ScreenSize() {
+  try {
+    const out = spawnSync('xdpyinfo', ['-display', process.env.DISPLAY], {encoding: 'utf8'})
+    const m = out.stdout.match(/dimensions:\s+(\d+)x(\d+)/)
+    if (m) return `${m[1]}x${m[2]}`
+  } catch {}
+  return '1920x1080'
+}
+
+/** Finds the AVFoundation screen capture index for macOS. */
+function avfoundationScreenIndex(ffmpegPath) {
+  const out = spawnSync(ffmpegPath, ['-f', 'avfoundation', '-list_devices', 'true', '-i', ''], {
+    encoding: 'utf8',
+  })
+  // stderr holds the device list; look for "Capture screen 0" or "[AVFoundation input device]"
+  const m = out.stderr.match(/Capture screen (\d+)/)
+  return m ? m[1] : '0'
+}
+
+/** Builds the ffmpeg input args for screen capture on the current platform. */
+function captureInputArgs() {
+  if (process.platform === 'linux') {
+    return ['-f', 'x11grab', '-video_size', x11ScreenSize(), '-i', process.env.DISPLAY || ':0']
+  }
+  if (process.platform === 'darwin') {
+    return ['-f', 'avfoundation', '-capture_cursor', '1', '-i', `${avfoundationScreenIndex(ffmpegBin)}:none`]
+  }
+  // win32
+  return ['-f', 'gdigrab', '-i', 'desktop']
+}
+
+/** Returns the monospace font directory and name for the current platform. */
+function fontInfo() {
+  if (process.platform === 'linux') {
+    const candidates = [
+      ['/usr/share/fonts/truetype/dejavu', 'DejaVu Sans Mono'],
+      ['/usr/share/fonts/truetype/liberation', 'Liberation Mono'],
+    ]
+    for (const [dir, name] of candidates) if (existsSync(dir)) return {dir, name}
+    return {dir: '/usr/share/fonts/truetype/dejavu', name: 'DejaVu Sans Mono'}
+  }
+  if (process.platform === 'darwin') return {dir: '/System/Library/Fonts', name: 'Menlo'}
+  // win32
+  return {dir: 'C:\\Windows\\Fonts', name: 'Consolas'}
+}
+
+let ffmpegBin = 'ffmpeg'
+
+/** Starts ffmpeg screen capture to a raw mkv; returns the child process. */
+function startRecording(rawPath) {
+  const input = captureInputArgs()
+  const args = [
+    '-y',
+    '-use_wallclock_as_timestamps',
+    '1',
+    ...input,
+    '-r',
+    '30',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '18',
+    '-pix_fmt',
+    'yuv420p',
+    '-copyts',
+    rawPath,
+  ]
+  const child = spawn(ffmpegBin, args, {stdio: ['pipe', 'ignore', 'pipe']})
+  child.stderr.on('data', () => {}) // drain to avoid blocking
+  return child
+}
+
+/** Waits until the raw recording file has output (size > 0) or ~2 s elapse. */
+async function waitForRecording(rawPath) {
+  const deadline = Date.now() + 2_000
+  while (Date.now() < deadline) {
+    try {
+      if (statSync(rawPath).size > 0) return true
+    } catch {}
+    await sleep(100)
+  }
+  return false
+}
+
+/** Stops ffmpeg gracefully by writing 'q' to its stdin, then waits for exit. */
+async function stopRecording(ffmpegProc) {
+  try {
+    ffmpegProc.stdin.write('q')
+  } catch {}
+  const exited = new Promise((resolve) => ffmpegProc.once('exit', resolve))
+  await Promise.race([exited, sleep(5_000)])
+  if (ffmpegProc.exitCode === null) ffmpegProc.kill('SIGKILL')
+}
+
+/** Probes the raw mkv for the first frame's PTS (epoch seconds). */
+function recordingStartPts(rawPath, ffprobeBin) {
+  const out = spawnSync(
+    ffprobeBin,
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'packet=pts',
+      '-of',
+      'csv',
+      '-read_intervals',
+      '%+#1',
+      rawPath,
+    ],
+    {encoding: 'utf8'},
+  )
+  const m = out.stdout.match(/^[^,]*,(\d+)/m)
+  if (!m) throw new Error(`Could not probe first-frame PTS from ${rawPath}\n${out.stdout}\n${out.stderr}`)
+  // The raw uses wallclock-as-timestamps; matroska stores PTS in milliseconds.
+  return Number(m[1]) / 1_000
+}
+
+/** Converts seconds to ASS time format H:MM:SS.cc (centisecond precision). */
+function assTime(seconds) {
+  const totalCs = Math.max(0, Math.round(seconds * 100))
+  const h = Math.floor(totalCs / 360000)
+  const m = Math.floor((totalCs % 360000) / 6000)
+  const s = Math.floor((totalCs % 6000) / 100)
+  const cs = totalCs % 100
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`
+}
+
+/** Escapes a path for use as a filter option value (escapes \, :, ,, ;). */
+function escapeFilterPath(p) {
+  return p.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/,/g, '\\,').replace(/;/g, '\\;')
+}
+
+/** Renders the final mp4 with a burned-in timer overlay using libass subtitles. */
+function renderRecording(rawPath, mp4Path, runRecords, recordingStart) {
+  const {dir: fontDir, name: fontName} = fontInfo()
+  // Build an ASS subtitle file. Each run has a launch offset and a first-window-shown offset
+  // (epoch seconds relative to recording start). The timer text shows elapsed seconds since the
+  // run's launch while the run is active; "waiting for next launch" between runs.
+  // We use libass subtitles (not drawtext) because the static ffmpeg build lacks drawtext.
+  // The timer updates every frame (1/30 s) with one dialogue entry per frame for 3-decimal text.
+  const fps = 30
+  const frameDuration = 1 / fps
+  // ASS colours: &HAABBGGRR, alpha 00=opaque FF=transparent. 60% opaque black = alpha 0x66.
+  const boxColor = '&H66000000'
+  const textColor = '&H00FFFFFF'
+  const header = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    'PlayResX: 1920',
+    'PlayResY: 1080',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Label,${fontName},22,${textColor},${textColor},${boxColor},${boxColor},0,0,0,0,100,100,0,0,3,8,0,7,24,24,20,1`,
+    `Style: Timer,${fontName},48,${textColor},${textColor},${boxColor},${boxColor},0,0,0,0,100,100,0,0,3,8,0,7,24,24,56,1`,
+    `Style: Mark,${fontName},22,${textColor},${textColor},${boxColor},${boxColor},0,0,0,0,100,100,0,0,3,8,0,7,24,24,120,1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ]
+  const events = []
+  for (let i = 0; i < runRecords.length; i++) {
+    const r = runRecords[i]
+    const launchOffset = r.launchedAt / 1000 - recordingStart
+    const endOffset = r.stoppedAt / 1000 - recordingStart
+    const shownOffset = r.firstWindowShownMs != null ? launchOffset + r.firstWindowShownMs / 1000 : null
+    const label = `Seed ${process.platform}-${process.arch} · launch ${i + 1}/${runRecords.length} · ${
+      r.warmup ? 'new profile' : 'existing profile'
+    }`
+    // Line 1: run label, shown during the run.
+    events.push(`Dialogue: 0,${assTime(launchOffset)},${assTime(endOffset)},Label,,0,0,0,,${label}`)
+    // Line 2: big timer, one entry per frame from launch to run end with 3-decimal elapsed text.
+    for (let t = launchOffset; t < endOffset; t += frameDuration) {
+      const elapsed = t - launchOffset
+      const end = Math.min(t + frameDuration, endOffset)
+      events.push(`Dialogue: 0,${assTime(t)},${assTime(end)},Timer,,0,0,0,,${elapsed.toFixed(3)} s`)
+    }
+    // Line 3: first-window-shown mark, from the shown offset to run end.
+    if (shownOffset != null) {
+      events.push(
+        `Dialogue: 0,${assTime(shownOffset)},${assTime(
+          endOffset,
+        )},Mark,,0,0,0,,first window shown (trace mark): ${Math.round(r.firstWindowShownMs)} ms`,
+      )
+    }
+    // Between this run's end and the next run's launch: "waiting for next launch".
+    if (i < runRecords.length - 1) {
+      const nextLaunch = runRecords[i + 1].launchedAt / 1000 - recordingStart
+      events.push(`Dialogue: 0,${assTime(endOffset)},${assTime(nextLaunch)},Label,,0,0,0,,waiting for next launch`)
+    }
+  }
+  const assPath = mp4Path + '.ass'
+  writeFileSync(assPath, header.concat(events).join('\n') + '\n')
+  // Filter chain: normalize PTS to start at 0, render subtitles, scale down.
+  // In a filter_script, filters are separated by , (newlines are whitespace).
+  const filterScriptPath = mp4Path + '.filters.txt'
+  const filterChain = [
+    'setpts=PTS-STARTPTS',
+    `subtitles=filename=${escapeFilterPath(assPath)}:fontsdir=${escapeFilterPath(fontDir)}`,
+    'scale=w=1280:h=-2',
+  ].join(',')
+  writeFileSync(filterScriptPath, filterChain + '\n')
+  const args = [
+    '-y',
+    '-i',
+    rawPath,
+    '-filter_script:v',
+    filterScriptPath,
+    '-pix_fmt',
+    'yuv420p',
+    '-c:v',
+    'libx264',
+    '-crf',
+    '23',
+    '-movflags',
+    '+faststart',
+    mp4Path,
+  ]
+  const out = spawnSync(ffmpegBin, args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
+  if (out.status !== 0) {
+    throw new Error(`ffmpeg render failed (exit ${out.status})\nstdout: ${out.stdout}\nstderr: ${out.stderr}`)
+  }
+}
+
+// ── Main ───────────────────────────────────────────────────────────────────
+
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   options.executable = options.executable ? resolveExecutable(path.resolve(options.executable)) : findExecutable()
+  ffmpegBin = options.ffmpeg
   const workDir = mkdtempSync(path.join(os.tmpdir(), 'seed-startup-'))
   const ownDataDir = !options.dataDir
   options.dataDir = options.dataDir ? path.resolve(options.dataDir) : path.join(workDir, 'profile')
@@ -232,9 +487,24 @@ async function main() {
     `Runs:       ${options.warmup} warmup + ${options.runs} measured, budget ${options.metric} <= ${options.budgetMs} ms (median)`,
   )
 
+  // Recording setup
+  let ffmpegProc = null
+  let rawPath = null
+  let recordingStart = null
+  const runRecords = [] // {index, warmup, launchedAt, stoppedAt, firstWindowShownMs}
+  if (options.record) {
+    const mp4Path = path.resolve(options.record)
+    rawPath = mp4Path + '.raw.mkv'
+    console.log(`Recording:  ${mp4Path} (raw ${rawPath})`)
+    ffmpegProc = startRecording(rawPath)
+    await waitForRecording(rawPath)
+    console.log('Recording started.')
+  }
+
   const warmups = []
   const runs = []
-  for (let i = 0; i < options.warmup + options.runs; i++) {
+  const totalRuns = options.warmup + options.runs
+  for (let i = 0; i < totalRuns; i++) {
     const warmup = i < options.warmup
     const run = await runOnce(options, i, workDir)
     ;(warmup ? warmups : runs).push(run)
@@ -244,6 +514,27 @@ async function main() {
         run.times['startup-complete'],
       )}`,
     )
+    if (options.record) {
+      runRecords.push({
+        index: i,
+        warmup,
+        launchedAt: run.launchedAt,
+        stoppedAt: run.stoppedAt,
+        firstWindowShownMs: run.times[options.metric],
+      })
+    }
+    // Keep 1.5 s of idle screen between runs so each launch is clearly separate.
+    if (i < totalRuns - 1 && options.record) await sleep(1_500)
+  }
+
+  if (ffmpegProc) {
+    await stopRecording(ffmpegProc)
+    const ffprobeBin = resolveFfprobe(ffmpegBin)
+    recordingStart = recordingStartPts(rawPath, ffprobeBin)
+    console.log(`Recording start (epoch s): ${recordingStart}`)
+    const mp4Path = path.resolve(options.record)
+    renderRecording(rawPath, mp4Path, runRecords, recordingStart)
+    console.log(`Rendered ${mp4Path}`)
   }
 
   const names = ['process-start', ...MARKS]
@@ -279,14 +570,33 @@ async function main() {
   console.log('\n' + report)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n')
   if (options.json) {
-    writeFileSync(
-      options.json,
-      JSON.stringify(
-        {platform: process.platform, arch: process.arch, options, warmups, runs, summary: rows, median, verdict},
-        null,
-        2,
-      ),
-    )
+    const jsonPayload = {
+      platform: process.platform,
+      arch: process.arch,
+      options,
+      warmups,
+      runs,
+      summary: rows,
+      median,
+      verdict,
+    }
+    if (options.record && recordingStart != null) {
+      jsonPayload.recording = {
+        startEpochSeconds: recordingStart,
+        rawPath,
+        mp4Path: path.resolve(options.record),
+        runs: runRecords.map((r) => ({
+          index: r.index,
+          warmup: r.warmup,
+          launchedAt: r.launchedAt,
+          stoppedAt: r.stoppedAt,
+          firstWindowShownMs: r.firstWindowShownMs,
+          launchOffsetSeconds: r.launchedAt / 1000 - recordingStart,
+          endOffsetSeconds: r.stoppedAt / 1000 - recordingStart,
+        })),
+      }
+    }
+    writeFileSync(options.json, JSON.stringify(jsonPayload, null, 2))
   }
   if (ownDataDir && !failed.length) rmSync(options.dataDir, {recursive: true, force: true})
   process.exitCode = failed.length || overBudget ? 1 : 0
