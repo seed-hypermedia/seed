@@ -4,6 +4,7 @@ import * as agentMemory from '@/agent-memory'
 import * as apisvc from '@/api-service'
 import * as sqlite from '@/sqlite'
 import * as toolDocs from '@/tool-documents'
+import {seedVerbRegistry, type SeedToolMetadata} from '@seed-hypermedia/apps-protocol'
 import * as blobs from '@shm/shared/blobs'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -56,6 +57,13 @@ describe('ListAgentTools', () => {
       )
       if (listed._ !== 'ListAgentToolsResponse') throw new Error(`unexpected: ${listed._}`)
       expect(listed.agentId).toBe(agentId)
+      const write: SeedToolMetadata = seedVerbRegistry.write
+      expect(listed.publishContract).toEqual({
+        description: write.description,
+        input: write.inputSchema,
+        ...(write.outputSchema ? {output: write.outputSchema} : {}),
+      })
+      expect(listed.tools.some((tool) => tool.name === 'write')).toBe(false)
       expect(listed.tools.find((tool) => tool.name === 'word_count')).toBeUndefined()
       const stateDir = (db.query('SELECT state_dir FROM agents WHERE id = ?').get(agentId) as {state_dir: string})
         .state_dir
