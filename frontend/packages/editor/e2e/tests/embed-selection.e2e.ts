@@ -1,4 +1,4 @@
-import {expect, test, type Page} from '@playwright/test'
+import {expect, test, type Locator, type Page} from '@playwright/test'
 import {SHOW_BLOCK_MENUS_ON_HOVER} from '../../src/block-menu'
 
 /**
@@ -822,6 +822,16 @@ test.describe('Document embed settings', () => {
   })
 })
 
+// A non-overlay scrollbar can recenter the entire harness when editing starts.
+// Measure against the harness so a shift of the card itself still fails the test.
+async function boundsInEditor(locator: Locator) {
+  return locator.evaluate((element) => {
+    const editor = element.closest('[data-testid="editor-harness"]')!.getBoundingClientRect()
+    const {x, y, width, height} = element.getBoundingClientRect()
+    return {x: x - editor.x, y: y - editor.y, width, height}
+  })
+}
+
 test.describe('Embed card selection (real DocumentEditor + machine)', () => {
   test('keeps the card size and right-aligned counts and menu when editing starts', async ({page}) => {
     await setupRealEditor(page, {fixture: 'embedCard', startEditing: false})
@@ -830,18 +840,19 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
     await expect(card.getByText('Product development workflow')).toBeVisible()
     await expect(actions.getByText('5', {exact: true})).toBeVisible()
     await card.hover()
-    const before = (await card.boundingBox())!
-    const menuBefore = (await actions.getByRole('button', {name: 'Subdocument options'}).boundingBox())!
+    const before = await boundsInEditor(card)
+    const menu = actions.getByRole('button', {name: 'Subdocument options'})
+    const menuBefore = await boundsInEditor(menu)
     const counts = actions.locator('[title="Subdocuments"], [title="Comments"], [title="Backlinks"]')
     await expect(counts).toHaveText(['6', '5', '12'])
-    const positions = () => counts.evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().toJSON()))
+    const positions = async () => Promise.all((await counts.all()).map(boundsInEditor))
     const countsBefore = await positions()
 
     await page.evaluate(() => window.TEST_MACHINE.send({type: 'edit.start'}))
-    const menu = actions.getByRole('button', {name: 'Subdocument options'})
+    await expect(page.locator('.ProseMirror').first()).toHaveAttribute('contenteditable', 'true')
     await expect(menu).toBeVisible()
-    expect(await card.boundingBox()).toEqual(before)
-    expect(await menu.boundingBox()).toEqual(menuBefore)
+    expect(await boundsInEditor(card)).toEqual(before)
+    expect(await boundsInEditor(menu)).toEqual(menuBefore)
     expect(await positions()).toEqual(countsBefore)
     expect(menuBefore.x + menuBefore.width).toBeGreaterThan(before.x + before.width - 24)
 
@@ -908,14 +919,15 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
     const card = page.locator('.block-embed[data-view="Card"]')
     const actions = card.getByTestId('document-card-action-row')
     await expect(actions).toHaveText('')
-    const cover = (await card.locator('img').boundingBox())!
+    const cover = await boundsInEditor(card.locator('img'))
     expect(cover.width).toBeGreaterThan(cover.height)
-    const before = await card.boundingBox()
+    const before = await boundsInEditor(card)
     await page.evaluate(() => window.TEST_MACHINE.send({type: 'edit.start'}))
+    await expect(page.locator('.ProseMirror').first()).toHaveAttribute('contenteditable', 'true')
     await expect(actions.getByRole('button', {name: 'Subdocument options'})).toBeVisible()
     await expect(actions).toHaveText('')
-    expect(await card.locator('img').boundingBox()).toEqual(cover)
-    expect(await card.boundingBox()).toEqual(before)
+    expect(await boundsInEditor(card.locator('img'))).toEqual(cover)
+    expect(await boundsInEditor(card)).toEqual(before)
   })
 
   test('single click on the published card selects it with all indicators, no navigation', async ({page}) => {
