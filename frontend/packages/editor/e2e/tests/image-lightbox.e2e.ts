@@ -32,6 +32,19 @@ test('opens the ramka media lightbox, navigates images and video, zooms, and clo
 
   const firstImage = page.locator('[data-id="blk-image"] [data-ramka-trigger] img')
   await expect(firstImage).toBeVisible()
+  const videoBlock = page.locator('[data-id="blk-video"]')
+  const inlineVideo = videoBlock.locator('video')
+  await expect(inlineVideo).toBeVisible()
+
+  await videoBlock.hover()
+  await expect(videoBlock.getByRole('button', {name: /Open video in gallery/})).toHaveCount(0)
+  // Clicking the player still controls playback without opening the gallery.
+  await inlineVideo.click()
+  await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
+
+  await inlineVideo.evaluate((video) => (video as HTMLVideoElement).play())
+  await expect.poll(() => inlineVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(false)
+
   await firstImage.dblclick()
 
   const dialog = page.locator('[role="dialog"][data-open]')
@@ -48,32 +61,20 @@ test('opens the ramka media lightbox, navigates images and video, zooms, and clo
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('[data-ramka-counter]')).toHaveText('3 / 3')
   await expect(dialog.locator('video')).toBeVisible()
+  await expect.poll(() => inlineVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(true)
 
   await page.getByRole('button', {name: 'Zoom in'}).click()
   await expect(dialog).toHaveAttribute('data-zoomed', '')
 
   await page.keyboard.press('Escape')
   await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
+})
 
-  const videoBlock = page.locator('[data-id="blk-video"]')
-  const inlineVideo = videoBlock.locator('video')
-  await expect(inlineVideo).toBeVisible()
-
-  // Normal video control clicks remain owned by the video element; only the
-  // explicit expand control opens the lightbox.
-  await inlineVideo.click()
-  await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
-
-  await inlineVideo.evaluate((video) => (video as HTMLVideoElement).play())
-  await expect.poll(() => inlineVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(false)
-
-  await videoBlock.hover()
-  await videoBlock.getByRole('button', {name: 'Open video in gallery: lightbox-test.mp4'}).click()
-  await expect(dialog).toBeVisible()
-  await expect.poll(() => inlineVideo.evaluate((video) => (video as HTMLVideoElement).paused)).toBe(true)
-  await expect(page.locator('[data-ramka-counter]')).toHaveText('3 / 3')
-  await expect(dialog.locator('video')).toBeVisible()
-
-  await page.keyboard.press('Escape')
-  await expect(page.locator('[role="dialog"][data-open]')).toHaveCount(0)
+test('readers have native video controls without a floating gallery button', async ({page}) => {
+  await page.goto('/?real=1&fixture=allBlocks&readOnly=1')
+  const block = page.locator('[data-id="blk-video"]')
+  await expect(block.locator('video')).toHaveJSProperty('controls', true)
+  await block.hover()
+  await expect(block.getByRole('button', {name: /Open video in gallery/})).toHaveCount(0)
+  await expect(block.getByRole('button', {name: 'Video options'})).toBeVisible()
 })

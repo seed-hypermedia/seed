@@ -5,14 +5,14 @@ import {ResizeHandle} from '@shm/ui/resize-handle'
 import {toast} from '@shm/ui/toast'
 import {Tooltip} from '@shm/ui/tooltip'
 import {cn} from '@shm/ui/utils'
-import {CheckCircle2, Maximize2} from 'lucide-react'
+import {CheckCircle2} from 'lucide-react'
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {RiVideoAddLine} from 'react-icons/ri'
 import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {defaultProps} from './blocknote/core/extensions/Blocks/api/defaultBlocks'
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
-import {MediaLightboxMorphTrigger, getEditorMediaLightboxHandle} from './media-lightbox'
+import {MediaLightboxMorphTrigger} from './media-lightbox'
 import {MediaContainer} from './media-container'
 import {consumeUploaded, DisplayComponentProps, FALLBACK_EDITOR_WIDTH, MediaRender, MediaType} from './media-render'
 import {HMBlockSchema} from './schema'
@@ -509,7 +509,6 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const isDirectVideo = !!(block.props.displaySrc || isIpfsUrl(block.props.url || ''))
   const supportsVideoLightbox =
     isDirectVideo && !!videoSrc && (editor.renderType === 'viewer' || editor.renderType === 'document')
-  const videoLabel = block.props.name ? `Open video in gallery: ${block.props.name}` : 'Open video in gallery'
   const renderVideo = (morphRef?: (node: HTMLElement | null) => void, lightboxOpen = false) => (
     <InlineVideo
       key={videoSrc}
@@ -522,28 +521,6 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
       pausePlayback={lightboxOpen}
     />
   )
-  const videoLightboxButton = supportsVideoLightbox ? (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-label={videoLabel}
-      className={cn(
-        'absolute top-2 right-14 z-20 inline-flex size-9 items-center justify-center rounded-full',
-        'border border-white/20 bg-black/55 text-white shadow-lg backdrop-blur-md transition-opacity',
-        'hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
-        editor.isEditable
-          ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-          : 'opacity-90 hover:opacity-100',
-      )}
-      onClick={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        getEditorMediaLightboxHandle(editor).open(block.id)
-      }}
-    >
-      <Maximize2 aria-hidden className="size-4" />
-    </button>
-  ) : null
 
   return (
     <MediaContainer
@@ -592,12 +569,7 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
         {isDirectVideo ? (
           supportsVideoLightbox ? (
             <MediaLightboxMorphTrigger editor={editor} itemId={block.id} className="absolute inset-0">
-              {({morphRef, open, active}) => (
-                <>
-                  {renderVideo(morphRef, open || active)}
-                  {videoLightboxButton}
-                </>
-              )}
+              {({morphRef, open, active}) => renderVideo(morphRef, open || active)}
             </MediaLightboxMorphTrigger>
           ) : (
             renderVideo()
