@@ -32,6 +32,11 @@ export const NotificationPayloadSchema = z.object({
   threadRoot: z.string().nullable().optional(),
   sourceId: z.string().nullable(),
   citationType: z.enum(['d', 'c']).nullable(),
+  /**
+   * True when the notification is about content only the private members of its space read. The notify service
+   * returns such rows only to a request signed by the account's own key (see `notificationVisibleToSigner`).
+   */
+  private: z.boolean().optional(),
 })
 export type NotificationPayload = z.infer<typeof NotificationPayloadSchema>
 

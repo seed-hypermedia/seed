@@ -80,7 +80,7 @@ describe('useNotificationInbox', () => {
     try {
       await flushAsyncWork()
       expect(getLocalInboxQueryMock).toHaveBeenCalledTimes(1)
-      expect(getLocalInboxQueryMock).toHaveBeenLastCalledWith({accountUid: 'account-1'})
+      expect(getLocalInboxQueryMock).toHaveBeenLastCalledWith({accountUid: 'account-1', serviceHost: null})
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000)

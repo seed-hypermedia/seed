@@ -160,6 +160,18 @@ export function markNotificationEventUnreadInState(input: {
  * Whether a notification belongs to a site: its target document is owned by the site's account.
  * Without a site every notification matches. The notify server and the desktop inbox share this rule.
  */
+/**
+ * Whether a notification may be handed to the key that signed a request. A notification about closed content goes
+ * only to a signer that could read the content itself: the account's own key. A delegated session key (the web
+ * app's, the mobile app's) reads no private content, so it gets no rows about it either.
+ */
+export function notificationVisibleToSigner(
+  notification: {private?: boolean},
+  signer: {isAccountKey: boolean},
+): boolean {
+  return !notification.private || signer.isAccountKey
+}
+
 export function notificationMatchesSite(notification: {target: {uid: string}}, siteUid?: string) {
   if (!siteUid) return true
   return notification.target.uid === siteUid

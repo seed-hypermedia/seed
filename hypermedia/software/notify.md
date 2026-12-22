@@ -13,6 +13,8 @@ The service does four jobs:
 
 Notify always lives on a [site](../protocol/sites.md)'s own origin, at `/hm/api/notify`. The hosted service is `https://hyper.media/hm/api/notify`, and the development one is `https://dev.hyper.media/hm/api/notify`. A self-hosted site serves it at `https://<site>/hm/api/notify`. The reverse proxy in front of the site sends that prefix to the service.
 
+The notifications of a [space](../protocol/spaces.md) come from that space's own server. The hosted service reads its daemon as anyone does, so it knows public content only. A site's own notify service shares a secret with its daemon and reads what the site server reads, which includes the [private content](../protocol/privacy.md) of the spaces the site serves. [Private content](#private-content) gives the rules it then follows.
+
 Notifications come from one place. The desktop app does not find its own notifications over peer-to-peer [sync](../protocol/network.md). The notify server is the only source, and read state syncs only when a client is online. <!-- id:qMcMuREL -->
 
 This page is the map of the program. [The notify API](../build/notify-api.md) is the reference for its HTTP routes, for how a client finds the service, and for the read-state rules.
@@ -84,6 +86,20 @@ The service keeps one SQLite file, `web-db.sqlite`, in `DATA_DIR` or in the work
 
 The watermark is one time per account: everything before it is read. So "mark all as read" changes one row, and you can still mark a single item as unread again. [The notify API](../build/notify-api.md) gives the read-state rules. <!-- id:Ly-Oh-wd -->
 
+# Private content
+
+A site's own notify service is given `SEED_SITE_SERVICE_TOKEN`, the same value as its [daemon](./daemon.md)'s `-site-service-token`. It sends the token with every request to the daemon. The daemon then answers it as it answers the site server: the caller speaks for the site's domain, for the spaces whose site address resolves to this node. So the activity feed and the documents include the closed areas of those spaces, and of no others. Without the token notify is an anonymous caller.
+
+Once notify reads closed content, the daemon's filter no longer protects it, so notify applies these rules itself. For every feed event it asks the daemon's `CheckBlobReaders` call whether the event's blob is open.
+
+- **Only members are told.** For a closed event notify collects the accounts it would notify and asks `CheckBlobReaders` which of them may read the blob. The others get nothing. An address that subscribed to a site by email, without an account, gets nothing either.
+- **Members need not register first.** The accounts a closed event names (the people mentioned, the author of the comment replied to, the authors of the document) get an inbox row even if they never registered with this service. The server already knows who the members are.
+- **The row is marked.** The saved row carries `private: true`, and the service returns it only to a request signed by the account's own key.
+- **The email says nothing.** An email about a closed event names the space and links to it. It leaves out who wrote, the title of the document and the text, because mail leaves the server's control.
+- **An unanswered question stops the event.** When the daemon cannot say whether an event is open, notify does not process it in that pass.
+
+The hosted service steps back for a space whose site advertises a notify service of its own: it reads the site's `/hm/api/config` and sends nothing for that space, so a person is not told twice.
+
 # Configuration <!-- id:N5H-mCDa -->
 
 <!-- id:FHnFndgr -->
@@ -92,6 +108,7 @@ The watermark is one time per account: everything before it is read. So "mark al
 | `DAEMON_HTTP_URL`, `DAEMON_HTTP_PORT` | The [daemon](./daemon.md) to read. <!-- id:fD_7AHy_ --> |
 | `PORT` | The port to listen on: 3000 by default and in the Docker image, 3060 for `pnpm notify`. <!-- id:qqEcGHll --> |
 | `DATA_DIR` | Where `web-db.sqlite` lives. <!-- id:21ohCkj5 --> |
+| `SEED_SITE_SERVICE_TOKEN` | The secret shared with the daemon (its `-site-service-token`). With it notify reads the private content of the spaces its site serves and follows the rules in [Private content](#private-content). Unset on the hosted service. |
 | `SEED_BASE_URL` | The gateway site used for document links when a document's own site is unknown. It is also the origin of email links when `NOTIFY_SERVICE_HOST` is unset. <!-- id:dUCuD8GL --> |
 | `NOTIFY_SERVICE_HOST` | This service's own public base URL, normally `https://<site>/hm/api/notify`. A value with only the origin also works. Email links use its origin. <!-- id:liIarWt- --> |
 | `NOTIFY_SMTP_HOST`, `NOTIFY_SMTP_PORT`, `NOTIFY_SMTP_USER`, `NOTIFY_SMTP_PASSWORD`, `NOTIFY_SENDER` | Outgoing mail over SMTP. The default is STARTTLS on port 587. Port 465 switches to implicit TLS, which is unreliable under Bun. Without a host, user and password, and without a relay, the service logs each email and does not send it. <!-- id:9NBHNLks --> |
@@ -116,7 +133,7 @@ pnpm --filter @shm/notify test   # vitest for the mocked suites, then bun test f
 
 The [desktop app](./desktop.md) keeps a local notification store and syncs it with the `notifications` route. The store shows your change at once, before the server confirms it. The app signs each request through the [daemon](./daemon.md)'s `SignData` call. <!-- id:Mip7OfDa -->
 
-The store is in the main process, in [`frontend/apps/desktop/src/app-notifications.ts`](https://github.com/seed-hypermedia/seed/blob/main/frontend/apps/desktop/src/app-notifications.ts). The app saves it in Electron app storage under the key `NotificationsState-v001`. For every key in the daemon's keystore, the store holds three things: <!-- id:a8ZMcQxk -->
+The store is in the main process, in [`frontend/apps/desktop/src/app-notifications.ts`](https://github.com/seed-hypermedia/seed/blob/main/frontend/apps/desktop/src/app-notifications.ts). The app saves it in Electron app storage under the key `NotificationsState-v001`. For every key in the daemon's keystore, and again for each notify service that key is synced with, the store holds three things: <!-- id:a8ZMcQxk -->
 
 - The last snapshot: the inbox, the read state and the email config.
 - A queue of actions the server has not confirmed.
@@ -129,6 +146,8 @@ A change in the interface goes through these steps:
 3. If the queue is not empty, the sync sends `apply-notification-actions`.
 4. The app drops the actions that the server applied.
 
+An account has one entry for the default notify service, and one more for each space that was opened here and whose site runs its own service. The To you tab of a space reads the entry of that space's service. The dots in the sidebar count unread rows across all of the account's entries.
+
 The sync runs every 30 seconds while a window has focus, every 5 minutes when none has, and when the app asks for it. The renderer reads the local store over tRPC and never calls the notify service itself. So the desktop app can show state that the server has not confirmed, and old state while the service cannot be reached. The files `app-notification-config.ts`, `app-notification-inbox.ts` and `app-notification-read-state.ts` beside it are thin tRPC wrappers over the one store.
 
 ## Seed API <!-- id:Pn8BiNdQ -->
@@ -137,7 +156,7 @@ The sync runs every 30 seconds while a window has focus, every 5 minutes when no
 
 The [web app](./web.md)'s `/hm/notifications` page is the browser client, in [`frontend/apps/web/app/web-notifications.ts`](https://github.com/seed-hypermedia/seed/blob/main/frontend/apps/web/app/web-notifications.ts). It works like this: <!-- id:AEsHsMYQ -->
 
-- It reads the notify URL stored beside the [session key](../build/sign-in.md) in IndexedDB.
+- On a site it uses the notify service the site advertises. On a gateway it reads the notify URL stored beside the [session key](../build/sign-in.md) in IndexedDB.
 - The browser signs the CBOR request with WebCrypto. It adds `accountUid`, because the session key signs for the account and is not the account's own key.
 - It fetches the snapshot into React Query. It applies each action to the cached snapshot before it sends the action, and fetches again after the server answers.
 

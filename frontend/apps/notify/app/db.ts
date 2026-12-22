@@ -967,7 +967,7 @@ export function replaceNotificationReadState(
 // --- Notification Inbox ---
 
 import type {NotificationPayload} from '@shm/shared/models/notification-payload'
-import {notificationMatchesSite} from '@shm/shared/models/notification-read-logic'
+import {notificationMatchesSite, notificationVisibleToSigner} from '@shm/shared/models/notification-read-logic'
 
 function selectNotificationRows(
   accountId: string,
@@ -1027,22 +1027,40 @@ export function claimBatchCommentNotifications(
 }
 
 /** Returns every persisted notification for an account, optionally filtered to one site UID. */
-export function getAllNotifications(accountId: string, opts: {siteUid?: string} = {}): NotificationPayload[] {
+export function getAllNotifications(
+  accountId: string,
+  opts: {siteUid?: string; includePrivate?: boolean} = {},
+): NotificationPayload[] {
   const rows = stmtGetAllNotificationsForAccount.all(accountId) as Array<{data: string}>
   return rows
     .map((row) => JSON.parse(row.data) as NotificationPayload)
-    .filter((notification) => notificationMatchesSite(notification, opts.siteUid))
+    .filter((notification) => notificationMatchesPage(notification, opts))
+}
+
+/**
+ * Whether a row belongs in an answer: in the requested space, and not about closed content unless the request
+ * says the signer may read it. Leaving `includePrivate` out keeps private rows back.
+ */
+function notificationMatchesPage(
+  notification: NotificationPayload,
+  opts: {siteUid?: string; includePrivate?: boolean},
+) {
+  return (
+    notificationMatchesSite(notification, opts.siteUid) &&
+    notificationVisibleToSigner(notification, {isAccountKey: opts.includePrivate === true})
+  )
 }
 
 /** Returns a single page of persisted notifications for an account. */
 export function getNotificationsPage(
   accountId: string,
-  opts: {beforeMs?: number; limit?: number; siteUid?: string} = {},
+  opts: {beforeMs?: number; limit?: number; siteUid?: string; includePrivate?: boolean} = {},
 ): {notifications: NotificationPayload[]; hasMore: boolean; oldestEventAtMs: number | null} {
   const limit = Math.min(opts.limit ?? 50, 500)
   const fetchLimit = limit + 1
 
-  if (!opts.siteUid) {
+  // The plain page is only right when no row can be filtered out of it.
+  if (!opts.siteUid && opts.includePrivate) {
     const rows = selectNotificationRows(accountId, {
       beforeMs: opts.beforeMs,
       limit: fetchLimit,
@@ -1067,7 +1085,7 @@ export function getNotificationsPage(
 
     for (const row of rows) {
       const notification = JSON.parse(row.data) as NotificationPayload
-      if (!notificationMatchesSite(notification, opts.siteUid)) continue
+      if (!notificationMatchesPage(notification, opts)) continue
       notifications.push(notification)
       if (notifications.length >= fetchLimit) break
     }

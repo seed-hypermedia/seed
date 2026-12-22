@@ -93,6 +93,8 @@ services:
     environment:
       - 'SEED_P2P_TESTNET_NAME=${SEED_P2P_TESTNET_NAME}'
       - 'SEED_LOG_LEVEL=${SEED_LOG_LEVEL:-info}'
+      # Shared with this node's notify service (profile `notify`); empty turns it off.
+      - 'SEED_SITE_SERVICE_TOKEN=${SEED_SITE_SERVICE_TOKEN:-}'
       # No telemetry.
       - 'SENTRY_DSN='
     volumes:
@@ -174,6 +176,10 @@ services:
       # (and the legacy /hm/api/<leaf> API paths) here; email links are built
       # from its origin.
       - 'NOTIFY_SERVICE_HOST=${SEED_NOTIFY_HOST}'
+      # Shared with the daemon: notify reads the private content of the spaces
+      # this site serves, and applies the rules for it (members only, emails
+      # without content).
+      - 'SEED_SITE_SERVICE_TOKEN=${SEED_SITE_SERVICE_TOKEN:-}'
       - 'NOTIFY_SMTP_HOST=${SEED_SMTP_HOST}'
       # STARTTLS, like the vault: Bun's implicit TLS (465) is unreliable.
       - 'NOTIFY_SMTP_PORT=${SEED_SMTP_PORT:-587}'

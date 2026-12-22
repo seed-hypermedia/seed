@@ -13,14 +13,23 @@ import {t} from './app-trpc'
 
 export {handleNotifyServiceHostChanged, startNotificationReadBackgroundSync}
 
+/** An account uid alone means the account's default service; `serviceHost` names a space's own service. */
+const scopeInput = z.union([z.string(), z.object({accountUid: z.string(), serviceHost: z.string().nullish()})])
+
+function parseScope(input: z.infer<typeof scopeInput>) {
+  return typeof input === 'string' ? {accountUid: input, serviceHost: null} : input
+}
+
 export const notificationReadApi = t.router({
-  getLocalState: t.procedure.input(z.string()).query(async ({input}) => {
-    return getLocalNotificationReadState(input)
+  getLocalState: t.procedure.input(scopeInput).query(async ({input}) => {
+    const scope = parseScope(input)
+    return getLocalNotificationReadState(scope.accountUid, scope.serviceHost)
   }),
   markEventRead: t.procedure
     .input(
       z.object({
         accountUid: z.string(),
+        serviceHost: z.string().nullish(),
         eventId: z.string(),
         eventAtMs: z.number(),
       }),
@@ -32,6 +41,7 @@ export const notificationReadApi = t.router({
     .input(
       z.object({
         accountUid: z.string(),
+        serviceHost: z.string().nullish(),
         eventId: z.string(),
         eventAtMs: z.number(),
         otherLoadedEvents: z.array(
@@ -49,6 +59,7 @@ export const notificationReadApi = t.router({
     .input(
       z.object({
         accountUid: z.string(),
+        serviceHost: z.string().nullish(),
         siteUid: z.string(),
       }),
     )
@@ -59,13 +70,15 @@ export const notificationReadApi = t.router({
     .input(
       z.object({
         accountUid: z.string(),
+        serviceHost: z.string().nullish(),
         notifyServiceHost: z.string().optional(),
       }),
     )
     .mutation(async ({input}) => {
       return syncNotificationsNow(input)
     }),
-  getSyncStatus: t.procedure.input(z.string()).query(async ({input}) => {
-    return getLocalNotificationSyncStatus(input)
+  getSyncStatus: t.procedure.input(scopeInput).query(async ({input}) => {
+    const scope = parseScope(input)
+    return getLocalNotificationSyncStatus(scope.accountUid, scope.serviceHost)
   }),
 })

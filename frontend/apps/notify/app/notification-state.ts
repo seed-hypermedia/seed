@@ -12,6 +12,7 @@ import {
   setNotificationEmailVerification,
 } from './db'
 import {sendEmail} from './mailer'
+import {ENABLE_EMAIL_NOTIFICATIONS} from '@shm/shared/constants'
 import {captureMessage} from './sentry'
 import {
   buildNotificationEmailVerificationUrl,
@@ -35,6 +36,11 @@ type NotificationStatePageOptions = {
   beforeMs?: number
   limit?: number
   siteUid?: string
+  /**
+   * Whether the request was signed by the account's own key, which may read the account's private spaces. Rows
+   * about closed content are returned only then. Read marks are kept for every row either way.
+   */
+  includePrivate?: boolean
 }
 
 type NotificationActionAudit = {
@@ -182,6 +188,7 @@ export function getNotificationStateSnapshot(
     inbox,
     config: getNotificationConfigState(accountId),
     readState: getNotificationReadState(accountId),
+    emailEnabled: ENABLE_EMAIL_NOTIFICATIONS,
   }
 }
 
@@ -226,7 +233,8 @@ export async function applyNotificationActionsForAccount(
         ...nextState,
         readState: markNotificationsReadInState(
           nextState.readState,
-          getAllNotifications(accountId, {siteUid: action.siteUid}),
+          // A signer is marked read only what it is shown.
+          getAllNotifications(accountId, {siteUid: action.siteUid, includePrivate: opts.includePrivate}),
         ),
       }
       hasReadStateChanges = true
@@ -237,7 +245,7 @@ export async function applyNotificationActionsForAccount(
       // The reducer keeps only the listed events read below the lowered watermark. A client lists the page it
       // loaded (the web app: one space), so resolve against every notification the service holds instead, at the
       // service's own time for the event, and the toggle affects exactly that one event.
-      const allNotifications = getAllNotifications(accountId)
+      const allNotifications = getAllNotifications(accountId, {includePrivate: true})
       nextState = reduceNotificationState(nextState, {
         ...action,
         eventAtMs: allNotifications.find((n) => n.feedEventId === action.eventId)?.eventAtMs ?? action.eventAtMs,
@@ -252,7 +260,7 @@ export async function applyNotificationActionsForAccount(
   }
 
   if (hasReadStateChanges) {
-    const allNotifications = getAllNotifications(accountId)
+    const allNotifications = getAllNotifications(accountId, {includePrivate: true})
     nextState = {
       ...nextState,
       readState: {

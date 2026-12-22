@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/peterbourgon/ff/v4"
@@ -114,4 +115,13 @@ func TestLndhubDisabledFlag(t *testing.T) {
 
 	require.True(t, cfg.Disabled)
 	require.True(t, cfg.Mainnet)
+}
+
+func TestSiteServiceTokenValidation(t *testing.T) {
+	token := strings.Repeat("a", MinSiteServiceTokenLen)
+
+	require.NoError(t, Base{}.Validate())
+	require.NoError(t, Base{ServerMode: true, SiteServiceToken: token}.Validate())
+	require.Error(t, Base{SiteServiceToken: token}.Validate(), "outside server mode the token grants nothing")
+	require.Error(t, Base{ServerMode: true, SiteServiceToken: token[1:]}.Validate(), "a short secret is refused")
 }

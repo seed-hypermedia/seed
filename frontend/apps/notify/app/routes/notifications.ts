@@ -117,6 +117,9 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     beforeMs: restPayload.beforeMs,
     limit: restPayload.limit,
     siteUid: restPayload.siteUid,
+    // Rows about closed content go only to the account's own key: a delegated session key reads no private
+    // content, so it is told nothing about it.
+    includePrivate: signerUid === accountId,
   }
 
   if (restPayload.action === 'get-notification-state') {

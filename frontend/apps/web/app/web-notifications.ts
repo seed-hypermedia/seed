@@ -23,7 +23,8 @@ import {
 } from '@shm/shared/models/notifications'
 import {invalidateQueries, useQueryClient} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
-import {normalizeNotifyServiceUrl} from '@shm/shared/notify-url'
+import {NOTIFY_SERVICE_HOST, WEB_IS_GATEWAY} from '@shm/shared/constants'
+import {webNotifyService} from '@shm/shared/models/space-notify-service'
 import {useMutation} from '@tanstack/react-query'
 import {useEffect, useState} from 'react'
 import {useLocalKeyPair} from './auth'
@@ -31,8 +32,15 @@ import {preparePublicKey, signWithKeyPair} from './auth-utils'
 
 function useWebNotifyServiceHost() {
   const keyPair = useLocalKeyPair()
-  // Stored at sign-in; may be a legacy origin or a retired hosted notify host.
-  return normalizeNotifyServiceUrl(keyPair?.notifyServerUrl) ?? undefined
+  // A site shows one space, whose notifications come from the service the site advertises. A gateway shows every
+  // space, so there the service stored at sign-in is used (it may be a legacy origin or a retired hosted host).
+  return (
+    webNotifyService({
+      isGateway: WEB_IS_GATEWAY,
+      siteNotifyServiceUrl: NOTIFY_SERVICE_HOST,
+      signInNotifyServiceUrl: keyPair?.notifyServerUrl,
+    }) ?? undefined
+  )
 }
 
 /**

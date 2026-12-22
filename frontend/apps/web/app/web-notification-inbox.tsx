@@ -163,6 +163,8 @@ function WebNotificationEmailSettings() {
   const setConfig = useWebSetNotificationConfig()
   const removeConfig = useWebRemoveNotificationConfig()
   const resendVerification = useWebResendNotificationConfigVerification()
+  // A server that sends no email has no email settings to show.
+  if (config.data?.emailEnabled === false) return null
   return (
     <NotificationEmailSettings
       // Show error if the notifications server can't be reached.

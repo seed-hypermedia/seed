@@ -345,8 +345,17 @@ export interface SeedConfig {
    * DEFAULT_UPSTREAM_API_URL; '' turns it off and keeps every read on the box.
    */
   upstream_api_url?: string
-  /** Run the notify (email) service, served by the site itself under /hm/api/notify. */
+  /**
+   * Run the notify service, served by the site itself under /hm/api/notify. The notifications of a space come
+   * from its own server: only this service may know about the space's private content. Off on a site node means
+   * the site advertises the hosted service, which knows public content only.
+   */
   notify?: boolean
+  /**
+   * Shared by the daemon and the notify service of this node: with it notify reads what the site server reads
+   * (the private content of the spaces this site serves). Random, 48 chars; generated when `notify` is on.
+   */
+  site_service_token?: string
   /** SMTP settings for the vault and notify; required when `notify` is on and there is no email relay. */
   smtp?: SmtpConfig
   /**
@@ -408,20 +417,28 @@ export function isEnterprise(config: Pick<SeedConfig, 'profile'>): boolean {
 /** Compose profiles to activate for a config (via COMPOSE_PROFILES). */
 export function composeProfiles(config: SeedConfig): string[] {
   const profiles: string[] = []
-  if (isEnterprise(config) && config.notify) profiles.push('notify')
+  if (config.notify) profiles.push('notify')
   if (config.agents) profiles.push('agents')
   if (config.metrics) profiles.push('metrics')
   return profiles
 }
 
 /**
- * Public base URL of the notify service, or '' when it is not deployed. Site
- * nodes use the hosted one; an enterprise node serves its own on the site's
- * origin under /hm/api/notify, so it needs no second hostname.
+ * Public base URL of the notify service the site advertises, or '' for none. A node that runs its own serves it
+ * on the site's origin under /hm/api/notify, so it needs no second hostname. Without one, a site node advertises
+ * the hosted service and an enterprise node none.
  */
 export function notifyHost(config: SeedConfig): string {
-  if (!isEnterprise(config)) return NOTIFY_SERVICE_HOST
-  return config.notify ? `https://${extractDns(config.domain)}${NOTIFY_API_PATH}` : ''
+  if (config.notify) return `https://${extractDns(config.domain)}${NOTIFY_API_PATH}`
+  return isEnterprise(config) ? '' : NOTIFY_SERVICE_HOST
+}
+
+/** Length of the generated site service token; the daemon refuses one shorter than 32. */
+export const SITE_SERVICE_TOKEN_LENGTH = 48
+
+/** The token a node's daemon and notify service share: kept when there is one, made when notify needs one. */
+export function siteServiceTokenFor(notify: boolean, existing?: Pick<SeedConfig, 'site_service_token'>) {
+  return existing?.site_service_token ?? (notify ? generateSecret(SITE_SERVICE_TOKEN_LENGTH) : undefined)
 }
 
 /**
@@ -1283,6 +1300,14 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
           message: 'Run the agents service? (served at <your domain>/hm/api/apps; calls model providers)',
           initialValue: existing?.agents ?? false,
         }),
+      notify: () =>
+        p.confirm({
+          message:
+            'Run the notify service? (notifications for this site come from this server; needed for private spaces)',
+          // New sites run their own. A site set up before this choice existed keeps the hosted service until
+          // its operator turns this on.
+          initialValue: existing ? existing.notify ?? false : true,
+        }),
       email: () =>
         p.text({
           message: 'Contact email (optional) — lets us notify you about security updates. Not shared publicly.',
@@ -1332,6 +1357,12 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
     agents: answers.agents as boolean,
     // Set by hand in config.json on a host with /dev/kvm.
     agents_kvm: answers.agents ? existing?.agents_kvm ?? false : false,
+    notify: answers.notify as boolean,
+    site_service_token: siteServiceTokenFor(answers.notify as boolean, existing),
+    // Email is optional on a site node: set by hand in config.json, or through the email relay.
+    smtp: existing?.smtp,
+    email_relay_url: existing?.email_relay_url,
+    email_relay_token: existing?.email_relay_token,
     last_script_run: existing?.last_script_run ?? '',
   }
 
@@ -1343,6 +1374,7 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
     ['web_image', config.web_image || '(default)'],
     ['site_image', config.site_image || '(default)'],
     ['log_level', config.compose_envs.LOG_LEVEL],
+    ['notify', String(config.notify ?? false)],
     ['gateway', String(config.gateway)],
     ['agents', String(config.agents)],
   ]
@@ -1357,6 +1389,7 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
         log_level: existing.compose_envs?.LOG_LEVEL ?? 'info',
         gateway: String(existing.gateway),
         agents: String(existing.agents ?? false),
+        notify: String(existing.notify ?? false),
       }
     : undefined
   const summary = userFields
@@ -1568,6 +1601,7 @@ export function buildEnterpriseConfig(
     vault_admin_secret: existing?.vault_admin_secret ?? generateSecret(VAULT_ADMIN_SECRET_LENGTH),
     session_secret: existing?.session_secret ?? generateSecret(SESSION_SECRET_LENGTH),
     service_secret: existing?.service_secret ?? generateSecret(SESSION_SECRET_LENGTH),
+    site_service_token: siteServiceTokenFor(answers.notify, existing),
     notify: answers.notify,
     smtp: answers.notify ? answers.smtp : existing?.smtp ?? undefined,
     email_relay_url: relay?.url || undefined,
@@ -2019,6 +2053,10 @@ export function generateCaddyfile(config: SeedConfig): string {
   const agents = config.agents
     ? `\n@agentsroute {\n\tpath ${AGENTS_API_PATH} ${AGENTS_API_PATH}/* ${APPS_API_PATH} ${APPS_API_PATH}/*\n}\n\nreverse_proxy @agentsroute seed-agents:3050\n`
     : ''
+  // The site's own notify service, on the site's origin. Its signed requests and email tokens are its credentials.
+  const notify = config.notify
+    ? `\n@notifyroute {\n\tpath ${NOTIFY_PROXY_PATHS.join(' ')}\n}\n\nreverse_proxy @notifyroute seed-notify:3000\n`
+    : ''
   return `{$SEED_SITE_HOSTNAME}
 
 encode zstd gzip
@@ -2030,7 +2068,7 @@ encode zstd gzip
 reverse_proxy /.metrics* grafana:{$SEED_SITE_MONITORING_PORT:3001}
 
 reverse_proxy @ipfsroute seed-daemon:{$SEED_SITE_BACKEND_GRPCWEB_PORT:56001}
-${agents}
+${agents}${notify}
 reverse_proxy * seed-web:{$SEED_SITE_LOCAL_PORT:3000}
 `
 }
@@ -2042,10 +2080,8 @@ export function sha256(content: string): string {
 /** Containers that must be running for the stack to count as healthy. */
 export function requiredContainers(config?: SeedConfig): string[] {
   const names = ['seed-proxy', 'seed-web', 'seed-daemon']
-  if (config && isEnterprise(config)) {
-    names.push('seed-vault')
-    if (config.notify) names.push('seed-notify')
-  }
+  if (config && isEnterprise(config)) names.push('seed-vault')
+  if (config?.notify) names.push('seed-notify')
   if (config?.agents) names.push('seed-agents')
   return names
 }
@@ -2228,8 +2264,8 @@ export function expectedServiceImages(config: SeedConfig): Array<{container: str
   ]
   if (isEnterprise(config)) {
     images.push({container: 'seed-vault', expectedImage: `seedhypermedia/vault:${tag}`})
-    if (config.notify) images.push({container: 'seed-notify', expectedImage: `seedhypermedia/notify:${tag}`})
   }
+  if (config.notify) images.push({container: 'seed-notify', expectedImage: `seedhypermedia/notify:${tag}`})
   if (config.agents) images.push({container: 'seed-agents', expectedImage: `seedhypermedia/agents:${tag}`})
   return images
 }
@@ -2365,6 +2401,20 @@ export function buildComposeEnv(config: SeedConfig, paths: DeployPaths): string 
     SEED_SITE_MONITORING_WORKDIR: join(paths.seedDir, 'monitoring'),
   }
 
+  if (config.notify) {
+    // The daemon and notify share it: notify then reads the private content of the spaces this site serves.
+    vars.SEED_SITE_SERVICE_TOKEN = config.site_service_token ?? ''
+    vars.SEED_NOTIFY_HOST = notifyHost(config)
+    // Email is optional for a site's own notify service; without it the service keeps inboxes only.
+    vars.SEED_SMTP_HOST = config.smtp?.host ?? ''
+    vars.SEED_SMTP_PORT = config.smtp?.port ? String(config.smtp.port) : '587'
+    vars.SEED_SMTP_USER = config.smtp?.user ?? ''
+    vars.SEED_SMTP_PASSWORD = config.smtp?.password ?? ''
+    vars.SEED_SMTP_SENDER = config.smtp?.sender ?? ''
+    vars.SEED_EMAIL_RELAY_URL = config.email_relay_url ?? ''
+    vars.SEED_EMAIL_RELAY_TOKEN = config.email_relay_token ?? ''
+  }
+
   if (config.web_image) {
     vars.SEED_WEB_IMAGE = config.web_image
   }
@@ -2426,8 +2476,9 @@ export function getWorkspaceDirs(paths: DeployPaths, config?: SeedConfig): strin
     // Bind mounts are created by docker as root when missing; create them
     // here so the containers (running as the host user) can write to them.
     dirs.push(join(paths.seedDir, 'vault'), join(paths.seedDir, 'notify'), join(paths.seedDir, 'agents'))
-  } else if (config?.agents) {
-    dirs.push(join(paths.seedDir, 'agents'))
+  } else {
+    if (config?.agents) dirs.push(join(paths.seedDir, 'agents'))
+    if (config?.notify) dirs.push(join(paths.seedDir, 'notify'))
   }
   return dirs
 }
@@ -3508,11 +3559,8 @@ async function cmdDoctor(paths: DeployPaths, shell: ShellRunner): Promise<void> 
     if (config.deploy_url) console.log(`  Deploy URL:  ${config.deploy_url}`)
     if (config.web_image) console.log(`  Web image:   ${config.web_image}`)
     if (config.site_image) console.log(`  Site image:  ${config.site_image}`)
-    if (enterprise) {
-      console.log(`  Notify:      ${config.notify ? notifyHost(config) : 'No'}`)
-    } else {
-      console.log(`  Gateway:     ${config.gateway ? 'Yes' : 'No'}`)
-    }
+    console.log(`  Notify:      ${notifyHost(config) || 'No'}${config.notify || enterprise ? '' : ' (hosted)'}`)
+    if (!enterprise) console.log(`  Gateway:     ${config.gateway ? 'Yes' : 'No'}`)
     console.log(`  Agents:      ${config.agents ? `${agentsHost(config)}${config.agents_kvm ? ' (kvm)' : ''}` : 'No'}`)
     console.log(`  Config:      ${paths.configPath}`)
     for (const warning of configWarnings(config)) {
@@ -3944,6 +3992,7 @@ export function redactConfig(config: SeedConfig): SeedConfig {
   if (config.vault_admin_secret) redacted.vault_admin_secret = '****'
   if (config.session_secret) redacted.session_secret = '****'
   if (config.service_secret) redacted.service_secret = '****'
+  if (config.site_service_token) redacted.site_service_token = '****'
   if (config.smtp?.password) redacted.smtp = {...config.smtp, password: '****'}
   if (config.email_relay_token) redacted.email_relay_token = '****'
   return redacted

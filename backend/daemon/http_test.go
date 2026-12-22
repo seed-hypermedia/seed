@@ -9,6 +9,7 @@ import (
 	"seed/backend/config"
 	"seed/backend/core/coretest"
 	"seed/backend/hmnet"
+	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/cleanup"
 	"seed/backend/util/colx"
@@ -452,4 +453,50 @@ func TestPutBlob_ServerMode_ChangeChainAnyOrder(t *testing.T) {
 			require.Equal(t, []cid.Cid{head}, state.Heads)
 		})
 	}
+}
+
+type fixedDomains []keyline.Node
+
+func (d fixedDomains) ServedDomains(context.Context) ([]keyline.Node, error) { return d, nil }
+
+// A request that carries the deployment's site service token reads as the
+// site server. Without a configured token nothing matches, so the header goes
+// to the ordinary bearer check.
+func TestAuthContextMiddlewareSiteServiceToken(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+
+	domains := fixedDomains{blob.DomainNode("example.org")}
+
+	var got []keyline.Node
+	var isService bool
+
+	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, isService = blob.GetSiteServerCaller(r.Context())
+	})
+
+	serve := func(service siteService, header string) *httptest.ResponseRecorder {
+		got, isService = nil, false
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if header != "" {
+			req.Header.Set("Authorization", header)
+		}
+
+		rec := httptest.NewRecorder()
+		// A nil auth server is fine: these requests never reach the bearer check.
+		authContextMiddleware(nil, service)(next).ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := serve(siteService{token: token, domains: domains}, "Bearer "+token)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.True(t, isService)
+	require.Equal(t, []keyline.Node(domains), got)
+
+	serve(siteService{token: token, domains: domains}, "")
+	require.False(t, isService, "no header is an anonymous caller")
+
+	require.False(t, siteService{}.matches(""), "an unset token matches nothing")
+	require.False(t, siteService{token: token}.matches(token+"x"))
+	require.False(t, siteService{}.matches(token))
 }

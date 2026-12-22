@@ -182,6 +182,78 @@ Manage notifications: ${input.unsubscribeUrl}`
   return {subject, text, html}
 }
 
+export type CreatePrivateActivityEmailInput = {
+  reason: 'mention' | 'reply' | 'discussion'
+  /** The space's public name. A space's name and site are public even when the space is private. */
+  spaceName: string
+  actionUrl: string
+  unsubscribeUrl: string
+  siteUrl?: string
+}
+
+const privateActivityHeadline: Record<CreatePrivateActivityEmailInput['reason'], string> = {
+  mention: 'You were mentioned in',
+  reply: 'There is a new reply to your comment in',
+  discussion: 'There is a new discussion on your document in',
+}
+
+/**
+ * Build the email for activity in a private space. It names the space and links to it, and nothing else: no
+ * author, no document title, no text. Email leaves our control once sent, so private content never goes in one.
+ */
+export async function createPrivateActivityEmail(input: CreatePrivateActivityEmailInput) {
+  const headline = privateActivityHeadline[input.reason]
+  const subject = `${headline} ${input.spaceName}`
+  const explanation =
+    'This space is private, so this email leaves out who wrote it and what it says. Open the space to read it.'
+
+  const text = `${subject}
+
+${explanation}
+
+Open ${input.spaceName}: ${input.actionUrl}
+
+Manage notifications: ${input.unsubscribeUrl}`
+
+  const {html} = await renderReactToMjml(
+    <Mjml>
+      <EmailHeadDefaults>
+        <MjmlTitle>{subject}</MjmlTitle>
+        <MjmlPreview>{subject}</MjmlPreview>
+      </EmailHeadDefaults>
+      <EmailBody>
+        <EmailHeader />
+
+        <MjmlSection padding={`24px ${emailTheme.gutter} 0`}>
+          <MjmlColumn>
+            <MjmlText fontSize="24px" fontWeight="bold" lineHeight="1.25" color={emailTheme.heading} padding="0">
+              {headline} <em>{input.spaceName}</em>
+            </MjmlText>
+          </MjmlColumn>
+        </MjmlSection>
+
+        <MjmlSection padding={`8px ${emailTheme.gutter} 0`}>
+          <MjmlColumn>
+            <MjmlText fontSize="14px" lineHeight="1.5" color={emailTheme.muted} padding="0">
+              {explanation}
+            </MjmlText>
+          </MjmlColumn>
+        </MjmlSection>
+
+        <EmailButtonSection href={input.actionUrl}>Open {input.spaceName}</EmailButtonSection>
+
+        <EmailFooter
+          siteUrl={input.siteUrl}
+          unsubscribeUrl={input.unsubscribeUrl}
+          manageNotificationsUrl={input.unsubscribeUrl}
+        />
+      </EmailBody>
+    </Mjml>,
+  )
+
+  return {subject, text, html}
+}
+
 export type CreateDocUpdateEmailInput = {
   authorName: string
   documentName: string

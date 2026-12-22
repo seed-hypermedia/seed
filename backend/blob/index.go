@@ -115,6 +115,7 @@ type Index struct {
 	peerAuth         *peerAuthStore
 	sitePeerResolver *sitePeerResolver
 	Domains          *DomainStore
+	served           servedDomains
 
 	// Allowlist for temporary blob access during push operations.
 	// Maps peer ID -> request ID -> set of CIDs.

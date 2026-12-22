@@ -37,7 +37,7 @@ Together, these let a reader who holds a version's CIDs check three things, with
 - `-api.allowed-origins` adds more trusted origins. It does not widen which connections or Host names the daemon accepts.
 - A program the daemon accepts can list keys, sign with stored keys, export keys, store blobs, and create Refs and capabilities.
 - A write RPC checks whether the signing key may write. It does not check who the caller is.
-- Hosted sites use server mode (`-server-mode`, or `SEED_SERVER_MODE=true`). Server mode trusts the network the server runs in. It hides private content from HTTP requests with no token, and serves it to requests with an authorized bearer token.
+- Hosted sites use server mode (`-server-mode`, or `SEED_SERVER_MODE=true`). Server mode trusts the network the server runs in. It hides private content from HTTP requests with no token, and serves it to requests with an authorized bearer token. A deployment's own services, such as notify, can share a secret with the daemon (`-site-service-token`) and then read what the site server reads; see [Privacy](./privacy.md).
 - Server mode does not turn writes off. Keep the daemon's API ports private, and proxy only the public `/ipfs/*` routes.
 
 **A bearer token works only on the daemon that made it.** The daemon seals each token with its own random secret. A token lasts thirty days. The only way to cancel it early is to change that secret. The daemon must also still know the token's [principal](../principal.md). A token lets its holder read more on a server-mode node. It never allows a write. [Identity](./identity.md) explains how a token is made. <!-- id:O-MCJker -->
