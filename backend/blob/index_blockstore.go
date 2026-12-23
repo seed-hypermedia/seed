@@ -36,18 +36,21 @@ func typeMatch(typ Type) []byte {
 }
 
 var capabilityTypeMatch = typeMatch(TypeCapability)
+var inviteGrantTypeMatch = typeMatch(TypeInviteGrant)
 var profileTypeMatch = typeMatch(TypeProfile)
 
 // Both placement and replay need visibility and grants before evaluating
-// claims. Avoid decoding every Change twice, but verify matches so a nested
+// claims. An InviteGrant grants what a Capability does, so it goes with them.
+// Avoid decoding every Change twice, but verify matches so a nested
 // type field can't move a Comment ahead of its space's Profile.
 func isIdentityBlob(codec multicodec.Code, data []byte) bool {
-	if codec != multicodec.DagCbor || (!bytes.Contains(data, capabilityTypeMatch) && !bytes.Contains(data, profileTypeMatch)) {
+	if codec != multicodec.DagCbor ||
+		(!bytes.Contains(data, capabilityTypeMatch) && !bytes.Contains(data, inviteGrantTypeMatch) && !bytes.Contains(data, profileTypeMatch)) {
 		return false
 	}
 
 	typ := routeBlob(codec, data)
-	return typ == TypeCapability || typ == TypeProfile
+	return typ == TypeCapability || typ == TypeInviteGrant || typ == TypeProfile
 }
 
 // PutMany adds multiple blocks to the blockstore and indexes them, but places

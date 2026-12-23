@@ -388,6 +388,581 @@ func (x *AuthenticateToSiteRequest) GetSiteUrl() string {
 	return ""
 }
 
+// Request to create an invite link.
+type CreateInviteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. Name of the local key of the space to invite to.
+	SigningKeyName string `protobuf:"bytes,1,opt,name=signing_key_name,json=signingKeyName,proto3" json:"signing_key_name,omitempty"`
+	// Optional. The server that keeps the invite and that the link points to.
+	// By default it's the space's siteUrl.
+	SiteUrl string `protobuf:"bytes,2,opt,name=site_url,json=siteUrl,proto3" json:"site_url,omitempty"`
+	// Optional. How long the link works, in seconds. The server sets the
+	// default and the maximum.
+	ExpireSeconds int64 `protobuf:"varint,3,opt,name=expire_seconds,json=expireSeconds,proto3" json:"expire_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateInviteRequest) Reset() {
+	*x = CreateInviteRequest{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateInviteRequest) ProtoMessage() {}
+
+func (x *CreateInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateInviteRequest.ProtoReflect.Descriptor instead.
+func (*CreateInviteRequest) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CreateInviteRequest) GetSigningKeyName() string {
+	if x != nil {
+		return x.SigningKeyName
+	}
+	return ""
+}
+
+func (x *CreateInviteRequest) GetSiteUrl() string {
+	if x != nil {
+		return x.SiteUrl
+	}
+	return ""
+}
+
+func (x *CreateInviteRequest) GetExpireSeconds() int64 {
+	if x != nil {
+		return x.ExpireSeconds
+	}
+	return 0
+}
+
+// An invite link.
+type Invite struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The link to send to the person invited. Its fragment carries the key
+	// that decrypts the invite, which the server never sees.
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// ID of the invite on the server.
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// When the link stops working.
+	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Invite) Reset() {
+	*x = Invite{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Invite) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Invite) ProtoMessage() {}
+
+func (x *Invite) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Invite.ProtoReflect.Descriptor instead.
+func (*Invite) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Invite) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Invite) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Invite) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+// Request to take an invite link.
+type AcceptInviteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The whole link, with its fragment.
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// Required. Name of the local key of the account that joins.
+	SigningKeyName string `protobuf:"bytes,2,opt,name=signing_key_name,json=signingKeyName,proto3" json:"signing_key_name,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AcceptInviteRequest) Reset() {
+	*x = AcceptInviteRequest{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptInviteRequest) ProtoMessage() {}
+
+func (x *AcceptInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptInviteRequest.ProtoReflect.Descriptor instead.
+func (*AcceptInviteRequest) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AcceptInviteRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *AcceptInviteRequest) GetSigningKeyName() string {
+	if x != nil {
+		return x.SigningKeyName
+	}
+	return ""
+}
+
+// Response after taking an invite link.
+type AcceptInviteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Account ID of the space the account is now a writer of.
+	Space string `protobuf:"bytes,1,opt,name=space,proto3" json:"space,omitempty"`
+	// CID of the grant that says so.
+	Grant string `protobuf:"bytes,2,opt,name=grant,proto3" json:"grant,omitempty"`
+	// Whether this node introduced the account to the space's server, which
+	// lets it fetch a private space. When false the account is a writer all the
+	// same, and AuthenticateToSite can be called again.
+	SignedIn      bool `protobuf:"varint,3,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptInviteResponse) Reset() {
+	*x = AcceptInviteResponse{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptInviteResponse) ProtoMessage() {}
+
+func (x *AcceptInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptInviteResponse.ProtoReflect.Descriptor instead.
+func (*AcceptInviteResponse) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AcceptInviteResponse) GetSpace() string {
+	if x != nil {
+		return x.Space
+	}
+	return ""
+}
+
+func (x *AcceptInviteResponse) GetGrant() string {
+	if x != nil {
+		return x.Grant
+	}
+	return ""
+}
+
+func (x *AcceptInviteResponse) GetSignedIn() bool {
+	if x != nil {
+		return x.SignedIn
+	}
+	return false
+}
+
+// Request to keep an invite.
+type StoreInviteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. DAG-CBOR of the statement the space signed.
+	Statement []byte `protobuf:"bytes,1,opt,name=statement,proto3" json:"statement,omitempty"`
+	// Required. The invite key's secret, encrypted with the link's key.
+	EncryptedKey []byte `protobuf:"bytes,2,opt,name=encrypted_key,json=encryptedKey,proto3" json:"encrypted_key,omitempty"`
+	// Optional. How long to keep the invite, in seconds. Zero means the
+	// default, and more than the maximum is the maximum.
+	ExpireSeconds int64 `protobuf:"varint,3,opt,name=expire_seconds,json=expireSeconds,proto3" json:"expire_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StoreInviteRequest) Reset() {
+	*x = StoreInviteRequest{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoreInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoreInviteRequest) ProtoMessage() {}
+
+func (x *StoreInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StoreInviteRequest.ProtoReflect.Descriptor instead.
+func (*StoreInviteRequest) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StoreInviteRequest) GetStatement() []byte {
+	if x != nil {
+		return x.Statement
+	}
+	return nil
+}
+
+func (x *StoreInviteRequest) GetEncryptedKey() []byte {
+	if x != nil {
+		return x.EncryptedKey
+	}
+	return nil
+}
+
+func (x *StoreInviteRequest) GetExpireSeconds() int64 {
+	if x != nil {
+		return x.ExpireSeconds
+	}
+	return 0
+}
+
+// Response after keeping an invite.
+type StoreInviteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the invite, which the link carries. It's derived from the invite
+	// key, so whoever made the invite computes the same one.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// When the invite stops working.
+	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StoreInviteResponse) Reset() {
+	*x = StoreInviteResponse{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StoreInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StoreInviteResponse) ProtoMessage() {}
+
+func (x *StoreInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StoreInviteResponse.ProtoReflect.Descriptor instead.
+func (*StoreInviteResponse) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *StoreInviteResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *StoreInviteResponse) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+// Request to look at an invite without redeeming it.
+type GetInviteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. ID of the invite.
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetInviteRequest) Reset() {
+	*x = GetInviteRequest{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetInviteRequest) ProtoMessage() {}
+
+func (x *GetInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetInviteRequest.ProtoReflect.Descriptor instead.
+func (*GetInviteRequest) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetInviteRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// What an invite that waits is for. Nothing here helps to use it.
+type GetInviteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Account ID of the space the invite is for.
+	Space string `protobuf:"bytes,1,opt,name=space,proto3" json:"space,omitempty"`
+	// When the invite stops working.
+	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetInviteResponse) Reset() {
+	*x = GetInviteResponse{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetInviteResponse) ProtoMessage() {}
+
+func (x *GetInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetInviteResponse.ProtoReflect.Descriptor instead.
+func (*GetInviteResponse) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetInviteResponse) GetSpace() string {
+	if x != nil {
+		return x.Space
+	}
+	return ""
+}
+
+func (x *GetInviteResponse) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+// Request to redeem an invite.
+type RedeemInviteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. ID of the invite.
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RedeemInviteRequest) Reset() {
+	*x = RedeemInviteRequest{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RedeemInviteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RedeemInviteRequest) ProtoMessage() {}
+
+func (x *RedeemInviteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RedeemInviteRequest.ProtoReflect.Descriptor instead.
+func (*RedeemInviteRequest) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *RedeemInviteRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// A redeemed invite. The node no longer holds it.
+type RedeemInviteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// DAG-CBOR of the statement the space signed.
+	Statement []byte `protobuf:"bytes,1,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The invite key's secret, encrypted with the link's key.
+	EncryptedKey  []byte `protobuf:"bytes,2,opt,name=encrypted_key,json=encryptedKey,proto3" json:"encrypted_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RedeemInviteResponse) Reset() {
+	*x = RedeemInviteResponse{}
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RedeemInviteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RedeemInviteResponse) ProtoMessage() {}
+
+func (x *RedeemInviteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RedeemInviteResponse.ProtoReflect.Descriptor instead.
+func (*RedeemInviteResponse) Descriptor() ([]byte, []int) {
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RedeemInviteResponse) GetStatement() []byte {
+	if x != nil {
+		return x.Statement
+	}
+	return nil
+}
+
+func (x *RedeemInviteResponse) GetEncryptedKey() []byte {
+	if x != nil {
+		return x.EncryptedKey
+	}
+	return nil
+}
+
 // Request to authenticate a caller key.
 type AuthenticateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -405,7 +980,7 @@ type AuthenticateRequest struct {
 
 func (x *AuthenticateRequest) Reset() {
 	*x = AuthenticateRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[3]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +992,7 @@ func (x *AuthenticateRequest) String() string {
 func (*AuthenticateRequest) ProtoMessage() {}
 
 func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[3]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +1005,7 @@ func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateRequest.ProtoReflect.Descriptor instead.
 func (*AuthenticateRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{3}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AuthenticateRequest) GetAccount() []byte {
@@ -467,7 +1042,7 @@ type AuthenticateResponse struct {
 
 func (x *AuthenticateResponse) Reset() {
 	*x = AuthenticateResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[4]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -479,7 +1054,7 @@ func (x *AuthenticateResponse) String() string {
 func (*AuthenticateResponse) ProtoMessage() {}
 
 func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[4]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -492,7 +1067,7 @@ func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateResponse.ProtoReflect.Descriptor instead.
 func (*AuthenticateResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{4}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AuthenticateResponse) GetBearerToken() string {
@@ -525,7 +1100,7 @@ type RegisterKeyRequest struct {
 
 func (x *RegisterKeyRequest) Reset() {
 	*x = RegisterKeyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[5]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +1112,7 @@ func (x *RegisterKeyRequest) String() string {
 func (*RegisterKeyRequest) ProtoMessage() {}
 
 func (x *RegisterKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[5]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +1125,7 @@ func (x *RegisterKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterKeyRequest.ProtoReflect.Descriptor instead.
 func (*RegisterKeyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{5}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RegisterKeyRequest) GetMnemonic() []string {
@@ -587,7 +1162,7 @@ type ImportKeyRequest struct {
 
 func (x *ImportKeyRequest) Reset() {
 	*x = ImportKeyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[6]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -599,7 +1174,7 @@ func (x *ImportKeyRequest) String() string {
 func (*ImportKeyRequest) ProtoMessage() {}
 
 func (x *ImportKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[6]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -612,7 +1187,7 @@ func (x *ImportKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportKeyRequest.ProtoReflect.Descriptor instead.
 func (*ImportKeyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{6}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ImportKeyRequest) GetFilePath() string {
@@ -644,7 +1219,7 @@ type ExportKeyRequest struct {
 
 func (x *ExportKeyRequest) Reset() {
 	*x = ExportKeyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[7]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -656,7 +1231,7 @@ func (x *ExportKeyRequest) String() string {
 func (*ExportKeyRequest) ProtoMessage() {}
 
 func (x *ExportKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[7]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -669,7 +1244,7 @@ func (x *ExportKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportKeyRequest.ProtoReflect.Descriptor instead.
 func (*ExportKeyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{7}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ExportKeyRequest) GetName() string {
@@ -702,7 +1277,7 @@ type GetInfoRequest struct {
 
 func (x *GetInfoRequest) Reset() {
 	*x = GetInfoRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[8]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +1289,7 @@ func (x *GetInfoRequest) String() string {
 func (*GetInfoRequest) ProtoMessage() {}
 
 func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[8]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +1302,7 @@ func (x *GetInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetInfoRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{8}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{18}
 }
 
 // Request to get vault backend and sync status.
@@ -742,7 +1317,7 @@ type GetVaultStatusRequest struct {
 
 func (x *GetVaultStatusRequest) Reset() {
 	*x = GetVaultStatusRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[9]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -754,7 +1329,7 @@ func (x *GetVaultStatusRequest) String() string {
 func (*GetVaultStatusRequest) ProtoMessage() {}
 
 func (x *GetVaultStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[9]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +1342,7 @@ func (x *GetVaultStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultStatusRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{9}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetVaultStatusRequest) GetForceSync() bool {
@@ -790,7 +1365,7 @@ type StartVaultConnectionRequest struct {
 
 func (x *StartVaultConnectionRequest) Reset() {
 	*x = StartVaultConnectionRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[10]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -802,7 +1377,7 @@ func (x *StartVaultConnectionRequest) String() string {
 func (*StartVaultConnectionRequest) ProtoMessage() {}
 
 func (x *StartVaultConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[10]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -815,7 +1390,7 @@ func (x *StartVaultConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartVaultConnectionRequest.ProtoReflect.Descriptor instead.
 func (*StartVaultConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{10}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StartVaultConnectionRequest) GetVaultUrl() string {
@@ -847,7 +1422,7 @@ type StartVaultConnectionResponse struct {
 
 func (x *StartVaultConnectionResponse) Reset() {
 	*x = StartVaultConnectionResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[11]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +1434,7 @@ func (x *StartVaultConnectionResponse) String() string {
 func (*StartVaultConnectionResponse) ProtoMessage() {}
 
 func (x *StartVaultConnectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[11]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1447,7 @@ func (x *StartVaultConnectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartVaultConnectionResponse.ProtoReflect.Descriptor instead.
 func (*StartVaultConnectionResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{11}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StartVaultConnectionResponse) GetVaultUrl() string {
@@ -908,7 +1483,7 @@ type DisconnectVaultRequest struct {
 
 func (x *DisconnectVaultRequest) Reset() {
 	*x = DisconnectVaultRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[12]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -920,7 +1495,7 @@ func (x *DisconnectVaultRequest) String() string {
 func (*DisconnectVaultRequest) ProtoMessage() {}
 
 func (x *DisconnectVaultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[12]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -933,7 +1508,7 @@ func (x *DisconnectVaultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectVaultRequest.ProtoReflect.Descriptor instead.
 func (*DisconnectVaultRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{12}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DisconnectVaultRequest) GetClearLocalVault() bool {
@@ -952,7 +1527,7 @@ type ForceSyncRequest struct {
 
 func (x *ForceSyncRequest) Reset() {
 	*x = ForceSyncRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[13]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -964,7 +1539,7 @@ func (x *ForceSyncRequest) String() string {
 func (*ForceSyncRequest) ProtoMessage() {}
 
 func (x *ForceSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[13]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -977,7 +1552,7 @@ func (x *ForceSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForceSyncRequest.ProtoReflect.Descriptor instead.
 func (*ForceSyncRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{13}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{23}
 }
 
 // Request to get the connected remote vault user's email.
@@ -989,7 +1564,7 @@ type GetVaultEmailRequest struct {
 
 func (x *GetVaultEmailRequest) Reset() {
 	*x = GetVaultEmailRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[14]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1001,7 +1576,7 @@ func (x *GetVaultEmailRequest) String() string {
 func (*GetVaultEmailRequest) ProtoMessage() {}
 
 func (x *GetVaultEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[14]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1014,7 +1589,7 @@ func (x *GetVaultEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultEmailRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultEmailRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{14}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{24}
 }
 
 // Response with the connected remote vault user's email.
@@ -1028,7 +1603,7 @@ type GetVaultEmailResponse struct {
 
 func (x *GetVaultEmailResponse) Reset() {
 	*x = GetVaultEmailResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[15]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1615,7 @@ func (x *GetVaultEmailResponse) String() string {
 func (*GetVaultEmailResponse) ProtoMessage() {}
 
 func (x *GetVaultEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[15]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1628,7 @@ func (x *GetVaultEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultEmailResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultEmailResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{15}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetVaultEmailResponse) GetEmail() string {
@@ -1072,7 +1647,7 @@ type GetVaultEmailPrevalidationRequest struct {
 
 func (x *GetVaultEmailPrevalidationRequest) Reset() {
 	*x = GetVaultEmailPrevalidationRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[16]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1084,7 +1659,7 @@ func (x *GetVaultEmailPrevalidationRequest) String() string {
 func (*GetVaultEmailPrevalidationRequest) ProtoMessage() {}
 
 func (x *GetVaultEmailPrevalidationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[16]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1097,7 +1672,7 @@ func (x *GetVaultEmailPrevalidationRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetVaultEmailPrevalidationRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultEmailPrevalidationRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{16}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{26}
 }
 
 // Response with the email prevalidation signed by the remote vault server.
@@ -1118,7 +1693,7 @@ type GetVaultEmailPrevalidationResponse struct {
 
 func (x *GetVaultEmailPrevalidationResponse) Reset() {
 	*x = GetVaultEmailPrevalidationResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[17]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1705,7 @@ func (x *GetVaultEmailPrevalidationResponse) String() string {
 func (*GetVaultEmailPrevalidationResponse) ProtoMessage() {}
 
 func (x *GetVaultEmailPrevalidationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[17]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1718,7 @@ func (x *GetVaultEmailPrevalidationResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetVaultEmailPrevalidationResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultEmailPrevalidationResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{17}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetVaultEmailPrevalidationResponse) GetEmail() string {
@@ -1185,7 +1760,7 @@ type ChangeVaultEmailStartRequest struct {
 
 func (x *ChangeVaultEmailStartRequest) Reset() {
 	*x = ChangeVaultEmailStartRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[18]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1197,7 +1772,7 @@ func (x *ChangeVaultEmailStartRequest) String() string {
 func (*ChangeVaultEmailStartRequest) ProtoMessage() {}
 
 func (x *ChangeVaultEmailStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[18]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1210,7 +1785,7 @@ func (x *ChangeVaultEmailStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeVaultEmailStartRequest.ProtoReflect.Descriptor instead.
 func (*ChangeVaultEmailStartRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{18}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ChangeVaultEmailStartRequest) GetNewEmail() string {
@@ -1235,7 +1810,7 @@ type ChangeVaultEmailStartResponse struct {
 
 func (x *ChangeVaultEmailStartResponse) Reset() {
 	*x = ChangeVaultEmailStartResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[19]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1247,7 +1822,7 @@ func (x *ChangeVaultEmailStartResponse) String() string {
 func (*ChangeVaultEmailStartResponse) ProtoMessage() {}
 
 func (x *ChangeVaultEmailStartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[19]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1260,7 +1835,7 @@ func (x *ChangeVaultEmailStartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeVaultEmailStartResponse.ProtoReflect.Descriptor instead.
 func (*ChangeVaultEmailStartResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{19}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ChangeVaultEmailStartResponse) GetBinding() string {
@@ -1297,7 +1872,7 @@ type ChangeVaultEmailVerifyRequest struct {
 
 func (x *ChangeVaultEmailVerifyRequest) Reset() {
 	*x = ChangeVaultEmailVerifyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[20]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1309,7 +1884,7 @@ func (x *ChangeVaultEmailVerifyRequest) String() string {
 func (*ChangeVaultEmailVerifyRequest) ProtoMessage() {}
 
 func (x *ChangeVaultEmailVerifyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[20]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1322,7 +1897,7 @@ func (x *ChangeVaultEmailVerifyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeVaultEmailVerifyRequest.ProtoReflect.Descriptor instead.
 func (*ChangeVaultEmailVerifyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{20}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ChangeVaultEmailVerifyRequest) GetCode() string {
@@ -1350,7 +1925,7 @@ type ChangeVaultEmailVerifyResponse struct {
 
 func (x *ChangeVaultEmailVerifyResponse) Reset() {
 	*x = ChangeVaultEmailVerifyResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[21]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1362,7 +1937,7 @@ func (x *ChangeVaultEmailVerifyResponse) String() string {
 func (*ChangeVaultEmailVerifyResponse) ProtoMessage() {}
 
 func (x *ChangeVaultEmailVerifyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[21]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1375,7 +1950,7 @@ func (x *ChangeVaultEmailVerifyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeVaultEmailVerifyResponse.ProtoReflect.Descriptor instead.
 func (*ChangeVaultEmailVerifyResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{21}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ChangeVaultEmailVerifyResponse) GetNewEmail() string {
@@ -1394,7 +1969,7 @@ type GetVaultPasswordStatusRequest struct {
 
 func (x *GetVaultPasswordStatusRequest) Reset() {
 	*x = GetVaultPasswordStatusRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[22]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1406,7 +1981,7 @@ func (x *GetVaultPasswordStatusRequest) String() string {
 func (*GetVaultPasswordStatusRequest) ProtoMessage() {}
 
 func (x *GetVaultPasswordStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[22]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1419,7 +1994,7 @@ func (x *GetVaultPasswordStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultPasswordStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultPasswordStatusRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{22}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{32}
 }
 
 // Response with the remote vault master-password status.
@@ -1433,7 +2008,7 @@ type GetVaultPasswordStatusResponse struct {
 
 func (x *GetVaultPasswordStatusResponse) Reset() {
 	*x = GetVaultPasswordStatusResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[23]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1445,7 +2020,7 @@ func (x *GetVaultPasswordStatusResponse) String() string {
 func (*GetVaultPasswordStatusResponse) ProtoMessage() {}
 
 func (x *GetVaultPasswordStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[23]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1458,7 +2033,7 @@ func (x *GetVaultPasswordStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultPasswordStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultPasswordStatusResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{23}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetVaultPasswordStatusResponse) GetIsSet() bool {
@@ -1480,7 +2055,7 @@ type SetVaultMasterPasswordRequest struct {
 
 func (x *SetVaultMasterPasswordRequest) Reset() {
 	*x = SetVaultMasterPasswordRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[24]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1492,7 +2067,7 @@ func (x *SetVaultMasterPasswordRequest) String() string {
 func (*SetVaultMasterPasswordRequest) ProtoMessage() {}
 
 func (x *SetVaultMasterPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[24]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1505,7 +2080,7 @@ func (x *SetVaultMasterPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVaultMasterPasswordRequest.ProtoReflect.Descriptor instead.
 func (*SetVaultMasterPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{24}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SetVaultMasterPasswordRequest) GetPassword() string {
@@ -1524,7 +2099,7 @@ type SetVaultMasterPasswordResponse struct {
 
 func (x *SetVaultMasterPasswordResponse) Reset() {
 	*x = SetVaultMasterPasswordResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[25]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +2111,7 @@ func (x *SetVaultMasterPasswordResponse) String() string {
 func (*SetVaultMasterPasswordResponse) ProtoMessage() {}
 
 func (x *SetVaultMasterPasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[25]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +2124,7 @@ func (x *SetVaultMasterPasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVaultMasterPasswordResponse.ProtoReflect.Descriptor instead.
 func (*SetVaultMasterPasswordResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{25}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{35}
 }
 
 // Request for the vault notification server URL.
@@ -1561,7 +2136,7 @@ type GetVaultNotificationServerRequest struct {
 
 func (x *GetVaultNotificationServerRequest) Reset() {
 	*x = GetVaultNotificationServerRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[26]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1573,7 +2148,7 @@ func (x *GetVaultNotificationServerRequest) String() string {
 func (*GetVaultNotificationServerRequest) ProtoMessage() {}
 
 func (x *GetVaultNotificationServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[26]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1586,7 +2161,7 @@ func (x *GetVaultNotificationServerRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetVaultNotificationServerRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultNotificationServerRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{26}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{36}
 }
 
 // Response with the vault notification server URL.
@@ -1600,7 +2175,7 @@ type GetVaultNotificationServerResponse struct {
 
 func (x *GetVaultNotificationServerResponse) Reset() {
 	*x = GetVaultNotificationServerResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[27]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +2187,7 @@ func (x *GetVaultNotificationServerResponse) String() string {
 func (*GetVaultNotificationServerResponse) ProtoMessage() {}
 
 func (x *GetVaultNotificationServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[27]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +2200,7 @@ func (x *GetVaultNotificationServerResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetVaultNotificationServerResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultNotificationServerResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{27}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetVaultNotificationServerResponse) GetUrl() string {
@@ -1646,7 +2221,7 @@ type SetVaultNotificationServerRequest struct {
 
 func (x *SetVaultNotificationServerRequest) Reset() {
 	*x = SetVaultNotificationServerRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[28]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1658,7 +2233,7 @@ func (x *SetVaultNotificationServerRequest) String() string {
 func (*SetVaultNotificationServerRequest) ProtoMessage() {}
 
 func (x *SetVaultNotificationServerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[28]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1671,7 +2246,7 @@ func (x *SetVaultNotificationServerRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use SetVaultNotificationServerRequest.ProtoReflect.Descriptor instead.
 func (*SetVaultNotificationServerRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{28}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SetVaultNotificationServerRequest) GetUrl() string {
@@ -1690,7 +2265,7 @@ type SetVaultNotificationServerResponse struct {
 
 func (x *SetVaultNotificationServerResponse) Reset() {
 	*x = SetVaultNotificationServerResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[29]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1702,7 +2277,7 @@ func (x *SetVaultNotificationServerResponse) String() string {
 func (*SetVaultNotificationServerResponse) ProtoMessage() {}
 
 func (x *SetVaultNotificationServerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[29]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1715,7 +2290,7 @@ func (x *SetVaultNotificationServerResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use SetVaultNotificationServerResponse.ProtoReflect.Descriptor instead.
 func (*SetVaultNotificationServerResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{29}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{39}
 }
 
 // Request to force reindexing of the entire database.
@@ -1727,7 +2302,7 @@ type ForceReindexRequest struct {
 
 func (x *ForceReindexRequest) Reset() {
 	*x = ForceReindexRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[30]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1739,7 +2314,7 @@ func (x *ForceReindexRequest) String() string {
 func (*ForceReindexRequest) ProtoMessage() {}
 
 func (x *ForceReindexRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[30]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1752,7 +2327,7 @@ func (x *ForceReindexRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForceReindexRequest.ProtoReflect.Descriptor instead.
 func (*ForceReindexRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{30}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{40}
 }
 
 // Response after forcing reindexing.
@@ -1764,7 +2339,7 @@ type ForceReindexResponse struct {
 
 func (x *ForceReindexResponse) Reset() {
 	*x = ForceReindexResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[31]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1776,7 +2351,7 @@ func (x *ForceReindexResponse) String() string {
 func (*ForceReindexResponse) ProtoMessage() {}
 
 func (x *ForceReindexResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[31]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1789,7 +2364,7 @@ func (x *ForceReindexResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForceReindexResponse.ProtoReflect.Descriptor instead.
 func (*ForceReindexResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{31}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{41}
 }
 
 // Request to delete all keys.
@@ -1801,7 +2376,7 @@ type DeleteAllKeysRequest struct {
 
 func (x *DeleteAllKeysRequest) Reset() {
 	*x = DeleteAllKeysRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[32]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1813,7 +2388,7 @@ func (x *DeleteAllKeysRequest) String() string {
 func (*DeleteAllKeysRequest) ProtoMessage() {}
 
 func (x *DeleteAllKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[32]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1826,7 +2401,7 @@ func (x *DeleteAllKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAllKeysRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAllKeysRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{32}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{42}
 }
 
 // Request to list signing keys.
@@ -1838,7 +2413,7 @@ type ListKeysRequest struct {
 
 func (x *ListKeysRequest) Reset() {
 	*x = ListKeysRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[33]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1850,7 +2425,7 @@ func (x *ListKeysRequest) String() string {
 func (*ListKeysRequest) ProtoMessage() {}
 
 func (x *ListKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[33]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +2438,7 @@ func (x *ListKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListKeysRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{33}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{43}
 }
 
 // Response with the list of registered signing keys.
@@ -1877,7 +2452,7 @@ type ListKeysResponse struct {
 
 func (x *ListKeysResponse) Reset() {
 	*x = ListKeysResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[34]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1889,7 +2464,7 @@ func (x *ListKeysResponse) String() string {
 func (*ListKeysResponse) ProtoMessage() {}
 
 func (x *ListKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[34]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1902,7 +2477,7 @@ func (x *ListKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListKeysResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{34}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ListKeysResponse) GetKeys() []*NamedKey {
@@ -1925,7 +2500,7 @@ type UpdateKeyRequest struct {
 
 func (x *UpdateKeyRequest) Reset() {
 	*x = UpdateKeyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[35]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1937,7 +2512,7 @@ func (x *UpdateKeyRequest) String() string {
 func (*UpdateKeyRequest) ProtoMessage() {}
 
 func (x *UpdateKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[35]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1950,7 +2525,7 @@ func (x *UpdateKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateKeyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateKeyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{35}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *UpdateKeyRequest) GetCurrentName() string {
@@ -1978,7 +2553,7 @@ type DeleteKeyRequest struct {
 
 func (x *DeleteKeyRequest) Reset() {
 	*x = DeleteKeyRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[36]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1990,7 +2565,7 @@ func (x *DeleteKeyRequest) String() string {
 func (*DeleteKeyRequest) ProtoMessage() {}
 
 func (x *DeleteKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[36]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2003,7 +2578,7 @@ func (x *DeleteKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeleteKeyRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{36}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DeleteKeyRequest) GetName() string {
@@ -2033,7 +2608,7 @@ type StoreBlobsRequest struct {
 
 func (x *StoreBlobsRequest) Reset() {
 	*x = StoreBlobsRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[37]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2045,7 +2620,7 @@ func (x *StoreBlobsRequest) String() string {
 func (*StoreBlobsRequest) ProtoMessage() {}
 
 func (x *StoreBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[37]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2058,7 +2633,7 @@ func (x *StoreBlobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreBlobsRequest.ProtoReflect.Descriptor instead.
 func (*StoreBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{37}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *StoreBlobsRequest) GetBlobs() []*Blob {
@@ -2094,7 +2669,7 @@ type StoreBlobsResponse struct {
 
 func (x *StoreBlobsResponse) Reset() {
 	*x = StoreBlobsResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[38]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2106,7 +2681,7 @@ func (x *StoreBlobsResponse) String() string {
 func (*StoreBlobsResponse) ProtoMessage() {}
 
 func (x *StoreBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[38]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2119,7 +2694,7 @@ func (x *StoreBlobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreBlobsResponse.ProtoReflect.Descriptor instead.
 func (*StoreBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{38}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *StoreBlobsResponse) GetCids() []string {
@@ -2142,7 +2717,7 @@ type SignDataRequest struct {
 
 func (x *SignDataRequest) Reset() {
 	*x = SignDataRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[39]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2154,7 +2729,7 @@ func (x *SignDataRequest) String() string {
 func (*SignDataRequest) ProtoMessage() {}
 
 func (x *SignDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[39]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2167,7 +2742,7 @@ func (x *SignDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignDataRequest.ProtoReflect.Descriptor instead.
 func (*SignDataRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{39}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *SignDataRequest) GetSigningKeyName() string {
@@ -2195,7 +2770,7 @@ type SignDataResponse struct {
 
 func (x *SignDataResponse) Reset() {
 	*x = SignDataResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[40]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2207,7 +2782,7 @@ func (x *SignDataResponse) String() string {
 func (*SignDataResponse) ProtoMessage() {}
 
 func (x *SignDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[40]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2220,7 +2795,7 @@ func (x *SignDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignDataResponse.ProtoReflect.Descriptor instead.
 func (*SignDataResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{40}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *SignDataResponse) GetSignature() []byte {
@@ -2241,7 +2816,7 @@ type AddrInfo struct {
 
 func (x *AddrInfo) Reset() {
 	*x = AddrInfo{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[41]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2828,7 @@ func (x *AddrInfo) String() string {
 func (*AddrInfo) ProtoMessage() {}
 
 func (x *AddrInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[41]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2841,7 @@ func (x *AddrInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddrInfo.ProtoReflect.Descriptor instead.
 func (*AddrInfo) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{41}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *AddrInfo) GetPeerId() string {
@@ -2298,7 +2873,7 @@ type Blob struct {
 
 func (x *Blob) Reset() {
 	*x = Blob{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[42]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2310,7 +2885,7 @@ func (x *Blob) String() string {
 func (*Blob) ProtoMessage() {}
 
 func (x *Blob) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[42]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2323,7 +2898,7 @@ func (x *Blob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Blob.ProtoReflect.Descriptor instead.
 func (*Blob) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{42}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *Blob) GetCid() string {
@@ -2359,7 +2934,7 @@ type Info struct {
 
 func (x *Info) Reset() {
 	*x = Info{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[43]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2371,7 +2946,7 @@ func (x *Info) String() string {
 func (*Info) ProtoMessage() {}
 
 func (x *Info) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[43]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2384,7 +2959,7 @@ func (x *Info) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Info.ProtoReflect.Descriptor instead.
 func (*Info) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{43}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Info) GetState() State {
@@ -2439,7 +3014,7 @@ type VaultSyncStatus struct {
 
 func (x *VaultSyncStatus) Reset() {
 	*x = VaultSyncStatus{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[44]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2451,7 +3026,7 @@ func (x *VaultSyncStatus) String() string {
 func (*VaultSyncStatus) ProtoMessage() {}
 
 func (x *VaultSyncStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[44]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2464,7 +3039,7 @@ func (x *VaultSyncStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VaultSyncStatus.ProtoReflect.Descriptor instead.
 func (*VaultSyncStatus) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{44}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *VaultSyncStatus) GetLocalVersion() int64 {
@@ -2516,7 +3091,7 @@ type GetVaultStatusResponse struct {
 
 func (x *GetVaultStatusResponse) Reset() {
 	*x = GetVaultStatusResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[45]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2528,7 +3103,7 @@ func (x *GetVaultStatusResponse) String() string {
 func (*GetVaultStatusResponse) ProtoMessage() {}
 
 func (x *GetVaultStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[45]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2541,7 +3116,7 @@ func (x *GetVaultStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultStatusResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{45}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *GetVaultStatusResponse) GetBackendMode() VaultBackendMode {
@@ -2596,7 +3171,7 @@ type Task struct {
 
 func (x *Task) Reset() {
 	*x = Task{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[46]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2608,7 +3183,7 @@ func (x *Task) String() string {
 func (*Task) ProtoMessage() {}
 
 func (x *Task) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[46]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2621,7 +3196,7 @@ func (x *Task) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Task.ProtoReflect.Descriptor instead.
 func (*Task) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{46}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *Task) GetTaskName() TaskName {
@@ -2668,7 +3243,7 @@ type NamedKey struct {
 
 func (x *NamedKey) Reset() {
 	*x = NamedKey{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[47]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2680,7 +3255,7 @@ func (x *NamedKey) String() string {
 func (*NamedKey) ProtoMessage() {}
 
 func (x *NamedKey) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[47]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2693,7 +3268,7 @@ func (x *NamedKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NamedKey.ProtoReflect.Descriptor instead.
 func (*NamedKey) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{47}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *NamedKey) GetPublicKey() string {
@@ -2728,7 +3303,7 @@ type GetDomainRequest struct {
 
 func (x *GetDomainRequest) Reset() {
 	*x = GetDomainRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[48]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2740,7 +3315,7 @@ func (x *GetDomainRequest) String() string {
 func (*GetDomainRequest) ProtoMessage() {}
 
 func (x *GetDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[48]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2753,7 +3328,7 @@ func (x *GetDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDomainRequest.ProtoReflect.Descriptor instead.
 func (*GetDomainRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{48}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *GetDomainRequest) GetDomain() string {
@@ -2772,7 +3347,7 @@ type ListDomainsRequest struct {
 
 func (x *ListDomainsRequest) Reset() {
 	*x = ListDomainsRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[49]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2784,7 +3359,7 @@ func (x *ListDomainsRequest) String() string {
 func (*ListDomainsRequest) ProtoMessage() {}
 
 func (x *ListDomainsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[49]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2797,7 +3372,7 @@ func (x *ListDomainsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDomainsRequest.ProtoReflect.Descriptor instead.
 func (*ListDomainsRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{49}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{59}
 }
 
 // Response with the list of tracked domains.
@@ -2811,7 +3386,7 @@ type ListDomainsResponse struct {
 
 func (x *ListDomainsResponse) Reset() {
 	*x = ListDomainsResponse{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[50]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2823,7 +3398,7 @@ func (x *ListDomainsResponse) String() string {
 func (*ListDomainsResponse) ProtoMessage() {}
 
 func (x *ListDomainsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[50]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2836,7 +3411,7 @@ func (x *ListDomainsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDomainsResponse.ProtoReflect.Descriptor instead.
 func (*ListDomainsResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{50}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListDomainsResponse) GetDomains() []*DomainInfo {
@@ -2857,7 +3432,7 @@ type AddDomainRequest struct {
 
 func (x *AddDomainRequest) Reset() {
 	*x = AddDomainRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[51]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2869,7 +3444,7 @@ func (x *AddDomainRequest) String() string {
 func (*AddDomainRequest) ProtoMessage() {}
 
 func (x *AddDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[51]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2882,7 +3457,7 @@ func (x *AddDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddDomainRequest.ProtoReflect.Descriptor instead.
 func (*AddDomainRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{51}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *AddDomainRequest) GetDomain() string {
@@ -2903,7 +3478,7 @@ type RemoveDomainRequest struct {
 
 func (x *RemoveDomainRequest) Reset() {
 	*x = RemoveDomainRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[52]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2915,7 +3490,7 @@ func (x *RemoveDomainRequest) String() string {
 func (*RemoveDomainRequest) ProtoMessage() {}
 
 func (x *RemoveDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[52]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2928,7 +3503,7 @@ func (x *RemoveDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDomainRequest.ProtoReflect.Descriptor instead.
 func (*RemoveDomainRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{52}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *RemoveDomainRequest) GetDomain() string {
@@ -2949,7 +3524,7 @@ type CheckDomainRequest struct {
 
 func (x *CheckDomainRequest) Reset() {
 	*x = CheckDomainRequest{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[53]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2961,7 +3536,7 @@ func (x *CheckDomainRequest) String() string {
 func (*CheckDomainRequest) ProtoMessage() {}
 
 func (x *CheckDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[53]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2974,7 +3549,7 @@ func (x *CheckDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckDomainRequest.ProtoReflect.Descriptor instead.
 func (*CheckDomainRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{53}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *CheckDomainRequest) GetDomain() string {
@@ -3009,7 +3584,7 @@ type DomainInfo struct {
 
 func (x *DomainInfo) Reset() {
 	*x = DomainInfo{}
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[54]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3021,7 +3596,7 @@ func (x *DomainInfo) String() string {
 func (*DomainInfo) ProtoMessage() {}
 
 func (x *DomainInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[54]
+	mi := &file_daemon_v1alpha_daemon_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3034,7 +3609,7 @@ func (x *DomainInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainInfo.ProtoReflect.Descriptor instead.
 func (*DomainInfo) Descriptor() ([]byte, []int) {
-	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{54}
+	return file_daemon_v1alpha_daemon_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *DomainInfo) GetDomain() string {
@@ -3105,7 +3680,42 @@ const file_daemon_v1alpha_daemon_proto_rawDesc = "" +
 	"\bmnemonic\x18\x01 \x03(\tR\bmnemonic\"V\n" +
 	"\x19AuthenticateToSiteRequest\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12\x19\n" +
-	"\bsite_url\x18\x03 \x01(\tR\asiteUrlJ\x04\b\x01\x10\x02\"k\n" +
+	"\bsite_url\x18\x03 \x01(\tR\asiteUrlJ\x04\b\x01\x10\x02\"\x81\x01\n" +
+	"\x13CreateInviteRequest\x12(\n" +
+	"\x10signing_key_name\x18\x01 \x01(\tR\x0esigningKeyName\x12\x19\n" +
+	"\bsite_url\x18\x02 \x01(\tR\asiteUrl\x12%\n" +
+	"\x0eexpire_seconds\x18\x03 \x01(\x03R\rexpireSeconds\"g\n" +
+	"\x06Invite\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12;\n" +
+	"\vexpire_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\"Q\n" +
+	"\x13AcceptInviteRequest\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12(\n" +
+	"\x10signing_key_name\x18\x02 \x01(\tR\x0esigningKeyName\"_\n" +
+	"\x14AcceptInviteResponse\x12\x14\n" +
+	"\x05space\x18\x01 \x01(\tR\x05space\x12\x14\n" +
+	"\x05grant\x18\x02 \x01(\tR\x05grant\x12\x1b\n" +
+	"\tsigned_in\x18\x03 \x01(\bR\bsignedIn\"~\n" +
+	"\x12StoreInviteRequest\x12\x1c\n" +
+	"\tstatement\x18\x01 \x01(\fR\tstatement\x12#\n" +
+	"\rencrypted_key\x18\x02 \x01(\fR\fencryptedKey\x12%\n" +
+	"\x0eexpire_seconds\x18\x03 \x01(\x03R\rexpireSeconds\"b\n" +
+	"\x13StoreInviteResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
+	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\"\"\n" +
+	"\x10GetInviteRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"f\n" +
+	"\x11GetInviteResponse\x12\x14\n" +
+	"\x05space\x18\x01 \x01(\tR\x05space\x12;\n" +
+	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\"%\n" +
+	"\x13RedeemInviteRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"Y\n" +
+	"\x14RedeemInviteResponse\x12\x1c\n" +
+	"\tstatement\x18\x01 \x01(\fR\tstatement\x12#\n" +
+	"\rencrypted_key\x18\x02 \x01(\fR\fencryptedKey\"k\n" +
 	"\x13AuthenticateRequest\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\fR\aaccount\x12\x1c\n" +
 	"\ttimestamp\x18\x02 \x01(\x03R\ttimestamp\x12\x1c\n" +
@@ -3276,7 +3886,7 @@ const file_daemon_v1alpha_daemon_proto_rawDesc = "" +
 	"\n" +
 	"REINDEXING\x10\x01\x12\r\n" +
 	"\tEMBEDDING\x10\x02\x12\x11\n" +
-	"\rLOADING_MODEL\x10\x032\x9c\x1a\n" +
+	"\rLOADING_MODEL\x10\x032\xa3\x1e\n" +
 	"\x06Daemon\x12h\n" +
 	"\vGenMnemonic\x12+.com.seed.daemon.v1alpha.GenMnemonicRequest\x1a,.com.seed.daemon.v1alpha.GenMnemonicResponse\x12]\n" +
 	"\vRegisterKey\x12+.com.seed.daemon.v1alpha.RegisterKeyRequest\x1a!.com.seed.daemon.v1alpha.NamedKey\x12Y\n" +
@@ -3284,7 +3894,12 @@ const file_daemon_v1alpha_daemon_proto_rawDesc = "" +
 	"\tExportKey\x12).com.seed.daemon.v1alpha.ExportKeyRequest\x1a\x16.google.protobuf.Empty\x12Q\n" +
 	"\aGetInfo\x12'.com.seed.daemon.v1alpha.GetInfoRequest\x1a\x1d.com.seed.daemon.v1alpha.Info\x12k\n" +
 	"\fAuthenticate\x12,.com.seed.daemon.v1alpha.AuthenticateRequest\x1a-.com.seed.daemon.v1alpha.AuthenticateResponse\x12`\n" +
-	"\x12AuthenticateToSite\x122.com.seed.daemon.v1alpha.AuthenticateToSiteRequest\x1a\x16.google.protobuf.Empty\x12q\n" +
+	"\x12AuthenticateToSite\x122.com.seed.daemon.v1alpha.AuthenticateToSiteRequest\x1a\x16.google.protobuf.Empty\x12]\n" +
+	"\fCreateInvite\x12,.com.seed.daemon.v1alpha.CreateInviteRequest\x1a\x1f.com.seed.daemon.v1alpha.Invite\x12k\n" +
+	"\fAcceptInvite\x12,.com.seed.daemon.v1alpha.AcceptInviteRequest\x1a-.com.seed.daemon.v1alpha.AcceptInviteResponse\x12h\n" +
+	"\vStoreInvite\x12+.com.seed.daemon.v1alpha.StoreInviteRequest\x1a,.com.seed.daemon.v1alpha.StoreInviteResponse\x12b\n" +
+	"\tGetInvite\x12).com.seed.daemon.v1alpha.GetInviteRequest\x1a*.com.seed.daemon.v1alpha.GetInviteResponse\x12k\n" +
+	"\fRedeemInvite\x12,.com.seed.daemon.v1alpha.RedeemInviteRequest\x1a-.com.seed.daemon.v1alpha.RedeemInviteResponse\x12q\n" +
 	"\x0eGetVaultStatus\x12..com.seed.daemon.v1alpha.GetVaultStatusRequest\x1a/.com.seed.daemon.v1alpha.GetVaultStatusResponse\x12\x83\x01\n" +
 	"\x14StartVaultConnection\x124.com.seed.daemon.v1alpha.StartVaultConnectionRequest\x1a5.com.seed.daemon.v1alpha.StartVaultConnectionResponse\x12Z\n" +
 	"\x0fDisconnectVault\x12/.com.seed.daemon.v1alpha.DisconnectVaultRequest\x1a\x16.google.protobuf.Empty\x12N\n" +
@@ -3324,7 +3939,7 @@ func file_daemon_v1alpha_daemon_proto_rawDescGZIP() []byte {
 }
 
 var file_daemon_v1alpha_daemon_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_daemon_v1alpha_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
+var file_daemon_v1alpha_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
 var file_daemon_v1alpha_daemon_proto_goTypes = []any{
 	(State)(0),                                 // 0: com.seed.daemon.v1alpha.State
 	(VaultBackendMode)(0),                      // 1: com.seed.daemon.v1alpha.VaultBackendMode
@@ -3333,146 +3948,169 @@ var file_daemon_v1alpha_daemon_proto_goTypes = []any{
 	(*GenMnemonicRequest)(nil),                 // 4: com.seed.daemon.v1alpha.GenMnemonicRequest
 	(*GenMnemonicResponse)(nil),                // 5: com.seed.daemon.v1alpha.GenMnemonicResponse
 	(*AuthenticateToSiteRequest)(nil),          // 6: com.seed.daemon.v1alpha.AuthenticateToSiteRequest
-	(*AuthenticateRequest)(nil),                // 7: com.seed.daemon.v1alpha.AuthenticateRequest
-	(*AuthenticateResponse)(nil),               // 8: com.seed.daemon.v1alpha.AuthenticateResponse
-	(*RegisterKeyRequest)(nil),                 // 9: com.seed.daemon.v1alpha.RegisterKeyRequest
-	(*ImportKeyRequest)(nil),                   // 10: com.seed.daemon.v1alpha.ImportKeyRequest
-	(*ExportKeyRequest)(nil),                   // 11: com.seed.daemon.v1alpha.ExportKeyRequest
-	(*GetInfoRequest)(nil),                     // 12: com.seed.daemon.v1alpha.GetInfoRequest
-	(*GetVaultStatusRequest)(nil),              // 13: com.seed.daemon.v1alpha.GetVaultStatusRequest
-	(*StartVaultConnectionRequest)(nil),        // 14: com.seed.daemon.v1alpha.StartVaultConnectionRequest
-	(*StartVaultConnectionResponse)(nil),       // 15: com.seed.daemon.v1alpha.StartVaultConnectionResponse
-	(*DisconnectVaultRequest)(nil),             // 16: com.seed.daemon.v1alpha.DisconnectVaultRequest
-	(*ForceSyncRequest)(nil),                   // 17: com.seed.daemon.v1alpha.ForceSyncRequest
-	(*GetVaultEmailRequest)(nil),               // 18: com.seed.daemon.v1alpha.GetVaultEmailRequest
-	(*GetVaultEmailResponse)(nil),              // 19: com.seed.daemon.v1alpha.GetVaultEmailResponse
-	(*GetVaultEmailPrevalidationRequest)(nil),  // 20: com.seed.daemon.v1alpha.GetVaultEmailPrevalidationRequest
-	(*GetVaultEmailPrevalidationResponse)(nil), // 21: com.seed.daemon.v1alpha.GetVaultEmailPrevalidationResponse
-	(*ChangeVaultEmailStartRequest)(nil),       // 22: com.seed.daemon.v1alpha.ChangeVaultEmailStartRequest
-	(*ChangeVaultEmailStartResponse)(nil),      // 23: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse
-	(*ChangeVaultEmailVerifyRequest)(nil),      // 24: com.seed.daemon.v1alpha.ChangeVaultEmailVerifyRequest
-	(*ChangeVaultEmailVerifyResponse)(nil),     // 25: com.seed.daemon.v1alpha.ChangeVaultEmailVerifyResponse
-	(*GetVaultPasswordStatusRequest)(nil),      // 26: com.seed.daemon.v1alpha.GetVaultPasswordStatusRequest
-	(*GetVaultPasswordStatusResponse)(nil),     // 27: com.seed.daemon.v1alpha.GetVaultPasswordStatusResponse
-	(*SetVaultMasterPasswordRequest)(nil),      // 28: com.seed.daemon.v1alpha.SetVaultMasterPasswordRequest
-	(*SetVaultMasterPasswordResponse)(nil),     // 29: com.seed.daemon.v1alpha.SetVaultMasterPasswordResponse
-	(*GetVaultNotificationServerRequest)(nil),  // 30: com.seed.daemon.v1alpha.GetVaultNotificationServerRequest
-	(*GetVaultNotificationServerResponse)(nil), // 31: com.seed.daemon.v1alpha.GetVaultNotificationServerResponse
-	(*SetVaultNotificationServerRequest)(nil),  // 32: com.seed.daemon.v1alpha.SetVaultNotificationServerRequest
-	(*SetVaultNotificationServerResponse)(nil), // 33: com.seed.daemon.v1alpha.SetVaultNotificationServerResponse
-	(*ForceReindexRequest)(nil),                // 34: com.seed.daemon.v1alpha.ForceReindexRequest
-	(*ForceReindexResponse)(nil),               // 35: com.seed.daemon.v1alpha.ForceReindexResponse
-	(*DeleteAllKeysRequest)(nil),               // 36: com.seed.daemon.v1alpha.DeleteAllKeysRequest
-	(*ListKeysRequest)(nil),                    // 37: com.seed.daemon.v1alpha.ListKeysRequest
-	(*ListKeysResponse)(nil),                   // 38: com.seed.daemon.v1alpha.ListKeysResponse
-	(*UpdateKeyRequest)(nil),                   // 39: com.seed.daemon.v1alpha.UpdateKeyRequest
-	(*DeleteKeyRequest)(nil),                   // 40: com.seed.daemon.v1alpha.DeleteKeyRequest
-	(*StoreBlobsRequest)(nil),                  // 41: com.seed.daemon.v1alpha.StoreBlobsRequest
-	(*StoreBlobsResponse)(nil),                 // 42: com.seed.daemon.v1alpha.StoreBlobsResponse
-	(*SignDataRequest)(nil),                    // 43: com.seed.daemon.v1alpha.SignDataRequest
-	(*SignDataResponse)(nil),                   // 44: com.seed.daemon.v1alpha.SignDataResponse
-	(*AddrInfo)(nil),                           // 45: com.seed.daemon.v1alpha.AddrInfo
-	(*Blob)(nil),                               // 46: com.seed.daemon.v1alpha.Blob
-	(*Info)(nil),                               // 47: com.seed.daemon.v1alpha.Info
-	(*VaultSyncStatus)(nil),                    // 48: com.seed.daemon.v1alpha.VaultSyncStatus
-	(*GetVaultStatusResponse)(nil),             // 49: com.seed.daemon.v1alpha.GetVaultStatusResponse
-	(*Task)(nil),                               // 50: com.seed.daemon.v1alpha.Task
-	(*NamedKey)(nil),                           // 51: com.seed.daemon.v1alpha.NamedKey
-	(*GetDomainRequest)(nil),                   // 52: com.seed.daemon.v1alpha.GetDomainRequest
-	(*ListDomainsRequest)(nil),                 // 53: com.seed.daemon.v1alpha.ListDomainsRequest
-	(*ListDomainsResponse)(nil),                // 54: com.seed.daemon.v1alpha.ListDomainsResponse
-	(*AddDomainRequest)(nil),                   // 55: com.seed.daemon.v1alpha.AddDomainRequest
-	(*RemoveDomainRequest)(nil),                // 56: com.seed.daemon.v1alpha.RemoveDomainRequest
-	(*CheckDomainRequest)(nil),                 // 57: com.seed.daemon.v1alpha.CheckDomainRequest
-	(*DomainInfo)(nil),                         // 58: com.seed.daemon.v1alpha.DomainInfo
-	(*timestamppb.Timestamp)(nil),              // 59: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                      // 60: google.protobuf.Empty
+	(*CreateInviteRequest)(nil),                // 7: com.seed.daemon.v1alpha.CreateInviteRequest
+	(*Invite)(nil),                             // 8: com.seed.daemon.v1alpha.Invite
+	(*AcceptInviteRequest)(nil),                // 9: com.seed.daemon.v1alpha.AcceptInviteRequest
+	(*AcceptInviteResponse)(nil),               // 10: com.seed.daemon.v1alpha.AcceptInviteResponse
+	(*StoreInviteRequest)(nil),                 // 11: com.seed.daemon.v1alpha.StoreInviteRequest
+	(*StoreInviteResponse)(nil),                // 12: com.seed.daemon.v1alpha.StoreInviteResponse
+	(*GetInviteRequest)(nil),                   // 13: com.seed.daemon.v1alpha.GetInviteRequest
+	(*GetInviteResponse)(nil),                  // 14: com.seed.daemon.v1alpha.GetInviteResponse
+	(*RedeemInviteRequest)(nil),                // 15: com.seed.daemon.v1alpha.RedeemInviteRequest
+	(*RedeemInviteResponse)(nil),               // 16: com.seed.daemon.v1alpha.RedeemInviteResponse
+	(*AuthenticateRequest)(nil),                // 17: com.seed.daemon.v1alpha.AuthenticateRequest
+	(*AuthenticateResponse)(nil),               // 18: com.seed.daemon.v1alpha.AuthenticateResponse
+	(*RegisterKeyRequest)(nil),                 // 19: com.seed.daemon.v1alpha.RegisterKeyRequest
+	(*ImportKeyRequest)(nil),                   // 20: com.seed.daemon.v1alpha.ImportKeyRequest
+	(*ExportKeyRequest)(nil),                   // 21: com.seed.daemon.v1alpha.ExportKeyRequest
+	(*GetInfoRequest)(nil),                     // 22: com.seed.daemon.v1alpha.GetInfoRequest
+	(*GetVaultStatusRequest)(nil),              // 23: com.seed.daemon.v1alpha.GetVaultStatusRequest
+	(*StartVaultConnectionRequest)(nil),        // 24: com.seed.daemon.v1alpha.StartVaultConnectionRequest
+	(*StartVaultConnectionResponse)(nil),       // 25: com.seed.daemon.v1alpha.StartVaultConnectionResponse
+	(*DisconnectVaultRequest)(nil),             // 26: com.seed.daemon.v1alpha.DisconnectVaultRequest
+	(*ForceSyncRequest)(nil),                   // 27: com.seed.daemon.v1alpha.ForceSyncRequest
+	(*GetVaultEmailRequest)(nil),               // 28: com.seed.daemon.v1alpha.GetVaultEmailRequest
+	(*GetVaultEmailResponse)(nil),              // 29: com.seed.daemon.v1alpha.GetVaultEmailResponse
+	(*GetVaultEmailPrevalidationRequest)(nil),  // 30: com.seed.daemon.v1alpha.GetVaultEmailPrevalidationRequest
+	(*GetVaultEmailPrevalidationResponse)(nil), // 31: com.seed.daemon.v1alpha.GetVaultEmailPrevalidationResponse
+	(*ChangeVaultEmailStartRequest)(nil),       // 32: com.seed.daemon.v1alpha.ChangeVaultEmailStartRequest
+	(*ChangeVaultEmailStartResponse)(nil),      // 33: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse
+	(*ChangeVaultEmailVerifyRequest)(nil),      // 34: com.seed.daemon.v1alpha.ChangeVaultEmailVerifyRequest
+	(*ChangeVaultEmailVerifyResponse)(nil),     // 35: com.seed.daemon.v1alpha.ChangeVaultEmailVerifyResponse
+	(*GetVaultPasswordStatusRequest)(nil),      // 36: com.seed.daemon.v1alpha.GetVaultPasswordStatusRequest
+	(*GetVaultPasswordStatusResponse)(nil),     // 37: com.seed.daemon.v1alpha.GetVaultPasswordStatusResponse
+	(*SetVaultMasterPasswordRequest)(nil),      // 38: com.seed.daemon.v1alpha.SetVaultMasterPasswordRequest
+	(*SetVaultMasterPasswordResponse)(nil),     // 39: com.seed.daemon.v1alpha.SetVaultMasterPasswordResponse
+	(*GetVaultNotificationServerRequest)(nil),  // 40: com.seed.daemon.v1alpha.GetVaultNotificationServerRequest
+	(*GetVaultNotificationServerResponse)(nil), // 41: com.seed.daemon.v1alpha.GetVaultNotificationServerResponse
+	(*SetVaultNotificationServerRequest)(nil),  // 42: com.seed.daemon.v1alpha.SetVaultNotificationServerRequest
+	(*SetVaultNotificationServerResponse)(nil), // 43: com.seed.daemon.v1alpha.SetVaultNotificationServerResponse
+	(*ForceReindexRequest)(nil),                // 44: com.seed.daemon.v1alpha.ForceReindexRequest
+	(*ForceReindexResponse)(nil),               // 45: com.seed.daemon.v1alpha.ForceReindexResponse
+	(*DeleteAllKeysRequest)(nil),               // 46: com.seed.daemon.v1alpha.DeleteAllKeysRequest
+	(*ListKeysRequest)(nil),                    // 47: com.seed.daemon.v1alpha.ListKeysRequest
+	(*ListKeysResponse)(nil),                   // 48: com.seed.daemon.v1alpha.ListKeysResponse
+	(*UpdateKeyRequest)(nil),                   // 49: com.seed.daemon.v1alpha.UpdateKeyRequest
+	(*DeleteKeyRequest)(nil),                   // 50: com.seed.daemon.v1alpha.DeleteKeyRequest
+	(*StoreBlobsRequest)(nil),                  // 51: com.seed.daemon.v1alpha.StoreBlobsRequest
+	(*StoreBlobsResponse)(nil),                 // 52: com.seed.daemon.v1alpha.StoreBlobsResponse
+	(*SignDataRequest)(nil),                    // 53: com.seed.daemon.v1alpha.SignDataRequest
+	(*SignDataResponse)(nil),                   // 54: com.seed.daemon.v1alpha.SignDataResponse
+	(*AddrInfo)(nil),                           // 55: com.seed.daemon.v1alpha.AddrInfo
+	(*Blob)(nil),                               // 56: com.seed.daemon.v1alpha.Blob
+	(*Info)(nil),                               // 57: com.seed.daemon.v1alpha.Info
+	(*VaultSyncStatus)(nil),                    // 58: com.seed.daemon.v1alpha.VaultSyncStatus
+	(*GetVaultStatusResponse)(nil),             // 59: com.seed.daemon.v1alpha.GetVaultStatusResponse
+	(*Task)(nil),                               // 60: com.seed.daemon.v1alpha.Task
+	(*NamedKey)(nil),                           // 61: com.seed.daemon.v1alpha.NamedKey
+	(*GetDomainRequest)(nil),                   // 62: com.seed.daemon.v1alpha.GetDomainRequest
+	(*ListDomainsRequest)(nil),                 // 63: com.seed.daemon.v1alpha.ListDomainsRequest
+	(*ListDomainsResponse)(nil),                // 64: com.seed.daemon.v1alpha.ListDomainsResponse
+	(*AddDomainRequest)(nil),                   // 65: com.seed.daemon.v1alpha.AddDomainRequest
+	(*RemoveDomainRequest)(nil),                // 66: com.seed.daemon.v1alpha.RemoveDomainRequest
+	(*CheckDomainRequest)(nil),                 // 67: com.seed.daemon.v1alpha.CheckDomainRequest
+	(*DomainInfo)(nil),                         // 68: com.seed.daemon.v1alpha.DomainInfo
+	(*timestamppb.Timestamp)(nil),              // 69: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                      // 70: google.protobuf.Empty
 }
 var file_daemon_v1alpha_daemon_proto_depIdxs = []int32{
-	59, // 0: com.seed.daemon.v1alpha.AuthenticateResponse.expire_time:type_name -> google.protobuf.Timestamp
-	59, // 1: com.seed.daemon.v1alpha.StartVaultConnectionResponse.expire_time:type_name -> google.protobuf.Timestamp
-	59, // 2: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse.expire_time:type_name -> google.protobuf.Timestamp
-	59, // 3: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse.resend_allowed_time:type_name -> google.protobuf.Timestamp
-	51, // 4: com.seed.daemon.v1alpha.ListKeysResponse.keys:type_name -> com.seed.daemon.v1alpha.NamedKey
-	46, // 5: com.seed.daemon.v1alpha.StoreBlobsRequest.blobs:type_name -> com.seed.daemon.v1alpha.Blob
-	0,  // 6: com.seed.daemon.v1alpha.Info.state:type_name -> com.seed.daemon.v1alpha.State
-	59, // 7: com.seed.daemon.v1alpha.Info.start_time:type_name -> google.protobuf.Timestamp
-	50, // 8: com.seed.daemon.v1alpha.Info.tasks:type_name -> com.seed.daemon.v1alpha.Task
-	59, // 9: com.seed.daemon.v1alpha.VaultSyncStatus.last_sync_time:type_name -> google.protobuf.Timestamp
-	1,  // 10: com.seed.daemon.v1alpha.GetVaultStatusResponse.backend_mode:type_name -> com.seed.daemon.v1alpha.VaultBackendMode
-	2,  // 11: com.seed.daemon.v1alpha.GetVaultStatusResponse.connection_status:type_name -> com.seed.daemon.v1alpha.VaultConnectionStatus
-	48, // 12: com.seed.daemon.v1alpha.GetVaultStatusResponse.sync_status:type_name -> com.seed.daemon.v1alpha.VaultSyncStatus
-	3,  // 13: com.seed.daemon.v1alpha.Task.task_name:type_name -> com.seed.daemon.v1alpha.TaskName
-	58, // 14: com.seed.daemon.v1alpha.ListDomainsResponse.domains:type_name -> com.seed.daemon.v1alpha.DomainInfo
-	59, // 15: com.seed.daemon.v1alpha.DomainInfo.last_check:type_name -> google.protobuf.Timestamp
-	59, // 16: com.seed.daemon.v1alpha.DomainInfo.last_success:type_name -> google.protobuf.Timestamp
-	4,  // 17: com.seed.daemon.v1alpha.Daemon.GenMnemonic:input_type -> com.seed.daemon.v1alpha.GenMnemonicRequest
-	9,  // 18: com.seed.daemon.v1alpha.Daemon.RegisterKey:input_type -> com.seed.daemon.v1alpha.RegisterKeyRequest
-	10, // 19: com.seed.daemon.v1alpha.Daemon.ImportKey:input_type -> com.seed.daemon.v1alpha.ImportKeyRequest
-	11, // 20: com.seed.daemon.v1alpha.Daemon.ExportKey:input_type -> com.seed.daemon.v1alpha.ExportKeyRequest
-	12, // 21: com.seed.daemon.v1alpha.Daemon.GetInfo:input_type -> com.seed.daemon.v1alpha.GetInfoRequest
-	7,  // 22: com.seed.daemon.v1alpha.Daemon.Authenticate:input_type -> com.seed.daemon.v1alpha.AuthenticateRequest
-	6,  // 23: com.seed.daemon.v1alpha.Daemon.AuthenticateToSite:input_type -> com.seed.daemon.v1alpha.AuthenticateToSiteRequest
-	13, // 24: com.seed.daemon.v1alpha.Daemon.GetVaultStatus:input_type -> com.seed.daemon.v1alpha.GetVaultStatusRequest
-	14, // 25: com.seed.daemon.v1alpha.Daemon.StartVaultConnection:input_type -> com.seed.daemon.v1alpha.StartVaultConnectionRequest
-	16, // 26: com.seed.daemon.v1alpha.Daemon.DisconnectVault:input_type -> com.seed.daemon.v1alpha.DisconnectVaultRequest
-	17, // 27: com.seed.daemon.v1alpha.Daemon.ForceSync:input_type -> com.seed.daemon.v1alpha.ForceSyncRequest
-	18, // 28: com.seed.daemon.v1alpha.Daemon.GetVaultEmail:input_type -> com.seed.daemon.v1alpha.GetVaultEmailRequest
-	20, // 29: com.seed.daemon.v1alpha.Daemon.GetVaultEmailPrevalidation:input_type -> com.seed.daemon.v1alpha.GetVaultEmailPrevalidationRequest
-	22, // 30: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailStart:input_type -> com.seed.daemon.v1alpha.ChangeVaultEmailStartRequest
-	24, // 31: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailVerify:input_type -> com.seed.daemon.v1alpha.ChangeVaultEmailVerifyRequest
-	26, // 32: com.seed.daemon.v1alpha.Daemon.GetVaultPasswordStatus:input_type -> com.seed.daemon.v1alpha.GetVaultPasswordStatusRequest
-	28, // 33: com.seed.daemon.v1alpha.Daemon.SetVaultMasterPassword:input_type -> com.seed.daemon.v1alpha.SetVaultMasterPasswordRequest
-	30, // 34: com.seed.daemon.v1alpha.Daemon.GetVaultNotificationServer:input_type -> com.seed.daemon.v1alpha.GetVaultNotificationServerRequest
-	32, // 35: com.seed.daemon.v1alpha.Daemon.SetVaultNotificationServer:input_type -> com.seed.daemon.v1alpha.SetVaultNotificationServerRequest
-	34, // 36: com.seed.daemon.v1alpha.Daemon.ForceReindex:input_type -> com.seed.daemon.v1alpha.ForceReindexRequest
-	37, // 37: com.seed.daemon.v1alpha.Daemon.ListKeys:input_type -> com.seed.daemon.v1alpha.ListKeysRequest
-	39, // 38: com.seed.daemon.v1alpha.Daemon.UpdateKey:input_type -> com.seed.daemon.v1alpha.UpdateKeyRequest
-	40, // 39: com.seed.daemon.v1alpha.Daemon.DeleteKey:input_type -> com.seed.daemon.v1alpha.DeleteKeyRequest
-	36, // 40: com.seed.daemon.v1alpha.Daemon.DeleteAllKeys:input_type -> com.seed.daemon.v1alpha.DeleteAllKeysRequest
-	41, // 41: com.seed.daemon.v1alpha.Daemon.StoreBlobs:input_type -> com.seed.daemon.v1alpha.StoreBlobsRequest
-	43, // 42: com.seed.daemon.v1alpha.Daemon.SignData:input_type -> com.seed.daemon.v1alpha.SignDataRequest
-	52, // 43: com.seed.daemon.v1alpha.Daemon.GetDomain:input_type -> com.seed.daemon.v1alpha.GetDomainRequest
-	53, // 44: com.seed.daemon.v1alpha.Daemon.ListDomains:input_type -> com.seed.daemon.v1alpha.ListDomainsRequest
-	55, // 45: com.seed.daemon.v1alpha.Daemon.AddDomain:input_type -> com.seed.daemon.v1alpha.AddDomainRequest
-	56, // 46: com.seed.daemon.v1alpha.Daemon.RemoveDomain:input_type -> com.seed.daemon.v1alpha.RemoveDomainRequest
-	57, // 47: com.seed.daemon.v1alpha.Daemon.CheckDomain:input_type -> com.seed.daemon.v1alpha.CheckDomainRequest
-	5,  // 48: com.seed.daemon.v1alpha.Daemon.GenMnemonic:output_type -> com.seed.daemon.v1alpha.GenMnemonicResponse
-	51, // 49: com.seed.daemon.v1alpha.Daemon.RegisterKey:output_type -> com.seed.daemon.v1alpha.NamedKey
-	51, // 50: com.seed.daemon.v1alpha.Daemon.ImportKey:output_type -> com.seed.daemon.v1alpha.NamedKey
-	60, // 51: com.seed.daemon.v1alpha.Daemon.ExportKey:output_type -> google.protobuf.Empty
-	47, // 52: com.seed.daemon.v1alpha.Daemon.GetInfo:output_type -> com.seed.daemon.v1alpha.Info
-	8,  // 53: com.seed.daemon.v1alpha.Daemon.Authenticate:output_type -> com.seed.daemon.v1alpha.AuthenticateResponse
-	60, // 54: com.seed.daemon.v1alpha.Daemon.AuthenticateToSite:output_type -> google.protobuf.Empty
-	49, // 55: com.seed.daemon.v1alpha.Daemon.GetVaultStatus:output_type -> com.seed.daemon.v1alpha.GetVaultStatusResponse
-	15, // 56: com.seed.daemon.v1alpha.Daemon.StartVaultConnection:output_type -> com.seed.daemon.v1alpha.StartVaultConnectionResponse
-	60, // 57: com.seed.daemon.v1alpha.Daemon.DisconnectVault:output_type -> google.protobuf.Empty
-	60, // 58: com.seed.daemon.v1alpha.Daemon.ForceSync:output_type -> google.protobuf.Empty
-	19, // 59: com.seed.daemon.v1alpha.Daemon.GetVaultEmail:output_type -> com.seed.daemon.v1alpha.GetVaultEmailResponse
-	21, // 60: com.seed.daemon.v1alpha.Daemon.GetVaultEmailPrevalidation:output_type -> com.seed.daemon.v1alpha.GetVaultEmailPrevalidationResponse
-	23, // 61: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailStart:output_type -> com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse
-	25, // 62: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailVerify:output_type -> com.seed.daemon.v1alpha.ChangeVaultEmailVerifyResponse
-	27, // 63: com.seed.daemon.v1alpha.Daemon.GetVaultPasswordStatus:output_type -> com.seed.daemon.v1alpha.GetVaultPasswordStatusResponse
-	29, // 64: com.seed.daemon.v1alpha.Daemon.SetVaultMasterPassword:output_type -> com.seed.daemon.v1alpha.SetVaultMasterPasswordResponse
-	31, // 65: com.seed.daemon.v1alpha.Daemon.GetVaultNotificationServer:output_type -> com.seed.daemon.v1alpha.GetVaultNotificationServerResponse
-	33, // 66: com.seed.daemon.v1alpha.Daemon.SetVaultNotificationServer:output_type -> com.seed.daemon.v1alpha.SetVaultNotificationServerResponse
-	35, // 67: com.seed.daemon.v1alpha.Daemon.ForceReindex:output_type -> com.seed.daemon.v1alpha.ForceReindexResponse
-	38, // 68: com.seed.daemon.v1alpha.Daemon.ListKeys:output_type -> com.seed.daemon.v1alpha.ListKeysResponse
-	51, // 69: com.seed.daemon.v1alpha.Daemon.UpdateKey:output_type -> com.seed.daemon.v1alpha.NamedKey
-	60, // 70: com.seed.daemon.v1alpha.Daemon.DeleteKey:output_type -> google.protobuf.Empty
-	60, // 71: com.seed.daemon.v1alpha.Daemon.DeleteAllKeys:output_type -> google.protobuf.Empty
-	42, // 72: com.seed.daemon.v1alpha.Daemon.StoreBlobs:output_type -> com.seed.daemon.v1alpha.StoreBlobsResponse
-	44, // 73: com.seed.daemon.v1alpha.Daemon.SignData:output_type -> com.seed.daemon.v1alpha.SignDataResponse
-	58, // 74: com.seed.daemon.v1alpha.Daemon.GetDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
-	54, // 75: com.seed.daemon.v1alpha.Daemon.ListDomains:output_type -> com.seed.daemon.v1alpha.ListDomainsResponse
-	58, // 76: com.seed.daemon.v1alpha.Daemon.AddDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
-	60, // 77: com.seed.daemon.v1alpha.Daemon.RemoveDomain:output_type -> google.protobuf.Empty
-	58, // 78: com.seed.daemon.v1alpha.Daemon.CheckDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
-	48, // [48:79] is the sub-list for method output_type
-	17, // [17:48] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	69, // 0: com.seed.daemon.v1alpha.Invite.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 1: com.seed.daemon.v1alpha.StoreInviteResponse.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 2: com.seed.daemon.v1alpha.GetInviteResponse.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 3: com.seed.daemon.v1alpha.AuthenticateResponse.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 4: com.seed.daemon.v1alpha.StartVaultConnectionResponse.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 5: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse.expire_time:type_name -> google.protobuf.Timestamp
+	69, // 6: com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse.resend_allowed_time:type_name -> google.protobuf.Timestamp
+	61, // 7: com.seed.daemon.v1alpha.ListKeysResponse.keys:type_name -> com.seed.daemon.v1alpha.NamedKey
+	56, // 8: com.seed.daemon.v1alpha.StoreBlobsRequest.blobs:type_name -> com.seed.daemon.v1alpha.Blob
+	0,  // 9: com.seed.daemon.v1alpha.Info.state:type_name -> com.seed.daemon.v1alpha.State
+	69, // 10: com.seed.daemon.v1alpha.Info.start_time:type_name -> google.protobuf.Timestamp
+	60, // 11: com.seed.daemon.v1alpha.Info.tasks:type_name -> com.seed.daemon.v1alpha.Task
+	69, // 12: com.seed.daemon.v1alpha.VaultSyncStatus.last_sync_time:type_name -> google.protobuf.Timestamp
+	1,  // 13: com.seed.daemon.v1alpha.GetVaultStatusResponse.backend_mode:type_name -> com.seed.daemon.v1alpha.VaultBackendMode
+	2,  // 14: com.seed.daemon.v1alpha.GetVaultStatusResponse.connection_status:type_name -> com.seed.daemon.v1alpha.VaultConnectionStatus
+	58, // 15: com.seed.daemon.v1alpha.GetVaultStatusResponse.sync_status:type_name -> com.seed.daemon.v1alpha.VaultSyncStatus
+	3,  // 16: com.seed.daemon.v1alpha.Task.task_name:type_name -> com.seed.daemon.v1alpha.TaskName
+	68, // 17: com.seed.daemon.v1alpha.ListDomainsResponse.domains:type_name -> com.seed.daemon.v1alpha.DomainInfo
+	69, // 18: com.seed.daemon.v1alpha.DomainInfo.last_check:type_name -> google.protobuf.Timestamp
+	69, // 19: com.seed.daemon.v1alpha.DomainInfo.last_success:type_name -> google.protobuf.Timestamp
+	4,  // 20: com.seed.daemon.v1alpha.Daemon.GenMnemonic:input_type -> com.seed.daemon.v1alpha.GenMnemonicRequest
+	19, // 21: com.seed.daemon.v1alpha.Daemon.RegisterKey:input_type -> com.seed.daemon.v1alpha.RegisterKeyRequest
+	20, // 22: com.seed.daemon.v1alpha.Daemon.ImportKey:input_type -> com.seed.daemon.v1alpha.ImportKeyRequest
+	21, // 23: com.seed.daemon.v1alpha.Daemon.ExportKey:input_type -> com.seed.daemon.v1alpha.ExportKeyRequest
+	22, // 24: com.seed.daemon.v1alpha.Daemon.GetInfo:input_type -> com.seed.daemon.v1alpha.GetInfoRequest
+	17, // 25: com.seed.daemon.v1alpha.Daemon.Authenticate:input_type -> com.seed.daemon.v1alpha.AuthenticateRequest
+	6,  // 26: com.seed.daemon.v1alpha.Daemon.AuthenticateToSite:input_type -> com.seed.daemon.v1alpha.AuthenticateToSiteRequest
+	7,  // 27: com.seed.daemon.v1alpha.Daemon.CreateInvite:input_type -> com.seed.daemon.v1alpha.CreateInviteRequest
+	9,  // 28: com.seed.daemon.v1alpha.Daemon.AcceptInvite:input_type -> com.seed.daemon.v1alpha.AcceptInviteRequest
+	11, // 29: com.seed.daemon.v1alpha.Daemon.StoreInvite:input_type -> com.seed.daemon.v1alpha.StoreInviteRequest
+	13, // 30: com.seed.daemon.v1alpha.Daemon.GetInvite:input_type -> com.seed.daemon.v1alpha.GetInviteRequest
+	15, // 31: com.seed.daemon.v1alpha.Daemon.RedeemInvite:input_type -> com.seed.daemon.v1alpha.RedeemInviteRequest
+	23, // 32: com.seed.daemon.v1alpha.Daemon.GetVaultStatus:input_type -> com.seed.daemon.v1alpha.GetVaultStatusRequest
+	24, // 33: com.seed.daemon.v1alpha.Daemon.StartVaultConnection:input_type -> com.seed.daemon.v1alpha.StartVaultConnectionRequest
+	26, // 34: com.seed.daemon.v1alpha.Daemon.DisconnectVault:input_type -> com.seed.daemon.v1alpha.DisconnectVaultRequest
+	27, // 35: com.seed.daemon.v1alpha.Daemon.ForceSync:input_type -> com.seed.daemon.v1alpha.ForceSyncRequest
+	28, // 36: com.seed.daemon.v1alpha.Daemon.GetVaultEmail:input_type -> com.seed.daemon.v1alpha.GetVaultEmailRequest
+	30, // 37: com.seed.daemon.v1alpha.Daemon.GetVaultEmailPrevalidation:input_type -> com.seed.daemon.v1alpha.GetVaultEmailPrevalidationRequest
+	32, // 38: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailStart:input_type -> com.seed.daemon.v1alpha.ChangeVaultEmailStartRequest
+	34, // 39: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailVerify:input_type -> com.seed.daemon.v1alpha.ChangeVaultEmailVerifyRequest
+	36, // 40: com.seed.daemon.v1alpha.Daemon.GetVaultPasswordStatus:input_type -> com.seed.daemon.v1alpha.GetVaultPasswordStatusRequest
+	38, // 41: com.seed.daemon.v1alpha.Daemon.SetVaultMasterPassword:input_type -> com.seed.daemon.v1alpha.SetVaultMasterPasswordRequest
+	40, // 42: com.seed.daemon.v1alpha.Daemon.GetVaultNotificationServer:input_type -> com.seed.daemon.v1alpha.GetVaultNotificationServerRequest
+	42, // 43: com.seed.daemon.v1alpha.Daemon.SetVaultNotificationServer:input_type -> com.seed.daemon.v1alpha.SetVaultNotificationServerRequest
+	44, // 44: com.seed.daemon.v1alpha.Daemon.ForceReindex:input_type -> com.seed.daemon.v1alpha.ForceReindexRequest
+	47, // 45: com.seed.daemon.v1alpha.Daemon.ListKeys:input_type -> com.seed.daemon.v1alpha.ListKeysRequest
+	49, // 46: com.seed.daemon.v1alpha.Daemon.UpdateKey:input_type -> com.seed.daemon.v1alpha.UpdateKeyRequest
+	50, // 47: com.seed.daemon.v1alpha.Daemon.DeleteKey:input_type -> com.seed.daemon.v1alpha.DeleteKeyRequest
+	46, // 48: com.seed.daemon.v1alpha.Daemon.DeleteAllKeys:input_type -> com.seed.daemon.v1alpha.DeleteAllKeysRequest
+	51, // 49: com.seed.daemon.v1alpha.Daemon.StoreBlobs:input_type -> com.seed.daemon.v1alpha.StoreBlobsRequest
+	53, // 50: com.seed.daemon.v1alpha.Daemon.SignData:input_type -> com.seed.daemon.v1alpha.SignDataRequest
+	62, // 51: com.seed.daemon.v1alpha.Daemon.GetDomain:input_type -> com.seed.daemon.v1alpha.GetDomainRequest
+	63, // 52: com.seed.daemon.v1alpha.Daemon.ListDomains:input_type -> com.seed.daemon.v1alpha.ListDomainsRequest
+	65, // 53: com.seed.daemon.v1alpha.Daemon.AddDomain:input_type -> com.seed.daemon.v1alpha.AddDomainRequest
+	66, // 54: com.seed.daemon.v1alpha.Daemon.RemoveDomain:input_type -> com.seed.daemon.v1alpha.RemoveDomainRequest
+	67, // 55: com.seed.daemon.v1alpha.Daemon.CheckDomain:input_type -> com.seed.daemon.v1alpha.CheckDomainRequest
+	5,  // 56: com.seed.daemon.v1alpha.Daemon.GenMnemonic:output_type -> com.seed.daemon.v1alpha.GenMnemonicResponse
+	61, // 57: com.seed.daemon.v1alpha.Daemon.RegisterKey:output_type -> com.seed.daemon.v1alpha.NamedKey
+	61, // 58: com.seed.daemon.v1alpha.Daemon.ImportKey:output_type -> com.seed.daemon.v1alpha.NamedKey
+	70, // 59: com.seed.daemon.v1alpha.Daemon.ExportKey:output_type -> google.protobuf.Empty
+	57, // 60: com.seed.daemon.v1alpha.Daemon.GetInfo:output_type -> com.seed.daemon.v1alpha.Info
+	18, // 61: com.seed.daemon.v1alpha.Daemon.Authenticate:output_type -> com.seed.daemon.v1alpha.AuthenticateResponse
+	70, // 62: com.seed.daemon.v1alpha.Daemon.AuthenticateToSite:output_type -> google.protobuf.Empty
+	8,  // 63: com.seed.daemon.v1alpha.Daemon.CreateInvite:output_type -> com.seed.daemon.v1alpha.Invite
+	10, // 64: com.seed.daemon.v1alpha.Daemon.AcceptInvite:output_type -> com.seed.daemon.v1alpha.AcceptInviteResponse
+	12, // 65: com.seed.daemon.v1alpha.Daemon.StoreInvite:output_type -> com.seed.daemon.v1alpha.StoreInviteResponse
+	14, // 66: com.seed.daemon.v1alpha.Daemon.GetInvite:output_type -> com.seed.daemon.v1alpha.GetInviteResponse
+	16, // 67: com.seed.daemon.v1alpha.Daemon.RedeemInvite:output_type -> com.seed.daemon.v1alpha.RedeemInviteResponse
+	59, // 68: com.seed.daemon.v1alpha.Daemon.GetVaultStatus:output_type -> com.seed.daemon.v1alpha.GetVaultStatusResponse
+	25, // 69: com.seed.daemon.v1alpha.Daemon.StartVaultConnection:output_type -> com.seed.daemon.v1alpha.StartVaultConnectionResponse
+	70, // 70: com.seed.daemon.v1alpha.Daemon.DisconnectVault:output_type -> google.protobuf.Empty
+	70, // 71: com.seed.daemon.v1alpha.Daemon.ForceSync:output_type -> google.protobuf.Empty
+	29, // 72: com.seed.daemon.v1alpha.Daemon.GetVaultEmail:output_type -> com.seed.daemon.v1alpha.GetVaultEmailResponse
+	31, // 73: com.seed.daemon.v1alpha.Daemon.GetVaultEmailPrevalidation:output_type -> com.seed.daemon.v1alpha.GetVaultEmailPrevalidationResponse
+	33, // 74: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailStart:output_type -> com.seed.daemon.v1alpha.ChangeVaultEmailStartResponse
+	35, // 75: com.seed.daemon.v1alpha.Daemon.ChangeVaultEmailVerify:output_type -> com.seed.daemon.v1alpha.ChangeVaultEmailVerifyResponse
+	37, // 76: com.seed.daemon.v1alpha.Daemon.GetVaultPasswordStatus:output_type -> com.seed.daemon.v1alpha.GetVaultPasswordStatusResponse
+	39, // 77: com.seed.daemon.v1alpha.Daemon.SetVaultMasterPassword:output_type -> com.seed.daemon.v1alpha.SetVaultMasterPasswordResponse
+	41, // 78: com.seed.daemon.v1alpha.Daemon.GetVaultNotificationServer:output_type -> com.seed.daemon.v1alpha.GetVaultNotificationServerResponse
+	43, // 79: com.seed.daemon.v1alpha.Daemon.SetVaultNotificationServer:output_type -> com.seed.daemon.v1alpha.SetVaultNotificationServerResponse
+	45, // 80: com.seed.daemon.v1alpha.Daemon.ForceReindex:output_type -> com.seed.daemon.v1alpha.ForceReindexResponse
+	48, // 81: com.seed.daemon.v1alpha.Daemon.ListKeys:output_type -> com.seed.daemon.v1alpha.ListKeysResponse
+	61, // 82: com.seed.daemon.v1alpha.Daemon.UpdateKey:output_type -> com.seed.daemon.v1alpha.NamedKey
+	70, // 83: com.seed.daemon.v1alpha.Daemon.DeleteKey:output_type -> google.protobuf.Empty
+	70, // 84: com.seed.daemon.v1alpha.Daemon.DeleteAllKeys:output_type -> google.protobuf.Empty
+	52, // 85: com.seed.daemon.v1alpha.Daemon.StoreBlobs:output_type -> com.seed.daemon.v1alpha.StoreBlobsResponse
+	54, // 86: com.seed.daemon.v1alpha.Daemon.SignData:output_type -> com.seed.daemon.v1alpha.SignDataResponse
+	68, // 87: com.seed.daemon.v1alpha.Daemon.GetDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
+	64, // 88: com.seed.daemon.v1alpha.Daemon.ListDomains:output_type -> com.seed.daemon.v1alpha.ListDomainsResponse
+	68, // 89: com.seed.daemon.v1alpha.Daemon.AddDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
+	70, // 90: com.seed.daemon.v1alpha.Daemon.RemoveDomain:output_type -> google.protobuf.Empty
+	68, // 91: com.seed.daemon.v1alpha.Daemon.CheckDomain:output_type -> com.seed.daemon.v1alpha.DomainInfo
+	56, // [56:92] is the sub-list for method output_type
+	20, // [20:56] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_daemon_v1alpha_daemon_proto_init() }
@@ -3486,7 +4124,7 @@ func file_daemon_v1alpha_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_daemon_v1alpha_daemon_proto_rawDesc), len(file_daemon_v1alpha_daemon_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   55,
+			NumMessages:   65,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

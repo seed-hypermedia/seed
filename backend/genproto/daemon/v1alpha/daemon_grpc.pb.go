@@ -27,6 +27,11 @@ const (
 	Daemon_GetInfo_FullMethodName                    = "/com.seed.daemon.v1alpha.Daemon/GetInfo"
 	Daemon_Authenticate_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/Authenticate"
 	Daemon_AuthenticateToSite_FullMethodName         = "/com.seed.daemon.v1alpha.Daemon/AuthenticateToSite"
+	Daemon_CreateInvite_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/CreateInvite"
+	Daemon_AcceptInvite_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/AcceptInvite"
+	Daemon_StoreInvite_FullMethodName                = "/com.seed.daemon.v1alpha.Daemon/StoreInvite"
+	Daemon_GetInvite_FullMethodName                  = "/com.seed.daemon.v1alpha.Daemon/GetInvite"
+	Daemon_RedeemInvite_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/RedeemInvite"
 	Daemon_GetVaultStatus_FullMethodName             = "/com.seed.daemon.v1alpha.Daemon/GetVaultStatus"
 	Daemon_StartVaultConnection_FullMethodName       = "/com.seed.daemon.v1alpha.Daemon/StartVaultConnection"
 	Daemon_DisconnectVault_FullMethodName            = "/com.seed.daemon.v1alpha.Daemon/DisconnectVault"
@@ -76,6 +81,25 @@ type DaemonClient interface {
 	Authenticate(ctx context.Context, in *AuthenticateRequest, opts ...grpc.CallOption) (*AuthenticateResponse, error)
 	// Introduces a local account to a site peer. Discovery fetches grants and content separately.
 	AuthenticateToSite(ctx context.Context, in *AuthenticateToSiteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Creates a one-time invite link for a space whose key this daemon holds,
+	// and stores the invite on the space's server. Whoever opens the link first
+	// becomes a writer of the whole space, with the owner offline.
+	CreateInvite(ctx context.Context, in *CreateInviteRequest, opts ...grpc.CallOption) (*Invite, error)
+	// Takes an invite link for a local account: redeems the link on the space's
+	// server, signs the grant that makes the account a writer, gives the grant
+	// to the server, and introduces the account to it. It fetches nothing: the
+	// app opens the space afterwards, and ordinary discovery brings its content.
+	// A link is redeemed once. When a call fails after that, calling again with
+	// the same link and account finishes the job.
+	AcceptInvite(ctx context.Context, in *AcceptInviteRequest, opts ...grpc.CallOption) (*AcceptInviteResponse, error)
+	// Keeps an invite on this node until its link is redeemed or it expires.
+	// The server of a space calls it for the space's owner.
+	StoreInvite(ctx context.Context, in *StoreInviteRequest, opts ...grpc.CallOption) (*StoreInviteResponse, error)
+	// Tells which space a stored invite is for and when it expires, and leaves
+	// it waiting. An invite that was redeemed or that expired is not found.
+	GetInvite(ctx context.Context, in *GetInviteRequest, opts ...grpc.CallOption) (*GetInviteResponse, error)
+	// Returns a stored invite and deletes it, so a link works once.
+	RedeemInvite(ctx context.Context, in *RedeemInviteRequest, opts ...grpc.CallOption) (*RedeemInviteResponse, error)
 	// Gets the current local-vault backend and sync status.
 	GetVaultStatus(ctx context.Context, in *GetVaultStatusRequest, opts ...grpc.CallOption) (*GetVaultStatusResponse, error)
 	// Starts a browser-mediated remote vault connection flow.
@@ -204,6 +228,56 @@ func (c *daemonClient) AuthenticateToSite(ctx context.Context, in *AuthenticateT
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Daemon_AuthenticateToSite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) CreateInvite(ctx context.Context, in *CreateInviteRequest, opts ...grpc.CallOption) (*Invite, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Invite)
+	err := c.cc.Invoke(ctx, Daemon_CreateInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) AcceptInvite(ctx context.Context, in *AcceptInviteRequest, opts ...grpc.CallOption) (*AcceptInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcceptInviteResponse)
+	err := c.cc.Invoke(ctx, Daemon_AcceptInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) StoreInvite(ctx context.Context, in *StoreInviteRequest, opts ...grpc.CallOption) (*StoreInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StoreInviteResponse)
+	err := c.cc.Invoke(ctx, Daemon_StoreInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) GetInvite(ctx context.Context, in *GetInviteRequest, opts ...grpc.CallOption) (*GetInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetInviteResponse)
+	err := c.cc.Invoke(ctx, Daemon_GetInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) RedeemInvite(ctx context.Context, in *RedeemInviteRequest, opts ...grpc.CallOption) (*RedeemInviteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RedeemInviteResponse)
+	err := c.cc.Invoke(ctx, Daemon_RedeemInvite_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -473,6 +547,25 @@ type DaemonServer interface {
 	Authenticate(context.Context, *AuthenticateRequest) (*AuthenticateResponse, error)
 	// Introduces a local account to a site peer. Discovery fetches grants and content separately.
 	AuthenticateToSite(context.Context, *AuthenticateToSiteRequest) (*emptypb.Empty, error)
+	// Creates a one-time invite link for a space whose key this daemon holds,
+	// and stores the invite on the space's server. Whoever opens the link first
+	// becomes a writer of the whole space, with the owner offline.
+	CreateInvite(context.Context, *CreateInviteRequest) (*Invite, error)
+	// Takes an invite link for a local account: redeems the link on the space's
+	// server, signs the grant that makes the account a writer, gives the grant
+	// to the server, and introduces the account to it. It fetches nothing: the
+	// app opens the space afterwards, and ordinary discovery brings its content.
+	// A link is redeemed once. When a call fails after that, calling again with
+	// the same link and account finishes the job.
+	AcceptInvite(context.Context, *AcceptInviteRequest) (*AcceptInviteResponse, error)
+	// Keeps an invite on this node until its link is redeemed or it expires.
+	// The server of a space calls it for the space's owner.
+	StoreInvite(context.Context, *StoreInviteRequest) (*StoreInviteResponse, error)
+	// Tells which space a stored invite is for and when it expires, and leaves
+	// it waiting. An invite that was redeemed or that expired is not found.
+	GetInvite(context.Context, *GetInviteRequest) (*GetInviteResponse, error)
+	// Returns a stored invite and deletes it, so a link works once.
+	RedeemInvite(context.Context, *RedeemInviteRequest) (*RedeemInviteResponse, error)
 	// Gets the current local-vault backend and sync status.
 	GetVaultStatus(context.Context, *GetVaultStatusRequest) (*GetVaultStatusResponse, error)
 	// Starts a browser-mediated remote vault connection flow.
@@ -556,6 +649,21 @@ func (UnimplementedDaemonServer) Authenticate(context.Context, *AuthenticateRequ
 }
 func (UnimplementedDaemonServer) AuthenticateToSite(context.Context, *AuthenticateToSiteRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method AuthenticateToSite not implemented")
+}
+func (UnimplementedDaemonServer) CreateInvite(context.Context, *CreateInviteRequest) (*Invite, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateInvite not implemented")
+}
+func (UnimplementedDaemonServer) AcceptInvite(context.Context, *AcceptInviteRequest) (*AcceptInviteResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method AcceptInvite not implemented")
+}
+func (UnimplementedDaemonServer) StoreInvite(context.Context, *StoreInviteRequest) (*StoreInviteResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method StoreInvite not implemented")
+}
+func (UnimplementedDaemonServer) GetInvite(context.Context, *GetInviteRequest) (*GetInviteResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetInvite not implemented")
+}
+func (UnimplementedDaemonServer) RedeemInvite(context.Context, *RedeemInviteRequest) (*RedeemInviteResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RedeemInvite not implemented")
 }
 func (UnimplementedDaemonServer) GetVaultStatus(context.Context, *GetVaultStatusRequest) (*GetVaultStatusResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetVaultStatus not implemented")
@@ -771,6 +879,96 @@ func _Daemon_AuthenticateToSite_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServer).AuthenticateToSite(ctx, req.(*AuthenticateToSiteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_CreateInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).CreateInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_CreateInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).CreateInvite(ctx, req.(*CreateInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_AcceptInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcceptInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).AcceptInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_AcceptInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).AcceptInvite(ctx, req.(*AcceptInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_StoreInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StoreInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).StoreInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_StoreInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).StoreInvite(ctx, req.(*StoreInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_GetInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).GetInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_GetInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).GetInvite(ctx, req.(*GetInviteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_RedeemInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RedeemInviteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).RedeemInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_RedeemInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).RedeemInvite(ctx, req.(*RedeemInviteRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1241,6 +1439,26 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AuthenticateToSite",
 			Handler:    _Daemon_AuthenticateToSite_Handler,
+		},
+		{
+			MethodName: "CreateInvite",
+			Handler:    _Daemon_CreateInvite_Handler,
+		},
+		{
+			MethodName: "AcceptInvite",
+			Handler:    _Daemon_AcceptInvite_Handler,
+		},
+		{
+			MethodName: "StoreInvite",
+			Handler:    _Daemon_StoreInvite_Handler,
+		},
+		{
+			MethodName: "GetInvite",
+			Handler:    _Daemon_GetInvite_Handler,
+		},
+		{
+			MethodName: "RedeemInvite",
+			Handler:    _Daemon_RedeemInvite_Handler,
 		},
 		{
 			MethodName: "GetVaultStatus",

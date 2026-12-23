@@ -48,11 +48,11 @@ export type HMBlob = {
 
 /**
  * Any Blob
- * Any Hypermedia CBOR blob: the discriminated union of the six blob types, tagged on the type field.
- * Any Hypermedia CBOR blob — the union of the six blob types, selected by the `type` tag.
+ * Any Hypermedia CBOR blob: the discriminated union of the seven blob types, tagged on the type field.
+ * Any Hypermedia CBOR blob — the union of the seven blob types, selected by the `type` tag.
  * Schema: hm://hyper.media/blob/any
  */
-export type HMBlobAny = HMChange<HMBlock> | HMRef | HMProfile | HMComment | HMCapability | HMContact
+export type HMBlobAny = HMChange<HMBlock> | HMRef | HMProfile | HMComment | HMCapability | HMInviteGrant | HMContact
 
 /**
  * Block
@@ -1278,6 +1278,27 @@ export type HMExampleWorldDoc = {
  * Schema: hm://hyper.media/hm-url
  */
 export type HMHmUrl = string
+
+/**
+ * Invite Grant
+ * A signed grant that makes one account a writer of a whole space through a one-time invite link, signed by the space, by the link's invite key and by the account that took the link.
+ * A signed grant that makes one account a `WRITER` of a whole space through a one-time invite link.
+ * Schema: hm://hyper.media/invite-grant
+ */
+export type HMInviteGrant = HMBlob & {
+  type?: 'InviteGrant'
+  /** The space the grant is for. */
+  space: HMPrincipal
+  role: 'WRITER'
+  /** Public key of the invite key the space made for one link. */
+  inviteKey: HMPrincipal
+  /** The space's Ed25519 signature over `type`, `space`, `role` and `inviteKey`. */
+  spaceSig: HMBytes
+  /** The account that becomes a writer. */
+  delegate: HMPrincipal
+  /** The invite key's Ed25519 signature over `type`, `space`, `role`, `inviteKey`, `spaceSig` and `delegate`. */
+  inviteSig: HMBytes
+}
 
 /**
  * IPFS URL

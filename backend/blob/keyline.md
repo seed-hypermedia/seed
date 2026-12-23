@@ -1,7 +1,7 @@
 # Seed's Keyline integration
 
 [`areas.go`](areas.go) establishes ownership and area readers. [`authority.go`](authority.go) projects authenticated
-Capability blobs into the same Keyline graph. The graph, stored edges and content index commit or roll back together
+Capability and InviteGrant blobs into the same Keyline graph. The graph, stored edges and content index commit or roll back together
 in the indexing transaction. The store is [`keylinesqlite`](keylinesqlite), Seed's implementation of the port's store contract; its
 tables are defined in `storage/schema.sql` and change through Seed's migrations, like any other table.
 
@@ -33,6 +33,12 @@ For example, Bob writes Alice's whole space and delegates to a browser. The brow
 `area:Alice/private → space:Alice → key:Bob` and stops there. A separate membership grant to the browser key
 would give it access independently. No check needs to know which capabilities produced the paths.
 
+An InviteGrant (`blob_invite_grant.go`) stores what a root WRITER capability stores, through the same helper: Write
+over the root document to the delegate's account, and Write over the membership node to the delegate's key, with
+the same IDs. Their issuer is the space, which signed the invite, and not the blob's signer. The indexer has
+checked the space's and the invite key's signatures by then, and that the signer is the delegate or acts for it.
+A session key that signs a grant for its account gets no membership from it.
+
 The first area establishes ownership of the account, document root and membership before any claim applies, even
 without a Profile or capability. Checks and sync both start at the document scopes from the root down to the requested
 path (`authorityScopes`). They reach the owner's account through the root grant. A child needs its own stored scope
@@ -62,7 +68,7 @@ so claims see the space's visibility and grants even when the send spans transac
 
 ## Rebuilds
 
-A full reindex runs two passes over the blobs table: Profiles and capabilities first, then a flush that retries their
+A full reindex runs two passes over the blobs table: Profiles, capabilities and invite grants first, then a flush that retries their
 delegates' blobs, then every other blob. A reset leaves no blob types, so the first pass checks the top-level type
 of blobs containing the matching CBOR bytes.
 

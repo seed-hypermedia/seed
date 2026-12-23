@@ -55,14 +55,15 @@ These are plain names for the kinds that the signed [blobs](../protocol/blobs.md
 
 These types describe the data that the Hypermedia Network stores, and the documents it builds from that data. [Network blobs](./blobs.md) explains how they fit together.
 
-## The envelope and the six blobs
+## The envelope and the seven blobs
 
 - [Blob](../blob.md) (`blob`): The signed envelope every Hypermedia blob extends, with a type tag, the signer's public key, an Ed25519 signature over the canonical CBOR with the signature zeroed, and a millisecond timestamp.
-- [Any Blob](../blob/any.md) (`blob/any`): Any Hypermedia CBOR blob: the [discriminated union](./discriminated-union.md) of the six blob types, tagged on the type field.
+- [Any Blob](../blob/any.md) (`blob/any`): Any Hypermedia CBOR blob: the [discriminated union](./discriminated-union.md) of the seven blob types, tagged on the type field.
 - [Change](../change.md) (`change`): A signed delta on a document that links the changes it depends on into a causal graph and carries the operations that mutate the document's content and metadata.
 - [Ref](../ref.md) (`ref`): A signed claim, like a Git ref, that a path in a space points at the current head Changes of a document, or that the path is deleted or redirects elsewhere.
 - [Comment](../comment.md) (`comment`): A signed [comment](../protocol/comments.md) on a document version, threaded through threadRoot and replyParent, with a body that is a tree of comment blocks.
 - [Capability](../capability.md) (`capability`): A signed grant from a space owner to another key: a role (WRITER or AGENT), an optional [path scope](../protocol/permissions.md), and nothing that expires or revokes it.
+- [Invite Grant](../invite-grant.md) (`invite-grant`): A signed grant that makes one account a writer of a whole space through a one-time invite link, signed by the space, by the link's invite key and by the account that took the link.
 - [Contact](../contact.md) (`contact`): A public address-book entry: one account's name for another account, with flags that say whether it joined that account's [site](../protocol/sites.md) or follows its profile.
 - [Profile](../profile.md) (`profile`): A [snapshot blob](../protocol/blobs.md) giving an account its display name, avatar and description, or an alias that redirects one key to another; readers merge every profile for an account field by field.
 

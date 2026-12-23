@@ -114,33 +114,69 @@ func projectAuthorityCapability(conn *sqlite.Conn, batch *indexBatch, blobID int
 			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: issuer, Power: keyline.Write, BlobID: blobID,
 		})
 	case RoleWriter:
-		iri, err := NewIRI(capability.Space(), capability.Path)
-		if err != nil {
-			return err
-		}
+		var err error
 
-		facts = append(facts, keyline.Delegation{
-			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: resourceNode(iri), Power: keyline.Write, BlobID: blobID,
-		})
-		if capability.Path != "" {
-			facts = append(facts, resourceOwner(iri, AccountNode(capability.Space())))
-		} else {
-			facts = append(facts, keyline.Delegation{
-				ID: keyline.ID("member:" + id), Issuer: keyNode(capability.Signer), Audience: keyNode(capability.Delegate),
-				Subject: SpaceNode(capability.Space()), Power: keyline.Write, BlobID: blobID,
-			})
+		if facts, err = writerDelegations(id, blobID, capability.Signer, capability.Space(), capability.Path, capability.Delegate); err != nil {
+			return err
 		}
 	default:
 		// Older indexes retained unknown roles without granting them authority.
 		return nil
 	}
 
+	return applyAuthority(conn, batch, capability.Delegate, facts)
+}
+
+// projectAuthorityInviteGrant stores the grants of an InviteGrant whose
+// signatures are already checked: the same ones a root WRITER Capability
+// gives, issued by the space that signed the invite, whoever signed the blob.
+// The invite key gets no node.
+func projectAuthorityInviteGrant(conn *sqlite.Conn, batch *indexBatch, blobID int64, c cid.Cid, grant *InviteGrant) error {
+	if grant.Role != RoleWriter {
+		return nil
+	}
+
+	facts, err := writerDelegations(c.String(), blobID, grant.Space, grant.Space, "", grant.Delegate)
+	if err != nil {
+		return err
+	}
+
+	return applyAuthority(conn, batch, grant.Delegate, facts)
+}
+
+// writerDelegations are the grants that make delegate a WRITER of the
+// resource at path in space: document authority to its account, and for the
+// root also space membership to its signing key. issuer is the key that
+// granted them, whichever blob carries its signature.
+func writerDelegations(id string, blobID int64, issuer, space core.Principal, path string, delegate core.Principal) ([]keyline.Delegation, error) {
+	iri, err := NewIRI(space, path)
+	if err != nil {
+		return nil, err
+	}
+
+	facts := []keyline.Delegation{{
+		ID: keyline.ID(id), Issuer: AccountNode(issuer), Audience: AccountNode(delegate), Subject: resourceNode(iri), Power: keyline.Write, BlobID: blobID,
+	}}
+	if path != "" {
+		facts = append(facts, resourceOwner(iri, AccountNode(space)))
+	} else {
+		facts = append(facts, keyline.Delegation{
+			ID: keyline.ID("member:" + id), Issuer: keyNode(issuer), Audience: keyNode(delegate),
+			Subject: SpaceNode(space), Power: keyline.Write, BlobID: blobID,
+		})
+	}
+
+	return facts, nil
+}
+
+// applyAuthority stores facts and records their new delegate in batch.
+func applyAuthority(conn *sqlite.Conn, batch *indexBatch, delegate core.Principal, facts []keyline.Delegation) error {
 	changed, err := (keylinesqlite.Tx{Conn: conn}).Apply(context.Background(), keyline.Batch{Delegations: facts})
 	if err != nil || !changed {
 		return err
 	}
 
-	batch.authorityDelegates[delegate] = true
+	batch.authorityDelegates[AccountNode(delegate)] = true
 	return nil
 }
 

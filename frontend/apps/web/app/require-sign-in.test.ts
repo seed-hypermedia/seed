@@ -94,6 +94,17 @@ describe('isOpenPath', () => {
     expect(isOpenPath('/hm/api/enterprise-site-url')).toBe(false)
     expect(isOpenPath('/hm/api/enterprise-site-url/anything', 'POST')).toBe(false)
   })
+
+  it('opens storing, looking up and redeeming invite links, which happen with no session', () => {
+    expect(isOpenPath('/hm/api/invites', 'POST')).toBe(true)
+    expect(isOpenPath('/hm/api/invites/AAAAAAAAAAAAAAAAAAAAAA/redeem', 'POST')).toBe(true)
+    expect(isOpenPath('/hm/api/invites/AAAAAAAAAAAAAAAAAAAAAA', 'GET')).toBe(true)
+    expect(isOpenPath('/hm/api/invites/AAAAAAAAAAAAAAAAAAAAAA', 'HEAD')).toBe(true)
+    // There is no list of invites to read.
+    expect(isOpenPath('/hm/api/invites', 'GET')).toBe(false)
+    expect(isOpenPath('/hm/api/invitesx', 'POST')).toBe(false)
+    expect(isOpenPath('/hm/api/invitesx/AAAAAAAAAAAAAAAAAAAAAA', 'GET')).toBe(false)
+  })
 })
 
 describe('safeNextPath', () => {

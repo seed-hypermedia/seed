@@ -2083,14 +2083,16 @@ ${dns} {
 
 	# The sign-in callback stores delegation blobs and looks the account up;
 	# the deploy script creates the organization's space on the first deploy
-	# and republishes its address after a hostname change.
+	# and republishes its address after a hostname change. Desktop apps store
+	# and redeem invite links with no session, and whoever opens a link looks
+	# it up before they are a member.
 	@open_api_post {
 		method POST
-		path /api/PublishBlobs /hm/api/enterprise-bootstrap /hm/api/enterprise-site-url
+		path /api/PublishBlobs /hm/api/enterprise-bootstrap /hm/api/enterprise-site-url /hm/api/invites /hm/api/invites/*
 	}
 	@open_api_get {
 		method GET HEAD
-		path /api/Account
+		path /api/Account /hm/api/invites/*
 	}
 	@open path ${ENTERPRISE_OPEN_PATHS.join(" ")}
 ${notifyOpenBlock(config)}${agentsWebhookBlock(config)}	handle @open_api_post {

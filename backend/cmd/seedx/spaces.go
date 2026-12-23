@@ -107,7 +107,7 @@ var qInspectSpaces = dqb.Str(`
 		SELECT substr(r.iri, 6, instr(substr(r.iri, 6) || '/', '/') - 1) AS space, count(*) AS n
 		FROM structural_blobs sb
 		JOIN resources r ON r.id = sb.resource
-		WHERE sb.type = 'Capability'
+		WHERE sb.type IN ('Capability', 'InviteGrant')
 		GROUP BY space
 	)
 	SELECT

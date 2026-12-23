@@ -74,7 +74,7 @@ export function formatByteSize(size: number): string {
 // CBOR("type") immediately followed by CBOR(<name>), at any nesting depth.
 // A match triggers a strict decode + signature verification whose failure
 // aborts the entire StoreBlobs call with an opaque Internal error.
-const SEED_INDEXED_TYPE_NAMES = ['Comment', 'Change', 'Ref', 'Capability', 'Contact', 'Profile']
+const SEED_INDEXED_TYPE_NAMES = ['Comment', 'Change', 'Ref', 'Capability', 'InviteGrant', 'Contact', 'Profile']
 
 const utf8Encoder = new TextEncoder()
 

@@ -3,10 +3,12 @@ package documents
 import (
 	"context"
 	"seed/backend/api/apitest"
+	"seed/backend/blob"
 	"seed/backend/core/coretest"
 	documents "seed/backend/genproto/documents/v3alpha"
 	pb "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/testutil"
+	"seed/backend/util/cclock"
 	"seed/backend/util/colx"
 	"slices"
 	"testing"
@@ -186,4 +188,66 @@ func TestWriterCollaboratorPermissions(t *testing.T) {
 
 	want := []string{"/workspace", "/workspace/doc1", "/workspace/subfolder/doc2"}
 	require.Equal(t, want, paths, "listed paths must match")
+}
+
+// An account that joined through an invite link shows up where the space's
+// writers are listed, as a writer capability for the whole space.
+func TestCapabilities_ListInviteGrants(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	bob := coretest.NewTester("bob").Account
+	carol := coretest.NewTester("carol").Account
+	invite := coretest.NewTester("david").Account
+	ctx := t.Context()
+	clock := cclock.New()
+
+	older, err := alice.CreateCapability(ctx, &pb.CreateCapabilityRequest{
+		SigningKeyName: "main",
+		Delegate:       carol.PublicKey.String(),
+		Account:        alice.me.Account.String(),
+		Role:           pb.Role_WRITER,
+	})
+	require.NoError(t, err)
+
+	st, err := blob.NewInviteStatement(alice.me.Account, invite.Principal())
+	require.NoError(t, err)
+	grant, err := blob.NewInviteGrant(bob, invite, st, bob.Principal(), clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PlaceLocal(ctx, grant))
+
+	want := &pb.Capability{
+		Id:       grant.CID.String(),
+		Issuer:   alice.me.Account.String(),
+		Delegate: bob.Principal().String(),
+		Account:  alice.me.Account.String(),
+		Role:     pb.Role_WRITER,
+	}
+	check := func(t *testing.T, got *pb.Capability) {
+		t.Helper()
+		require.Equal(t, grant.Decoded.Ts.UnixMilli(), got.CreateTime.AsTime().UnixMilli())
+		got.CreateTime = nil
+		testutil.StructsEqual(want, got).Compare(t, "the grant is listed as a writer capability")
+	}
+
+	for _, path := range []string{"", "/any/path", "*"} {
+		list, err := alice.ListCapabilities(ctx, &pb.ListCapabilitiesRequest{Account: alice.me.Account.String(), Path: path})
+		require.NoError(t, err)
+		require.Len(t, list.Capabilities, 2, "path %q", path)
+		require.Equal(t, older.Id, list.Capabilities[0].Id, "oldest first")
+		check(t, list.Capabilities[1])
+	}
+
+	list, err := alice.ListCapabilitiesForDelegate(ctx, &pb.ListCapabilitiesForDelegateRequest{Delegate: bob.Principal().String()})
+	require.NoError(t, err)
+	require.Len(t, list.Capabilities, 1)
+	check(t, list.Capabilities[0])
+
+	got, err := alice.GetCapability(ctx, &pb.GetCapabilityRequest{Id: grant.CID.String()})
+	require.NoError(t, err)
+	check(t, got)
+
+	fetched, err := alice.GetCapability(ctx, &pb.GetCapabilityRequest{Id: older.Id})
+	require.NoError(t, err)
+	testutil.StructsEqual(older, fetched).Compare(t, "a capability is still fetched as itself")
 }

@@ -26,6 +26,11 @@ import (
 const (
 	// IndexID holds the Profiles and Capabilities live in an area. No parameter.
 	IndexID = "id.1"
+	// IndexInvite holds the InviteGrants live in an area. No parameter. They
+	// have an index of their own and not IndexID's: a node from before the
+	// grants existed keeps one without filing it, so IndexID would never
+	// converge between that node and a newer one.
+	IndexInvite = "invite.1"
 	// IndexDoc holds a document's Refs, the Changes their heads reach, and the
 	// Objects those reach. The parameter is the document's path in its space.
 	IndexDoc = "doc.1"
@@ -358,6 +363,8 @@ func claimIndexKeys(conn *sqlite.Conn, area, blob int64) ([][]byte, error) {
 	switch Type(typ) {
 	case TypeProfile, TypeCapability:
 		return [][]byte{SyncIndexKey(IndexID, "")}, nil
+	case TypeInviteGrant:
+		return [][]byte{SyncIndexKey(IndexInvite, "")}, nil
 	case TypeContact:
 		if inAccount {
 			return [][]byte{SyncIndexKey(IndexContact, "")}, nil

@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AddDomainRequest, AuthenticateRequest, AuthenticateResponse, AuthenticateToSiteRequest, ChangeVaultEmailStartRequest, ChangeVaultEmailStartResponse, ChangeVaultEmailVerifyRequest, ChangeVaultEmailVerifyResponse, CheckDomainRequest, DeleteAllKeysRequest, DeleteKeyRequest, DisconnectVaultRequest, DomainInfo, ExportKeyRequest, ForceReindexRequest, ForceReindexResponse, ForceSyncRequest, GenMnemonicRequest, GenMnemonicResponse, GetDomainRequest, GetInfoRequest, GetVaultEmailPrevalidationRequest, GetVaultEmailPrevalidationResponse, GetVaultEmailRequest, GetVaultEmailResponse, GetVaultNotificationServerRequest, GetVaultNotificationServerResponse, GetVaultPasswordStatusRequest, GetVaultPasswordStatusResponse, GetVaultStatusRequest, GetVaultStatusResponse, ImportKeyRequest, Info, ListDomainsRequest, ListDomainsResponse, ListKeysRequest, ListKeysResponse, NamedKey, RegisterKeyRequest, RemoveDomainRequest, SetVaultMasterPasswordRequest, SetVaultMasterPasswordResponse, SetVaultNotificationServerRequest, SetVaultNotificationServerResponse, SignDataRequest, SignDataResponse, StartVaultConnectionRequest, StartVaultConnectionResponse, StoreBlobsRequest, StoreBlobsResponse, UpdateKeyRequest } from "./daemon_pb";
+import { AcceptInviteRequest, AcceptInviteResponse, AddDomainRequest, AuthenticateRequest, AuthenticateResponse, AuthenticateToSiteRequest, ChangeVaultEmailStartRequest, ChangeVaultEmailStartResponse, ChangeVaultEmailVerifyRequest, ChangeVaultEmailVerifyResponse, CheckDomainRequest, CreateInviteRequest, DeleteAllKeysRequest, DeleteKeyRequest, DisconnectVaultRequest, DomainInfo, ExportKeyRequest, ForceReindexRequest, ForceReindexResponse, ForceSyncRequest, GenMnemonicRequest, GenMnemonicResponse, GetDomainRequest, GetInfoRequest, GetInviteRequest, GetInviteResponse, GetVaultEmailPrevalidationRequest, GetVaultEmailPrevalidationResponse, GetVaultEmailRequest, GetVaultEmailResponse, GetVaultNotificationServerRequest, GetVaultNotificationServerResponse, GetVaultPasswordStatusRequest, GetVaultPasswordStatusResponse, GetVaultStatusRequest, GetVaultStatusResponse, ImportKeyRequest, Info, Invite, ListDomainsRequest, ListDomainsResponse, ListKeysRequest, ListKeysResponse, NamedKey, RedeemInviteRequest, RedeemInviteResponse, RegisterKeyRequest, RemoveDomainRequest, SetVaultMasterPasswordRequest, SetVaultMasterPasswordResponse, SetVaultNotificationServerRequest, SetVaultNotificationServerResponse, SignDataRequest, SignDataResponse, StartVaultConnectionRequest, StartVaultConnectionResponse, StoreBlobsRequest, StoreBlobsResponse, StoreInviteRequest, StoreInviteResponse, UpdateKeyRequest } from "./daemon_pb";
 import { Empty, MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -92,6 +92,70 @@ export const Daemon = {
       name: "AuthenticateToSite",
       I: AuthenticateToSiteRequest,
       O: Empty,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Creates a one-time invite link for a space whose key this daemon holds,
+     * and stores the invite on the space's server. Whoever opens the link first
+     * becomes a writer of the whole space, with the owner offline.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.CreateInvite
+     */
+    createInvite: {
+      name: "CreateInvite",
+      I: CreateInviteRequest,
+      O: Invite,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Takes an invite link for a local account: redeems the link on the space's
+     * server, signs the grant that makes the account a writer, gives the grant
+     * to the server, and introduces the account to it. It fetches nothing: the
+     * app opens the space afterwards, and ordinary discovery brings its content.
+     * A link is redeemed once. When a call fails after that, calling again with
+     * the same link and account finishes the job.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.AcceptInvite
+     */
+    acceptInvite: {
+      name: "AcceptInvite",
+      I: AcceptInviteRequest,
+      O: AcceptInviteResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Keeps an invite on this node until its link is redeemed or it expires.
+     * The server of a space calls it for the space's owner.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.StoreInvite
+     */
+    storeInvite: {
+      name: "StoreInvite",
+      I: StoreInviteRequest,
+      O: StoreInviteResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Tells which space a stored invite is for and when it expires, and leaves
+     * it waiting. An invite that was redeemed or that expired is not found.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.GetInvite
+     */
+    getInvite: {
+      name: "GetInvite",
+      I: GetInviteRequest,
+      O: GetInviteResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Returns a stored invite and deletes it, so a link works once.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.RedeemInvite
+     */
+    redeemInvite: {
+      name: "RedeemInvite",
+      I: RedeemInviteRequest,
+      O: RedeemInviteResponse,
       kind: MethodKind.Unary,
     },
     /**

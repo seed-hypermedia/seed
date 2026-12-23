@@ -37,6 +37,18 @@ export type {
 } from './comment'
 export {contactRecordIdFromBlob, createContact, deleteContact, updateContact} from './contact'
 export type {CreateContactInput, CreateContactResult, DeleteContactInput, UpdateContactInput} from './contact'
+export {
+  createInviteGrant,
+  decodeInviteStatement,
+  INVITE_PATH,
+  InviteError,
+  inviteId,
+  lookupInvite,
+  openInvite,
+  parseInviteLink,
+  redeemInvite,
+} from './invite'
+export type {InviteGrant, InviteInfo, InviteLink, InviteStatement, OpenedInvite, RedeemedInvite} from './invite'
 export {SeedClientError, SeedNetworkError, SeedValidationError} from './errors'
 export {createRedirectRef, createTombstoneRef, createVersionRef} from './ref'
 export {createDocumentBlobs, type CreateDocumentBlobs, type CreateDocumentBlobsInput} from './create-document'
