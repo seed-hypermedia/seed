@@ -76,6 +76,9 @@ import {
   SITE_SERVICE_TOKEN_LENGTH,
   siteServiceTokenFor,
   withSiteNotify,
+  acquireDeployLock,
+  withDeployLock,
+  DEPLOY_LOCK_MAX_AGE_MS,
   composeProfiles,
   notifyHost,
   agentsHost,
@@ -2610,6 +2613,37 @@ describe('enterprise: profile helpers', () => {
     const config = makeTestConfig({notify: true, site_service_token: token})
     expect(redactConfig(config).site_service_token).toBe('****')
     expect(expectedServiceImages(config).map((image) => image.container)).toContain('seed-notify')
+  })
+
+  test('one deploy of a node runs at a time', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'seed-lock-'))
+    try {
+      const first = await acquireDeployLock(dir, {pid: 111, isAlive: () => true})
+      expect('release' in first).toBe(true)
+      // The cron's run finds the lock held and is told by whom.
+      expect(await acquireDeployLock(dir, {pid: 222, isAlive: () => true})).toEqual({heldBy: 111})
+      // Releasing as somebody else leaves the owner's lock in place.
+      const other = await acquireDeployLock(dir, {pid: 222, isAlive: () => false})
+      expect('release' in other).toBe(true)
+      if ('release' in first) await first.release()
+      expect(await acquireDeployLock(dir, {pid: 333, isAlive: () => true})).toEqual({heldBy: 222})
+      if ('release' in other) await other.release()
+
+      // A lock whose process died, or that is too old, is taken over.
+      await acquireDeployLock(dir, {pid: 444, now: () => 0, isAlive: () => true})
+      const late = await acquireDeployLock(dir, {pid: 555, now: () => DEPLOY_LOCK_MAX_AGE_MS + 1, isAlive: () => true})
+      expect('release' in late).toBe(true)
+      if ('release' in late) await late.release()
+
+      const paths = makePaths(dir)
+      const held = await acquireDeployLock(dir, {pid: process.pid})
+      expect(await withDeployLock(paths, async () => 'ran', {wait: false})).toBeUndefined()
+      setTimeout(() => 'release' in held && held.release(), 30)
+      expect(await withDeployLock(paths, async () => 'ran', {wait: true, pollMs: 10})).toBe('ran')
+      expect(await withDeployLock(paths, async () => 'again', {wait: false})).toBe('again')
+    } finally {
+      await rm(dir, {recursive: true, force: true})
+    }
   })
 
   test('deploy --notify turns notify on for an existing site and keeps the rest of its config', () => {
