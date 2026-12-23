@@ -193,10 +193,34 @@ export interface ShellRunner {
   exec(cmd: string, timeoutMs?: number): Promise<{stdout: string; stderr: string}>
 }
 
+/**
+ * Hides the values of secret environment assignments (`SEED_SITE_SERVICE_TOKEN="…"`, `…_PASSWORD=…`, `…_SECRET=…`)
+ * in a command line. A failed command is reported with its whole command line, and compose commands carry the
+ * node's secrets as an env prefix: unredacted, a failed deploy wrote them to the terminal and to deploy.log.
+ */
+export function redactCommandSecrets(text: string): string {
+  return text.replace(/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD)[A-Z0-9_]*=)("(?:[^"\\]|\\.)*"|'[^']*'|\S*)/g, '$1"****"')
+}
+
+function redactError(err: unknown): unknown {
+  if (err instanceof Error) {
+    err.message = redactCommandSecrets(err.message)
+    const withCmd = err as Error & {cmd?: string; spawnargs?: string[]}
+    if (typeof withCmd.cmd === 'string') withCmd.cmd = redactCommandSecrets(withCmd.cmd)
+    if (Array.isArray(withCmd.spawnargs)) withCmd.spawnargs = withCmd.spawnargs.map(redactCommandSecrets)
+    if (err.stack) err.stack = redactCommandSecrets(err.stack)
+  }
+  return err
+}
+
 export function makeShellRunner(): ShellRunner {
   return {
     run(cmd: string): string {
-      return execSync(cmd, {encoding: 'utf-8', timeout: 30_000}).trim()
+      try {
+        return execSync(cmd, {encoding: 'utf-8', timeout: 30_000}).trim()
+      } catch (err) {
+        throw redactError(err)
+      }
     },
     runSafe(cmd: string): string | null {
       try {
@@ -218,7 +242,7 @@ export function makeShellRunner(): ShellRunner {
             const detail = stderr.toString().trim() || stdout.toString().trim()
             if (killed) err.message = `${err.message} (killed after ${Math.round(timeoutMs / 1000)}s timeout)`
             if (detail) err.message = `${err.message}\n${detail}`
-            reject(err)
+            reject(redactError(err))
           } else
             resolve({
               stdout: stdout.toString().trim(),
@@ -643,7 +667,10 @@ export async function readConfig(paths: DeployPaths): Promise<SeedConfig> {
 
 export async function writeConfig(config: SeedConfig, paths: DeployPaths): Promise<void> {
   await mkdir(paths.seedDir, {recursive: true})
-  await writeFile(paths.configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8')
+  // The config holds secrets (the registration secret, the token notify reads private content with, SMTP), so
+  // only its owner reads it. `mode` covers a new file; chmod covers one written before this rule.
+  await writeFile(paths.configPath, JSON.stringify(config, null, 2) + '\n', {encoding: 'utf-8', mode: 0o600})
+  await chmod(paths.configPath, 0o600)
 }
 
 export function generateSecret(length = 10): string {

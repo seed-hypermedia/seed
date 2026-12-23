@@ -941,10 +941,30 @@ function makePaths(seedDir = DEFAULT_SEED_DIR) {
 }
 var DEFAULT_EXEC_TIMEOUT_MS = 120000;
 var IMAGE_PULL_TIMEOUT_MS = 8 * 60000;
+function redactCommandSecrets(text) {
+  return text.replace(/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD)[A-Z0-9_]*=)("(?:[^"\\]|\\.)*"|'[^']*'|\S*)/g, '$1"****"');
+}
+function redactError(err) {
+  if (err instanceof Error) {
+    err.message = redactCommandSecrets(err.message);
+    const withCmd = err;
+    if (typeof withCmd.cmd === "string")
+      withCmd.cmd = redactCommandSecrets(withCmd.cmd);
+    if (Array.isArray(withCmd.spawnargs))
+      withCmd.spawnargs = withCmd.spawnargs.map(redactCommandSecrets);
+    if (err.stack)
+      err.stack = redactCommandSecrets(err.stack);
+  }
+  return err;
+}
 function makeShellRunner() {
   return {
     run(cmd2) {
-      return execSync(cmd2, { encoding: "utf-8", timeout: 30000 }).trim();
+      try {
+        return execSync(cmd2, { encoding: "utf-8", timeout: 30000 }).trim();
+      } catch (err) {
+        throw redactError(err);
+      }
     },
     runSafe(cmd2) {
       try {
@@ -964,7 +984,7 @@ function makeShellRunner() {
             if (detail)
               err.message = `${err.message}
 ${detail}`;
-            reject(err);
+            reject(redactError(err));
           } else
             resolve({
               stdout: stdout.toString().trim(),
@@ -1154,7 +1174,8 @@ async function readConfig(paths) {
 async function writeConfig(config, paths) {
   await mkdir(paths.seedDir, { recursive: true });
   await writeFile(paths.configPath, JSON.stringify(config, null, 2) + `
-`, "utf-8");
+`, { encoding: "utf-8", mode: 384 });
+  await chmod(paths.configPath, 384);
 }
 function generateSecret(length = 10) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -4356,6 +4377,7 @@ export {
   removeLegacyAutoupdaters,
   redirectHostnames,
   redactConfig,
+  redactCommandSecrets,
   readConfig,
   printHelp,
   parseWebEnv,
