@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"seed/backend/blob/keylinesqlite"
-	"seed/backend/core"
 	"seed/backend/ipfs"
 	"seed/backend/keyline"
 	"seed/backend/util/dqb"
@@ -313,8 +312,8 @@ func (b *blockStore) get(ctx context.Context, conn *sqlite.Conn, c cid.Cid, serv
 				return nil, err
 			}
 			if privateRes.ID != 0 && !privateRes.IsPublic {
-				if caller, ok := GetAuthenticatedCaller(ctx); ok {
-					allowed, err := dbBlobCanCallerAccess(conn, privateRes.ID, caller)
+				if caller, ok := CallerNodes(ctx); ok {
+					allowed, err := dbBlobCanCallerAccess(conn, privateRes.ID, caller...)
 					if err != nil {
 						return nil, err
 					}
@@ -387,7 +386,7 @@ func (b *blockStore) getSize(ctx context.Context, conn *sqlite.Conn, c cid.Cid, 
 		return res, nil
 	}
 
-	caller, ok := GetAuthenticatedCaller(ctx)
+	caller, ok := CallerNodes(ctx)
 	if !ok {
 		return res, nil
 	}
@@ -400,7 +399,7 @@ func (b *blockStore) getSize(ctx context.Context, conn *sqlite.Conn, c cid.Cid, 
 		return res, nil
 	}
 
-	allowed, err := dbBlobCanCallerAccess(conn, privateRes.BlobsID, caller)
+	allowed, err := dbBlobCanCallerAccess(conn, privateRes.BlobsID, caller...)
 	if err != nil {
 		return blobsGetSizeResult{}, err
 	}
@@ -732,7 +731,7 @@ func dbBlobsGet(conn *sqlite.Conn, blobsMultihash []byte, serverMode bool) (dbBl
 
 // dbBlobCanCallerAccess reports whether the caller reads an area where the
 // blob is live.
-func dbBlobCanCallerAccess(conn *sqlite.Conn, blobID int64, caller core.Principal) (ok bool, err error) {
+func dbBlobCanCallerAccess(conn *sqlite.Conn, blobID int64, callers ...keyline.Node) (ok bool, err error) {
 	// Keyline reads need a transaction.
 	release := sqlitex.Save(conn)
 	defer release(&err)
@@ -748,9 +747,11 @@ func dbBlobCanCallerAccess(conn *sqlite.Conn, blobID int64, caller core.Principa
 
 	tx := keylinesqlite.Tx{Conn: conn}
 	for _, n := range nodes {
-		ok, err := tx.Allows(context.Background(), n, keyNode(caller), keyline.Read)
-		if err != nil || ok {
-			return ok, err
+		for _, caller := range callers {
+			ok, err := tx.Allows(context.Background(), n, caller, keyline.Read)
+			if err != nil || ok {
+				return ok, err
+			}
 		}
 	}
 

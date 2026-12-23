@@ -128,7 +128,7 @@ A browser identity is an Ed25519 key pair. WebCrypto makes it in a form that can
 | `SEED_REQUIRE_SIGN_IN` | Members only: every page needs a signed-in member. See the [enterprise node](../operate/enterprise-node.md). |
 | `SEED_UPSTREAM_API_URL` | A public node, such as `https://hyper.media`. The site asks it for documents of spaces that its own daemon does not hold. An enterprise node uses it. |
 
-The `/hm/notifications` page signs its requests in the browser with the session key. It talks to the notify service that the vault named at sign-in, and not to `NOTIFY_SERVICE_HOST`. [The notify API](../build/notify-api.md) explains how every client finds its notify service. [Notify](./notify.md) describes the signed inbox and the older unsigned email form. <!-- id:hOOFd3e2 -->
+The notifications of a signed-in visitor are requested in the browser, signed with the session key. On a site they come from the notify service the site advertises (`NOTIFY_SERVICE_HOST`); on a gateway, from the service the vault named at sign-in. A session key reads no private content, so the web app shows no notifications about it. [The notify API](../build/notify-api.md) explains how every client finds its notify service. [Notify](./notify.md) describes the signed inbox and the older unsigned email form. <!-- id:hOOFd3e2 -->
 
 # Running it
 

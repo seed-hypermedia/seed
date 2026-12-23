@@ -23,6 +23,7 @@ const (
 	AccessControl_ListCapabilitiesForDelegate_FullMethodName = "/com.seed.documents.v3alpha.AccessControl/ListCapabilitiesForDelegate"
 	AccessControl_CreateCapability_FullMethodName            = "/com.seed.documents.v3alpha.AccessControl/CreateCapability"
 	AccessControl_GetCapability_FullMethodName               = "/com.seed.documents.v3alpha.AccessControl/GetCapability"
+	AccessControl_CheckBlobReaders_FullMethodName            = "/com.seed.documents.v3alpha.AccessControl/CheckBlobReaders"
 )
 
 // AccessControlClient is the client API for AccessControl service.
@@ -39,6 +40,12 @@ type AccessControlClient interface {
 	CreateCapability(ctx context.Context, in *CreateCapabilityRequest, opts ...grpc.CallOption) (*Capability, error)
 	// Get a single capability by ID.
 	GetCapability(ctx context.Context, in *GetCapabilityRequest, opts ...grpc.CallOption) (*Capability, error)
+	// Reports who reads a blob this node holds: whether everyone does, and which
+	// of the given accounts do. A blob is read by those who read an area where
+	// it is live. A node in server mode answers only a caller that reads the
+	// blob itself, and reports the blob as not found to anyone else, since the
+	// readers of a closed blob are the private members of its space.
+	CheckBlobReaders(ctx context.Context, in *CheckBlobReadersRequest, opts ...grpc.CallOption) (*CheckBlobReadersResponse, error)
 }
 
 type accessControlClient struct {
@@ -89,6 +96,16 @@ func (c *accessControlClient) GetCapability(ctx context.Context, in *GetCapabili
 	return out, nil
 }
 
+func (c *accessControlClient) CheckBlobReaders(ctx context.Context, in *CheckBlobReadersRequest, opts ...grpc.CallOption) (*CheckBlobReadersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckBlobReadersResponse)
+	err := c.cc.Invoke(ctx, AccessControl_CheckBlobReaders_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccessControlServer is the server API for AccessControl service.
 // All implementations should embed UnimplementedAccessControlServer
 // for forward compatibility.
@@ -103,6 +120,12 @@ type AccessControlServer interface {
 	CreateCapability(context.Context, *CreateCapabilityRequest) (*Capability, error)
 	// Get a single capability by ID.
 	GetCapability(context.Context, *GetCapabilityRequest) (*Capability, error)
+	// Reports who reads a blob this node holds: whether everyone does, and which
+	// of the given accounts do. A blob is read by those who read an area where
+	// it is live. A node in server mode answers only a caller that reads the
+	// blob itself, and reports the blob as not found to anyone else, since the
+	// readers of a closed blob are the private members of its space.
+	CheckBlobReaders(context.Context, *CheckBlobReadersRequest) (*CheckBlobReadersResponse, error)
 }
 
 // UnimplementedAccessControlServer should be embedded to have
@@ -123,6 +146,9 @@ func (UnimplementedAccessControlServer) CreateCapability(context.Context, *Creat
 }
 func (UnimplementedAccessControlServer) GetCapability(context.Context, *GetCapabilityRequest) (*Capability, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetCapability not implemented")
+}
+func (UnimplementedAccessControlServer) CheckBlobReaders(context.Context, *CheckBlobReadersRequest) (*CheckBlobReadersResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CheckBlobReaders not implemented")
 }
 func (UnimplementedAccessControlServer) testEmbeddedByValue() {}
 
@@ -216,6 +242,24 @@ func _AccessControl_GetCapability_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AccessControl_CheckBlobReaders_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckBlobReadersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessControlServer).CheckBlobReaders(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccessControl_CheckBlobReaders_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessControlServer).CheckBlobReaders(ctx, req.(*CheckBlobReadersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AccessControl_ServiceDesc is the grpc.ServiceDesc for AccessControl service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -238,6 +282,10 @@ var AccessControl_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetCapability",
 			Handler:    _AccessControl_GetCapability_Handler,
+		},
+		{
+			MethodName: "CheckBlobReaders",
+			Handler:    _AccessControl_CheckBlobReaders_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

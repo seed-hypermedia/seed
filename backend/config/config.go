@@ -27,6 +27,30 @@ type Base struct {
 	VaultMemorySecrets bool   // If set, the vault keeps its secrets in memory instead of the OS keychain (for testing)
 	// APIAllowedOrigins adds exact browser origins for default-mode HTTP access.
 	APIAllowedOrigins string
+	// SiteServiceToken is a secret shared with the services deployed beside
+	// this node, such as notify. A request that carries it as a bearer token
+	// reads what this node reads as a site server. Server mode only.
+	SiteServiceToken string
+}
+
+// MinSiteServiceTokenLen is the shortest SiteServiceToken a node accepts.
+const MinSiteServiceTokenLen = 32
+
+// Validate checks the values that flags alone can't.
+func (c Base) Validate() error {
+	if c.SiteServiceToken == "" {
+		return nil
+	}
+
+	if !c.ServerMode {
+		return fmt.Errorf("site-service-token needs server-mode: outside server mode local callers already read everything")
+	}
+
+	if len(c.SiteServiceToken) < MinSiteServiceTokenLen {
+		return fmt.Errorf("site-service-token must be at least %d characters", MinSiteServiceTokenLen)
+	}
+
+	return nil
 }
 
 // Default returns the default configuration.
@@ -44,6 +68,7 @@ func (c *Base) BindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.LogLevel, "log-level", c.LogLevel, "Log verbosity debug | info | warning | error")
 	fs.BoolVar(&c.ServerMode, "server-mode", c.ServerMode, "Trust deployment networking for API access; restrict private reads to authorized callers")
 	fs.StringVar(&c.APIAllowedOrigins, "api.allowed-origins", c.APIAllowedOrigins, "Trusted browser origins, comma-separated (default mode only)")
+	fs.StringVar(&c.SiteServiceToken, "site-service-token", c.SiteServiceToken, "Secret shared with this deployment's own services (notify): a request bearing it reads as the site server (server mode only)")
 	fs.StringVar(&c.KeystoreDir, "keystore-dir", c.KeystoreDir, "Directory for file-based keystore (insecure, for testing only)")
 	fs.BoolVar(&c.VaultMemorySecrets, "vault-memory-secrets", c.VaultMemorySecrets, "Keep vault secrets in memory instead of the OS keychain, keys don't survive a restart (for testing only)")
 }

@@ -14,6 +14,7 @@ import (
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/hmnet/syncing"
+	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/attrkey"
@@ -3407,6 +3408,11 @@ func (srv *Server) canReadPrivate(ctx context.Context, account core.Principal, p
 		return true, nil
 	}
 
+	// A service of this deployment reads the spaces this node is the site server of.
+	if domains, ok := blob.GetSiteServerCaller(ctx); ok {
+		return srv.idx.CanRead(ctx, blob.Area{Space: account, Kind: blob.AreaPrivate}, domains...)
+	}
+
 	caller, ok := blob.GetAuthenticatedCaller(ctx)
 	if !ok {
 		return false, nil
@@ -3424,6 +3430,10 @@ func (srv *Server) canReadPrivateConn(ctx context.Context, conn *sqlite.Conn, ac
 		return true, nil
 	}
 
+	if domains, ok := blob.GetSiteServerCaller(ctx); ok {
+		return siteServerReadsSpace(conn, account, domains)
+	}
+
 	caller, ok := blob.GetAuthenticatedCaller(ctx)
 	if !ok {
 		return false, nil
@@ -3439,6 +3449,16 @@ func (srv *Server) canReadPrivateConn(ctx context.Context, conn *sqlite.Conn, ac
 	}
 
 	return blob.IsValidWriterInDB(conn, iri, caller)
+}
+
+// siteServerReadsSpace reports whether one of the domains is the space's
+// server, which reads its default and private areas.
+func siteServerReadsSpace(conn *sqlite.Conn, space core.Principal, domains []keyline.Node) (ok bool, err error) {
+	// Keyline reads need a transaction.
+	release := sqlitex.Save(conn)
+	defer release(&err)
+
+	return blob.CanReadInDB(conn, blob.Area{Space: space, Kind: blob.AreaPrivate}, domains...)
 }
 
 func (srv *Server) shouldFilterPrivate(ctx context.Context, account core.Principal, path string) (bool, error) {

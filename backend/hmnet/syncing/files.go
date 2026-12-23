@@ -55,12 +55,12 @@ func (s *Service) FetchBlock(ctx context.Context, c cid.Cid) (blocks.Block, erro
 		}
 
 		if !open && blob.IsServerMode(ctx) {
-			caller, ok := blob.GetAuthenticatedCaller(ctx)
+			caller, ok := blob.CallerNodes(ctx)
 			if !ok {
 				continue
 			}
 
-			reads, err := s.index.CanRead(ctx, a, blob.KeyNode(caller))
+			reads, err := s.index.CanRead(ctx, a, caller...)
 			if err != nil {
 				return nil, err
 			}

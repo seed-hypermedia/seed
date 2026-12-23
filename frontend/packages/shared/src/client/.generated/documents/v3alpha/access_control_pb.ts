@@ -223,6 +223,105 @@ export class ListCapabilitiesForDelegateRequest extends Message<ListCapabilities
 }
 
 /**
+ * Request to check who reads a blob.
+ *
+ * @generated from message com.seed.documents.v3alpha.CheckBlobReadersRequest
+ */
+export class CheckBlobReadersRequest extends Message<CheckBlobReadersRequest> {
+  /**
+   * Required. CID of the blob, such as a Comment, a Ref or a Change.
+   *
+   * @generated from field: string cid = 1;
+   */
+  cid = "";
+
+  /**
+   * Optional. Accounts to check.
+   *
+   * @generated from field: repeated string accounts = 2;
+   */
+  accounts: string[] = [];
+
+  constructor(data?: PartialMessage<CheckBlobReadersRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.CheckBlobReadersRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "cid", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "accounts", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CheckBlobReadersRequest {
+    return new CheckBlobReadersRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CheckBlobReadersRequest {
+    return new CheckBlobReadersRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CheckBlobReadersRequest {
+    return new CheckBlobReadersRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CheckBlobReadersRequest | PlainMessage<CheckBlobReadersRequest> | undefined, b: CheckBlobReadersRequest | PlainMessage<CheckBlobReadersRequest> | undefined): boolean {
+    return proto3.util.equals(CheckBlobReadersRequest, a, b);
+  }
+}
+
+/**
+ * Response with the readers of a blob.
+ *
+ * @generated from message com.seed.documents.v3alpha.CheckBlobReadersResponse
+ */
+export class CheckBlobReadersResponse extends Message<CheckBlobReadersResponse> {
+  /**
+   * Whether everyone reads the blob.
+   *
+   * @generated from field: bool open = 1;
+   */
+  open = false;
+
+  /**
+   * The accounts of the request that read the blob, spelled as in the request.
+   * When the blob is open these are all of them.
+   *
+   * @generated from field: repeated string readers = 2;
+   */
+  readers: string[] = [];
+
+  constructor(data?: PartialMessage<CheckBlobReadersResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.CheckBlobReadersResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "open", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "readers", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CheckBlobReadersResponse {
+    return new CheckBlobReadersResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CheckBlobReadersResponse {
+    return new CheckBlobReadersResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CheckBlobReadersResponse {
+    return new CheckBlobReadersResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CheckBlobReadersResponse | PlainMessage<CheckBlobReadersResponse> | undefined, b: CheckBlobReadersResponse | PlainMessage<CheckBlobReadersResponse> | undefined): boolean {
+    return proto3.util.equals(CheckBlobReadersResponse, a, b);
+  }
+}
+
+/**
  * Request to create a new capability.
  *
  * @generated from message com.seed.documents.v3alpha.CreateCapabilityRequest

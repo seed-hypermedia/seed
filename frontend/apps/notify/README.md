@@ -143,6 +143,24 @@ Email links are built in [`../emails/notify-links.ts`](../emails/notify-links.ts
 - one-click unsubscribe: [`./app/routes/unsubscribe.ts`](./app/routes/unsubscribe.ts)
 - the settings page itself (`/hm/email-notifications?token=`) is served by the web app
 
+## Private Content
+
+The notifications of a space come from that space's own server. A site's own notify service is given
+`SEED_SITE_SERVICE_TOKEN` (the daemon's `-site-service-token`), sends it on every daemon request (`app/daemon-auth.ts`),
+and then reads the private content of the spaces its site serves. The hosted service has no token and sees public
+content only.
+
+With the token set, `email-notifier.ts` asks the daemon about every feed event (`app/event-access.ts`,
+`CheckBlobReaders`) and, for a closed event:
+
+- keeps only recipients the daemon says may read the blob, and drops email-only site subscriptions;
+- adds inbox rows for the members the event names even if they never registered here;
+- saves the row with `private: true`, which `routes/notifications.ts` returns only to the account's own key;
+- sends `createPrivateActivityEmail`: the space's name and a link to the space, no author, title or text.
+
+`app/space-notify-service.ts` makes a service step back for a space whose site advertises a different notify service.
+The snapshot's `emailEnabled` tells clients whether this server sends email at all.
+
 ## Tests
 
 `pnpm test` runs vitest for the suites that mock the database, then `bun test` for `*.bun.test.ts`, which open a real

@@ -862,7 +862,7 @@ var be = async (s, n) => {
 };
 
 // deploy.ts
-import { readFile, writeFile, mkdir, access, chmod } from "fs/promises";
+import { readFile, writeFile, mkdir, access, stat, chmod, rm } from "fs/promises";
 import { execSync, exec as execCb } from "child_process";
 import { createHash, randomBytes } from "crypto";
 import { homedir } from "os";
@@ -941,10 +941,30 @@ function makePaths(seedDir = DEFAULT_SEED_DIR) {
 }
 var DEFAULT_EXEC_TIMEOUT_MS = 120000;
 var IMAGE_PULL_TIMEOUT_MS = 8 * 60000;
+function redactCommandSecrets(text) {
+  return text.replace(/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD)[A-Z0-9_]*=)("(?:[^"\\]|\\.)*"|'[^']*'|\S*)/g, '$1"****"');
+}
+function redactError(err) {
+  if (err instanceof Error) {
+    err.message = redactCommandSecrets(err.message);
+    const withCmd = err;
+    if (typeof withCmd.cmd === "string")
+      withCmd.cmd = redactCommandSecrets(withCmd.cmd);
+    if (Array.isArray(withCmd.spawnargs))
+      withCmd.spawnargs = withCmd.spawnargs.map(redactCommandSecrets);
+    if (err.stack)
+      err.stack = redactCommandSecrets(err.stack);
+  }
+  return err;
+}
 function makeShellRunner() {
   return {
     run(cmd2) {
-      return execSync(cmd2, { encoding: "utf-8", timeout: 30000 }).trim();
+      try {
+        return execSync(cmd2, { encoding: "utf-8", timeout: 30000 }).trim();
+      } catch (err) {
+        throw redactError(err);
+      }
     },
     runSafe(cmd2) {
       try {
@@ -964,7 +984,7 @@ function makeShellRunner() {
             if (detail)
               err.message = `${err.message}
 ${detail}`;
-            reject(err);
+            reject(redactError(err));
           } else
             resolve({
               stdout: stdout.toString().trim(),
@@ -1002,7 +1022,7 @@ function isEnterprise(config) {
 }
 function composeProfiles(config) {
   const profiles = [];
-  if (isEnterprise(config) && config.notify)
+  if (config.notify)
     profiles.push("notify");
   if (config.agents)
     profiles.push("agents");
@@ -1011,9 +1031,21 @@ function composeProfiles(config) {
   return profiles;
 }
 function notifyHost(config) {
-  if (!isEnterprise(config))
-    return NOTIFY_SERVICE_HOST;
-  return config.notify ? `https://${extractDns(config.domain)}${NOTIFY_API_PATH}` : "";
+  if (config.notify)
+    return `https://${extractDns(config.domain)}${NOTIFY_API_PATH}`;
+  return isEnterprise(config) ? "" : NOTIFY_SERVICE_HOST;
+}
+var SITE_SERVICE_TOKEN_LENGTH = 48;
+function withSiteNotify(existing, notify, env = process.env) {
+  return {
+    ...existing,
+    notify,
+    site_service_token: siteServiceTokenFor(notify, existing),
+    smtp: (notify ? smtpFromEnv(env) : undefined) ?? existing.smtp
+  };
+}
+function siteServiceTokenFor(notify, existing) {
+  return existing?.site_service_token ?? (notify ? generateSecret(SITE_SERVICE_TOKEN_LENGTH) : undefined);
 }
 function agentsHost(config) {
   if (!config.agents)
@@ -1142,7 +1174,8 @@ async function readConfig(paths) {
 async function writeConfig(config, paths) {
   await mkdir(paths.seedDir, { recursive: true });
   await writeFile(paths.configPath, JSON.stringify(config, null, 2) + `
-`, "utf-8");
+`, { encoding: "utf-8", mode: 384 });
+  await chmod(paths.configPath, 384);
 }
 function generateSecret(length = 10) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -1622,6 +1655,10 @@ async function runFreshWizard(paths, existing, advanced = false) {
       message: "Run the agents service? (served at <your domain>/hm/api/apps; calls model providers)",
       initialValue: existing?.agents ?? false
     }),
+    notify: () => me({
+      message: "Run the notify service? (notifications for this site come from this server; needed for private spaces)",
+      initialValue: existing ? existing.notify ?? false : true
+    }),
     email: () => ue({
       message: "Contact email (optional) \u2014 lets us notify you about security updates. Not shared publicly.",
       placeholder: existing ? existing.email || undefined : "you@example.com",
@@ -1660,6 +1697,11 @@ async function runFreshWizard(paths, existing, advanced = false) {
     gateway: answers.gateway,
     agents: answers.agents,
     agents_kvm: answers.agents ? existing?.agents_kvm ?? false : false,
+    notify: answers.notify,
+    site_service_token: siteServiceTokenFor(answers.notify, existing),
+    smtp: existing?.smtp,
+    email_relay_url: existing?.email_relay_url,
+    email_relay_token: existing?.email_relay_token,
     last_script_run: existing?.last_script_run ?? ""
   };
   const userFields = [
@@ -1670,6 +1712,7 @@ async function runFreshWizard(paths, existing, advanced = false) {
     ["web_image", config.web_image || "(default)"],
     ["site_image", config.site_image || "(default)"],
     ["log_level", config.compose_envs.LOG_LEVEL],
+    ["notify", String(config.notify ?? false)],
     ["gateway", String(config.gateway)],
     ["agents", String(config.agents)]
   ];
@@ -1682,7 +1725,8 @@ async function runFreshWizard(paths, existing, advanced = false) {
     site_image: existing.site_image || "(default)",
     log_level: existing.compose_envs?.LOG_LEVEL ?? "info",
     gateway: String(existing.gateway),
-    agents: String(existing.agents ?? false)
+    agents: String(existing.agents ?? false),
+    notify: String(existing.notify ?? false)
   } : undefined;
   const summary = userFields.map(([k3, v3]) => {
     if (oldFields && String(v3) !== String(oldFields[k3] ?? "")) {
@@ -1804,6 +1848,7 @@ function buildEnterpriseConfig(answers, existing) {
     vault_admin_secret: existing?.vault_admin_secret ?? generateSecret(VAULT_ADMIN_SECRET_LENGTH),
     session_secret: existing?.session_secret ?? generateSecret(SESSION_SECRET_LENGTH),
     service_secret: existing?.service_secret ?? generateSecret(SESSION_SECRET_LENGTH),
+    site_service_token: siteServiceTokenFor(answers.notify, existing),
     notify: answers.notify,
     smtp: answers.notify ? answers.smtp : existing?.smtp ?? undefined,
     email_relay_url: relay?.url || undefined,
@@ -2141,6 +2186,13 @@ function generateCaddyfile(config) {
 
 reverse_proxy @agentsroute seed-agents:3050
 ` : "";
+  const notify = config.notify ? `
+@notifyroute {
+	path ${NOTIFY_PROXY_PATHS.join(" ")}
+}
+
+reverse_proxy @notifyroute seed-notify:3000
+` : "";
   return `{$SEED_SITE_HOSTNAME}
 
 encode zstd gzip
@@ -2152,7 +2204,7 @@ encode zstd gzip
 reverse_proxy /.metrics* grafana:{$SEED_SITE_MONITORING_PORT:3001}
 
 reverse_proxy @ipfsroute seed-daemon:{$SEED_SITE_BACKEND_GRPCWEB_PORT:56001}
-${agents}
+${agents}${notify}
 reverse_proxy * seed-web:{$SEED_SITE_LOCAL_PORT:3000}
 `;
 }
@@ -2161,11 +2213,10 @@ function sha256(content) {
 }
 function requiredContainers(config) {
   const names = ["seed-proxy", "seed-web", "seed-daemon"];
-  if (config && isEnterprise(config)) {
+  if (config && isEnterprise(config))
     names.push("seed-vault");
-    if (config.notify)
-      names.push("seed-notify");
-  }
+  if (config?.notify)
+    names.push("seed-notify");
   if (config?.agents)
     names.push("seed-agents");
   return names;
@@ -2268,9 +2319,9 @@ function expectedServiceImages(config) {
   ];
   if (isEnterprise(config)) {
     images.push({ container: "seed-vault", expectedImage: `seedhypermedia/vault:${tag}` });
-    if (config.notify)
-      images.push({ container: "seed-notify", expectedImage: `seedhypermedia/notify:${tag}` });
   }
+  if (config.notify)
+    images.push({ container: "seed-notify", expectedImage: `seedhypermedia/notify:${tag}` });
   if (config.agents)
     images.push({ container: "seed-agents", expectedImage: `seedhypermedia/agents:${tag}` });
   return images;
@@ -2376,6 +2427,17 @@ function buildComposeEnv(config, paths) {
     NOTIFY_SERVICE_HOST: notifyHost(config),
     SEED_SITE_MONITORING_WORKDIR: join(paths.seedDir, "monitoring")
   };
+  if (config.notify) {
+    vars.SEED_SITE_SERVICE_TOKEN = config.site_service_token ?? "";
+    vars.SEED_NOTIFY_HOST = notifyHost(config);
+    vars.SEED_SMTP_HOST = config.smtp?.host ?? "";
+    vars.SEED_SMTP_PORT = config.smtp?.port ? String(config.smtp.port) : "587";
+    vars.SEED_SMTP_USER = config.smtp?.user ?? "";
+    vars.SEED_SMTP_PASSWORD = config.smtp?.password ?? "";
+    vars.SEED_SMTP_SENDER = config.smtp?.sender ?? "";
+    vars.SEED_EMAIL_RELAY_URL = config.email_relay_url ?? "";
+    vars.SEED_EMAIL_RELAY_TOKEN = config.email_relay_token ?? "";
+  }
   if (config.web_image) {
     vars.SEED_WEB_IMAGE = config.web_image;
   }
@@ -2424,8 +2486,11 @@ function getWorkspaceDirs(paths, config) {
   ];
   if (config && isEnterprise(config)) {
     dirs.push(join(paths.seedDir, "vault"), join(paths.seedDir, "notify"), join(paths.seedDir, "agents"));
-  } else if (config?.agents) {
-    dirs.push(join(paths.seedDir, "agents"));
+  } else {
+    if (config?.agents)
+      dirs.push(join(paths.seedDir, "agents"));
+    if (config?.notify)
+      dirs.push(join(paths.seedDir, "notify"));
   }
   return dirs;
 }
@@ -2967,6 +3032,7 @@ function printHelp() {
     `  seed-deploy --profile enterprise       First-time setup of a private Enterprise node`,
     `  seed-deploy upgrade                    Update deploy script`,
     `  seed-deploy deploy --reconfigure       Change node configuration`,
+    `  seed-deploy deploy --notify            Run this site's own notify service (private spaces need it)`,
     `  seed-deploy stop                       Teardown containers`,
     `  seed-deploy doctor                     Check node health`,
     `  seed-deploy secret                     Print registration secret`,
@@ -3073,6 +3139,14 @@ async function cmdDeploy(paths, shell, reconfigure = false, advanced = false, pr
       await setActiveNode(paths, shell, config2);
       return;
     }
+    if ((existing.profile ?? "site") === "site" && headless.notify !== undefined && !reconfigure && !advanced) {
+      const config2 = withSiteNotify(existing, headless.notify);
+      await writeConfig(config2, paths);
+      log(headless.notify ? `Notify service on: this site serves its own notifications at ${notifyHost(config2)}.` : "Notify service off: this site uses the hosted notify service.");
+      await deploy(config2, paths, shell, false, bootstrap);
+      await setActiveNode(paths, shell, config2);
+      return;
+    }
     if ((reconfigure || advanced) && interactive) {
       const config2 = await runWizardFor(profile, paths, existing, advanced, bootstrap);
       await deploy(config2, paths, shell, takeoverApproved, bootstrap, existing.domain);
@@ -3110,6 +3184,74 @@ ${MANAGE_HINT}`);
   await setActiveNode(paths, shell, config);
   fe(`Setup complete! Your Seed node is running.
 ${MANAGE_HINT}`);
+}
+var DEPLOY_LOCK_MAX_AGE_MS = 30 * 60 * 1000;
+async function acquireDeployLock(seedDir, opts = {}) {
+  const lockPath = join(seedDir, ".deploy.lock");
+  const pid = opts.pid ?? process.pid;
+  const now = opts.now ?? Date.now;
+  const isAlive = opts.isAlive ?? ((other) => {
+    try {
+      process.kill(other, 0);
+      return true;
+    } catch (err) {
+      return err.code === "EPERM";
+    }
+  });
+  for (let attempt = 0;attempt < 2; attempt++) {
+    try {
+      await writeFile(lockPath, `${pid} ${now()}
+`, { flag: "wx" });
+      return {
+        release: async () => {
+          const current = await readFile(lockPath, "utf8").catch(() => "");
+          if (current.startsWith(`${pid} `))
+            await rm(lockPath, { force: true });
+        }
+      };
+    } catch (err) {
+      if (err.code !== "EEXIST")
+        throw err;
+    }
+    const [holder, since] = (await readFile(lockPath, "utf8").catch(() => "")).trim().split(" ").map(Number);
+    const stale = !holder || !since || now() - since > DEPLOY_LOCK_MAX_AGE_MS || !isAlive(holder);
+    if (!stale)
+      return { heldBy: holder };
+    await rm(lockPath, { force: true });
+  }
+  return { heldBy: 0 };
+}
+async function withDeployLock(paths, run, opts = { wait: false }) {
+  if (!await stat(paths.seedDir).catch(() => null))
+    return run();
+  const deadline = Date.now() + (opts.waitMs ?? 10 * 60 * 1000);
+  let announced = false;
+  for (;; ) {
+    let lock;
+    try {
+      lock = await acquireDeployLock(paths.seedDir);
+    } catch {
+      return run();
+    }
+    if ("release" in lock) {
+      try {
+        return await run();
+      } finally {
+        await lock.release();
+      }
+    }
+    if (!opts.wait || Date.now() > deadline) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); not starting a second one.`);
+      if (opts.wait)
+        throw new Error("Another deploy of this node is still running. Try again in a few minutes.");
+      return;
+    }
+    if (!announced) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); waiting for it to finish...`);
+      announced = true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 3000));
+  }
 }
 async function cmdUpgrade(paths) {
   let deployUrl;
@@ -3174,11 +3316,9 @@ Configuration:`);
       console.log(`  Web image:   ${config.web_image}`);
     if (config.site_image)
       console.log(`  Site image:  ${config.site_image}`);
-    if (enterprise) {
-      console.log(`  Notify:      ${config.notify ? notifyHost(config) : "No"}`);
-    } else {
+    console.log(`  Notify:      ${notifyHost(config) || "No"}${config.notify || enterprise ? "" : " (hosted)"}`);
+    if (!enterprise)
       console.log(`  Gateway:     ${config.gateway ? "Yes" : "No"}`);
-    }
     console.log(`  Agents:      ${config.agents ? `${agentsHost(config)}${config.agents_kvm ? " (kvm)" : ""}` : "No"}`);
     console.log(`  Config:      ${paths.configPath}`);
     for (const warning of configWarnings(config)) {
@@ -3528,6 +3668,8 @@ function redactConfig(config) {
     redacted.session_secret = "****";
   if (config.service_secret)
     redacted.service_secret = "****";
+  if (config.site_service_token)
+    redacted.site_service_token = "****";
   if (config.smtp?.password)
     redacted.smtp = { ...config.smtp, password: "****" };
   if (config.email_relay_token)
@@ -4164,7 +4306,11 @@ async function main() {
       console.log(VERSION);
       return;
     case "deploy":
-      return cmdDeploy(paths, shell, reconfigure, advanced, profile, headless);
+      return withDeployLock(paths, () => cmdDeploy(paths, shell, reconfigure, advanced, profile, headless), {
+        wait: !!process.stdout.isTTY || reconfigure || headless.notify !== undefined || !!headless.hostname
+      }).then(() => {
+        return;
+      });
     case "upgrade":
       return cmdUpgrade(paths);
     case "stop":
@@ -4207,12 +4353,15 @@ if (import.meta.main) {
 }
 export {
   writeConfig,
+  withSiteNotify,
+  withDeployLock,
   validateDockerImageTag,
   validateDockerImageRef,
   takeOverHost,
   stopStackByProject,
   smtpFromEnv,
   siteUrlCheck,
+  siteServiceTokenFor,
   shellQuote,
   sha256,
   setupCron,
@@ -4228,6 +4377,7 @@ export {
   removeLegacyAutoupdaters,
   redirectHostnames,
   redactConfig,
+  redactCommandSecrets,
   readConfig,
   printHelp,
   parseWebEnv,
@@ -4296,8 +4446,10 @@ export {
   assertNoForeignStack,
   appsPublicUrl,
   agentsHost,
+  acquireDeployLock,
   VERSION,
   VAULT_ADMIN_SECRET_LENGTH,
+  SITE_SERVICE_TOKEN_LENGTH,
   SESSION_SECRET_LENGTH,
   SESSION_CHECK_URI,
   SEED_PUBLISHED_PORTS,
@@ -4318,6 +4470,7 @@ export {
   DEV_DEPLOY_SCRIPT_URL,
   DEPLOY_SCRIPT_PATH,
   DEPLOY_PROFILES,
+  DEPLOY_LOCK_MAX_AGE_MS,
   DEFAULT_UPSTREAM_API_URL,
   DEFAULT_SEED_DIR,
   DEFAULT_REPO_URL,

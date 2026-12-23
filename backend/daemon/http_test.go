@@ -9,6 +9,7 @@ import (
 	"seed/backend/config"
 	"seed/backend/core/coretest"
 	"seed/backend/hmnet"
+	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/cleanup"
 	"strings"
@@ -390,4 +391,50 @@ func TestPutBlob_ServerMode_RefAfterItsChange(t *testing.T) {
 	theft := must.Do2(blob.NewRef(bob, 0, secret.CID, bob.Principal(), "/stolen", []cid.Cid{secret.CID}, ts, blob.VisibilityDefault))
 	upload(t, must.Do2(blob.LocalArea(theft)), theft)
 	require.Equal(t, http.StatusNotFound, serveBlobDAGJSON(t, get, secret.CID.String()).Code, "another space's private Change stays private")
+}
+
+type fixedDomains []keyline.Node
+
+func (d fixedDomains) ServedDomains(context.Context) ([]keyline.Node, error) { return d, nil }
+
+// A request that carries the deployment's site service token reads as the
+// site server. Without a configured token nothing matches, so the header goes
+// to the ordinary bearer check.
+func TestAuthContextMiddlewareSiteServiceToken(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+
+	domains := fixedDomains{blob.DomainNode("example.org")}
+
+	var got []keyline.Node
+	var isService bool
+
+	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, isService = blob.GetSiteServerCaller(r.Context())
+	})
+
+	serve := func(service siteService, header string) *httptest.ResponseRecorder {
+		got, isService = nil, false
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if header != "" {
+			req.Header.Set("Authorization", header)
+		}
+
+		rec := httptest.NewRecorder()
+		// A nil auth server is fine: these requests never reach the bearer check.
+		authContextMiddleware(nil, service)(next).ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := serve(siteService{token: token, domains: domains}, "Bearer "+token)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.True(t, isService)
+	require.Equal(t, []keyline.Node(domains), got)
+
+	serve(siteService{token: token, domains: domains}, "")
+	require.False(t, isService, "no header is an anonymous caller")
+
+	require.False(t, siteService{}.matches(""), "an unset token matches nothing")
+	require.False(t, siteService{token: token}.matches(token+"x"))
+	require.False(t, siteService{}.matches(token))
 }

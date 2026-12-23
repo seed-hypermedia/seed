@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { Capability, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
+import { Capability, CheckBlobReadersRequest, CheckBlobReadersResponse, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -56,6 +56,21 @@ export const AccessControl = {
       name: "GetCapability",
       I: GetCapabilityRequest,
       O: Capability,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Reports who reads a blob this node holds: whether everyone does, and which
+     * of the given accounts do. A blob is read by those who read an area where
+     * it is live. A node in server mode answers only a caller that reads the
+     * blob itself, and reports the blob as not found to anyone else, since the
+     * readers of a closed blob are the private members of its space.
+     *
+     * @generated from rpc com.seed.documents.v3alpha.AccessControl.CheckBlobReaders
+     */
+    checkBlobReaders: {
+      name: "CheckBlobReaders",
+      I: CheckBlobReadersRequest,
+      O: CheckBlobReadersResponse,
       kind: MethodKind.Unary,
     },
   }

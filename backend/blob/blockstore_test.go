@@ -124,11 +124,11 @@ func TestBlobCanCallerAccessFollowsAreaReaders(t *testing.T) {
 	imageBlob, err := dbBlobsGet(conn, image.Cid().Hash(), false)
 	require.NoError(t, err)
 
-	allowed, err := dbBlobCanCallerAccess(conn, imageBlob.ID, bob.Principal())
+	allowed, err := dbBlobCanCallerAccess(conn, imageBlob.ID, keyNode(bob.Principal()))
 	require.NoError(t, err)
 	require.True(t, allowed, "a member reads the private area")
 
-	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, carol.Principal())
+	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, keyNode(carol.Principal()))
 	require.NoError(t, err)
 	require.False(t, allowed, "a stranger doesn't")
 }

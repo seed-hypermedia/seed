@@ -33,6 +33,11 @@ export type NotificationReadState = {
 
 /** Full notification state snapshot returned by the notify service. */
 export type NotificationStateSnapshot = {
+  /**
+   * Whether this notify service can send email at all. Absent from services older than the field, which all send
+   * email, so read it with `notifyServiceSendsEmail`.
+   */
+  emailEnabled?: boolean
   accountId: string
   inbox: NotificationInboxPage
   config: NotificationConfigState
@@ -239,4 +244,9 @@ export function reduceNotificationStateActions(
   actions: NotificationMutationAction[],
 ): NotificationStateSnapshot {
   return actions.reduce((currentState, action) => reduceNotificationState(currentState, action), state)
+}
+
+/** Whether the notify service behind a snapshot sends email. An app shows email settings only when it does. */
+export function notifyServiceSendsEmail(snapshot: Pick<NotificationStateSnapshot, 'emailEnabled'> | null | undefined) {
+  return snapshot?.emailEnabled !== false
 }

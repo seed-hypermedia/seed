@@ -73,6 +73,13 @@ import {
   describePullFailure,
   composeFileName,
   isEnterprise,
+  SITE_SERVICE_TOKEN_LENGTH,
+  siteServiceTokenFor,
+  withSiteNotify,
+  redactCommandSecrets,
+  acquireDeployLock,
+  withDeployLock,
+  DEPLOY_LOCK_MAX_AGE_MS,
   composeProfiles,
   notifyHost,
   agentsHost,
@@ -621,6 +628,19 @@ describe('buildComposeEnv', () => {
     expect(env).toContain('SEED_SITE_MONITORING_WORKDIR="/opt/seed/monitoring"')
   })
 
+  test('a node that runs notify shares the site service token with its daemon', () => {
+    const off = buildComposeEnv(makeTestConfig(), makePaths())
+    expect(off).not.toContain('SEED_SITE_SERVICE_TOKEN')
+    expect(off).toContain('NOTIFY_SERVICE_HOST="https://hyper.media/hm/api/notify"')
+
+    const token = 'x'.repeat(48)
+    const on = buildComposeEnv(makeTestConfig({notify: true, site_service_token: token}), makePaths())
+    expect(on).toContain(`SEED_SITE_SERVICE_TOKEN="${token}"`)
+    expect(on).toContain('NOTIFY_SERVICE_HOST="https://node1.seed.run/hm/api/notify"')
+    expect(on).toContain('SEED_NOTIFY_HOST="https://node1.seed.run/hm/api/notify"')
+    expect(on).toContain('COMPOSE_PROFILES="notify"')
+  })
+
   test('testnet flips lightning URL and testnet name', () => {
     const env = buildComposeEnv(makeTestConfig({testnet: true}), makePaths())
     expect(env).toContain(`SEED_LIGHTNING_URL="${LIGHTNING_URL_TESTNET}"`)
@@ -786,6 +806,36 @@ describe('config read/write/exists', () => {
     await mkdir(paths.seedDir, {recursive: true})
     await writeFile(paths.configPath, 'not json', 'utf-8')
     await expect(readConfig(paths)).rejects.toThrow()
+  })
+
+  test('a failed command is reported without the secrets on its command line', async () => {
+    const line =
+      'Command failed: SEED_SITE_DNS="example.org" SEED_SITE_SERVICE_TOKEN="abc123" SEED_SMTP_PASSWORD="p w" ' +
+      "SEED_VAULT_ADMIN_SECRET='x y' SEED_EMAIL_RELAY_TOKEN=bare docker compose up -d"
+    const redacted = redactCommandSecrets(line)
+    for (const secret of ['abc123', 'p w', 'x y', 'bare']) expect(redacted).not.toContain(secret)
+    expect(redacted).toContain('SEED_SITE_DNS="example.org"')
+    expect(redacted).toContain('SEED_SITE_SERVICE_TOKEN="****"')
+    expect(redacted).toContain('docker compose up -d')
+
+    const shell = makeShellRunner()
+    const failing = 'SEED_SITE_SERVICE_TOKEN="topsecretvalue" sh -c "echo broken >&2; exit 3"'
+    await expect(shell.exec(failing)).rejects.toThrow('broken')
+    const error = await shell.exec(failing).catch((err) => err)
+    expect(String(error) + error.stack + JSON.stringify(error)).not.toContain('topsecretvalue')
+    expect(() => shell.run(failing)).toThrow()
+    try {
+      shell.run(failing)
+    } catch (err) {
+      expect(String(err) + (err as Error).stack + JSON.stringify(err)).not.toContain('topsecretvalue')
+    }
+  })
+
+  test('config.json is readable by its owner only', async () => {
+    const paths = makePaths(tmpDir)
+    await writeFile(paths.configPath, '{}', {mode: 0o644})
+    await writeConfig(makeTestConfig(), paths)
+    expect((await stat(paths.configPath)).mode & 0o777).toBe(0o600)
   })
 
   test('config preserves all SeedConfig fields', async () => {
@@ -2525,10 +2575,10 @@ describe('enterprise: profile helpers', () => {
     expect(notifyHost(makeEnterpriseConfig({notify: true}))).toBe('https://example.org/hm/api/notify')
     expect(agentsHost(makeEnterpriseConfig())).toBe('')
     expect(agentsHost(makeEnterpriseConfig({agents: true}))).toBe('https://example.org/hm/api/apps')
-    // The site profile keeps the hosted notify service, now on hyper.media itself.
+    // A site node advertises the hosted notify service until it runs its own.
     expect(NOTIFY_SERVICE_HOST).toBe('https://hyper.media/hm/api/notify')
     expect(notifyHost(makeTestConfig())).toBe(NOTIFY_SERVICE_HOST)
-    expect(notifyHost(makeTestConfig({notify: true}))).toBe(NOTIFY_SERVICE_HOST)
+    expect(notifyHost(makeTestConfig({notify: true}))).toBe('https://node1.seed.run/hm/api/notify')
     expect(agentsHost(makeTestConfig())).toBe('')
     expect(agentsHost(makeTestConfig({agents: true}))).toBe('https://node1.seed.run/hm/api/apps')
   })
@@ -2541,9 +2591,14 @@ describe('enterprise: profile helpers', () => {
       'agents',
       'metrics',
     ])
-    // Site nodes never run notify; agents and metrics are optional.
-    expect(composeProfiles(makeTestConfig({notify: true, metrics: true}))).toEqual(['metrics'])
-    expect(composeProfiles(makeTestConfig({notify: true, agents: true, metrics: true}))).toEqual(['agents', 'metrics'])
+    // Site nodes run notify, agents and metrics when asked.
+    expect(composeProfiles(makeTestConfig({metrics: true}))).toEqual(['metrics'])
+    expect(composeProfiles(makeTestConfig({notify: true, metrics: true}))).toEqual(['notify', 'metrics'])
+    expect(composeProfiles(makeTestConfig({notify: true, agents: true, metrics: true}))).toEqual([
+      'notify',
+      'agents',
+      'metrics',
+    ])
   })
 
   test('required containers grow with the enabled services', () => {
@@ -2564,6 +2619,92 @@ describe('enterprise: profile helpers', () => {
       'seed-daemon',
       'seed-agents',
     ])
+    expect(requiredContainers(makeTestConfig({notify: true}))).toEqual([
+      'seed-proxy',
+      'seed-web',
+      'seed-daemon',
+      'seed-notify',
+    ])
+  })
+
+  test('a site node that runs notify routes it, shares a token with its daemon and hides the token', () => {
+    expect(generateCaddyfile(makeTestConfig())).not.toContain('seed-notify')
+    const caddy = generateCaddyfile(makeTestConfig({notify: true}))
+    expect(caddy).toContain('reverse_proxy @notifyroute seed-notify:3000')
+    expect(caddy).toContain('/hm/api/notify/*')
+    // The catch-all stays last, so the notify paths are not swallowed by the web app.
+    expect(caddy.indexOf('@notifyroute')).toBeLessThan(caddy.indexOf('reverse_proxy * seed-web'))
+
+    expect(siteServiceTokenFor(false)).toBeUndefined()
+    const token = siteServiceTokenFor(true)!
+    expect(token).toHaveLength(SITE_SERVICE_TOKEN_LENGTH)
+    expect(siteServiceTokenFor(true, {site_service_token: token})).toBe(token)
+    expect(siteServiceTokenFor(false, {site_service_token: token})).toBe(token)
+
+    const config = makeTestConfig({notify: true, site_service_token: token})
+    expect(redactConfig(config).site_service_token).toBe('****')
+    expect(expectedServiceImages(config).map((image) => image.container)).toContain('seed-notify')
+  })
+
+  test('one deploy of a node runs at a time', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'seed-lock-'))
+    try {
+      const first = await acquireDeployLock(dir, {pid: 111, isAlive: () => true})
+      expect('release' in first).toBe(true)
+      // The cron's run finds the lock held and is told by whom.
+      expect(await acquireDeployLock(dir, {pid: 222, isAlive: () => true})).toEqual({heldBy: 111})
+      // Releasing as somebody else leaves the owner's lock in place.
+      const other = await acquireDeployLock(dir, {pid: 222, isAlive: () => false})
+      expect('release' in other).toBe(true)
+      if ('release' in first) await first.release()
+      expect(await acquireDeployLock(dir, {pid: 333, isAlive: () => true})).toEqual({heldBy: 222})
+      if ('release' in other) await other.release()
+
+      // A lock whose process died, or that is too old, is taken over.
+      await acquireDeployLock(dir, {pid: 444, now: () => 0, isAlive: () => true})
+      const late = await acquireDeployLock(dir, {pid: 555, now: () => DEPLOY_LOCK_MAX_AGE_MS + 1, isAlive: () => true})
+      expect('release' in late).toBe(true)
+      if ('release' in late) await late.release()
+
+      const paths = makePaths(dir)
+      const held = await acquireDeployLock(dir, {pid: process.pid})
+      expect(await withDeployLock(paths, async () => 'ran', {wait: false})).toBeUndefined()
+      setTimeout(() => 'release' in held && held.release(), 30)
+      expect(await withDeployLock(paths, async () => 'ran', {wait: true, pollMs: 10})).toBe('ran')
+      expect(await withDeployLock(paths, async () => 'again', {wait: false})).toBe('again')
+    } finally {
+      await rm(dir, {recursive: true, force: true})
+    }
+  })
+
+  test('deploy --notify turns notify on for an existing site and keeps the rest of its config', () => {
+    const existing = makeTestConfig({agents: true})
+    const on = withSiteNotify(existing, true, {})
+    expect(on.notify).toBe(true)
+    expect(on.site_service_token).toHaveLength(SITE_SERVICE_TOKEN_LENGTH)
+    const kept: SeedConfig = {...on, notify: existing.notify, site_service_token: existing.site_service_token}
+    expect(kept).toEqual(existing)
+    expect(composeProfiles(on)).toContain('notify')
+
+    // Running it again changes nothing: the daemon and notify keep the token they share.
+    expect(withSiteNotify(on, true, {})).toEqual(on)
+
+    // An SMTP account in the environment is stored; none leaves what was there.
+    const smtpEnv = {
+      SEED_SMTP_HOST: 'smtp.example.org',
+      SEED_SMTP_USER: 'u',
+      SEED_SMTP_PASSWORD: 'p',
+      SEED_SMTP_SENDER: 's',
+    }
+    expect(withSiteNotify(existing, true, smtpEnv).smtp?.host).toBe('smtp.example.org')
+    expect(withSiteNotify({...on, smtp: {host: 'kept', user: '', password: '', sender: ''}}, true, {}).smtp?.host).toBe(
+      'kept',
+    )
+
+    const off = withSiteNotify(on, false, {})
+    expect(off.notify).toBe(false)
+    expect(composeProfiles(off)).not.toContain('notify')
+    expect(notifyHost(off)).toBe(NOTIFY_SERVICE_HOST)
   })
 
   test('expected images include vault, and notify/agents when enabled', () => {

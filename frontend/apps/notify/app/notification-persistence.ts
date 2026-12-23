@@ -2,8 +2,16 @@ import type {Notification} from '@shm/emails/notifier'
 import type {NotificationPayload} from '@shm/shared/models/notification-payload'
 import {insertNotificationsBatch} from './db'
 
-export function notificationToPayload(notif: Notification, eventId: string, eventAtMs: number): NotificationPayload {
+export function notificationToPayload(
+  notif: Notification,
+  eventId: string,
+  eventAtMs: number,
+  opts: {closed?: boolean} = {},
+): NotificationPayload {
   const base = {
+    // Marks rows about content only the private members of the space read; `notificationVisibleToSigner`
+    // decides who gets them back.
+    ...(opts.closed ? {private: true as const} : {}),
     feedEventId: eventId,
     eventAtMs,
     threadRoot: 'comment' in notif ? notif.comment?.threadRoot || null : null,
@@ -142,6 +150,7 @@ type CollectedInboxNotification = {
   notif: Notification
   eventId: string
   eventAtMs: number
+  closed?: boolean
 }
 
 export function persistNotificationsForInboxAccounts(collected: CollectedInboxNotification[]): boolean[] {
@@ -151,7 +160,7 @@ export function persistNotificationsForInboxAccounts(collected: CollectedInboxNo
 
   for (const [index, entry] of collected.entries()) {
     if (!entry.eventId) continue
-    const payload = notificationToPayload(entry.notif, entry.eventId, entry.eventAtMs)
+    const payload = notificationToPayload(entry.notif, entry.eventId, entry.eventAtMs, {closed: entry.closed})
     indices.push(index)
     items.push({
       accountId: entry.accountId,
