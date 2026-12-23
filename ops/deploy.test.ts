@@ -76,6 +76,7 @@ import {
   SITE_SERVICE_TOKEN_LENGTH,
   siteServiceTokenFor,
   withSiteNotify,
+  redactCommandSecrets,
   acquireDeployLock,
   withDeployLock,
   DEPLOY_LOCK_MAX_AGE_MS,
@@ -805,6 +806,36 @@ describe('config read/write/exists', () => {
     await mkdir(paths.seedDir, {recursive: true})
     await writeFile(paths.configPath, 'not json', 'utf-8')
     await expect(readConfig(paths)).rejects.toThrow()
+  })
+
+  test('a failed command is reported without the secrets on its command line', async () => {
+    const line =
+      'Command failed: SEED_SITE_DNS="example.org" SEED_SITE_SERVICE_TOKEN="abc123" SEED_SMTP_PASSWORD="p w" ' +
+      "SEED_VAULT_ADMIN_SECRET='x y' SEED_EMAIL_RELAY_TOKEN=bare docker compose up -d"
+    const redacted = redactCommandSecrets(line)
+    for (const secret of ['abc123', 'p w', 'x y', 'bare']) expect(redacted).not.toContain(secret)
+    expect(redacted).toContain('SEED_SITE_DNS="example.org"')
+    expect(redacted).toContain('SEED_SITE_SERVICE_TOKEN="****"')
+    expect(redacted).toContain('docker compose up -d')
+
+    const shell = makeShellRunner()
+    const failing = 'SEED_SITE_SERVICE_TOKEN="topsecretvalue" sh -c "echo broken >&2; exit 3"'
+    await expect(shell.exec(failing)).rejects.toThrow('broken')
+    const error = await shell.exec(failing).catch((err) => err)
+    expect(String(error) + error.stack + JSON.stringify(error)).not.toContain('topsecretvalue')
+    expect(() => shell.run(failing)).toThrow()
+    try {
+      shell.run(failing)
+    } catch (err) {
+      expect(String(err) + (err as Error).stack + JSON.stringify(err)).not.toContain('topsecretvalue')
+    }
+  })
+
+  test('config.json is readable by its owner only', async () => {
+    const paths = makePaths(tmpDir)
+    await writeFile(paths.configPath, '{}', {mode: 0o644})
+    await writeConfig(makeTestConfig(), paths)
+    expect((await stat(paths.configPath)).mode & 0o777).toBe(0o600)
   })
 
   test('config preserves all SeedConfig fields', async () => {
