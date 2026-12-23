@@ -436,6 +436,24 @@ export function notifyHost(config: SeedConfig): string {
 /** Length of the generated site service token; the daemon refuses one shorter than 32. */
 export const SITE_SERVICE_TOKEN_LENGTH = 48
 
+/**
+ * An existing site node with its own notify service switched on or off, for `seed-deploy deploy --notify`: the one
+ * command that moves a site from the hosted notify service to its own. Everything else in the config is kept. An
+ * SMTP account in the environment (SEED_SMTP_*) is stored with it; without one the service keeps inboxes only.
+ */
+export function withSiteNotify(
+  existing: SeedConfig,
+  notify: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): SeedConfig {
+  return {
+    ...existing,
+    notify,
+    site_service_token: siteServiceTokenFor(notify, existing),
+    smtp: (notify ? smtpFromEnv(env) : undefined) ?? existing.smtp,
+  }
+}
+
 /** The token a node's daemon and notify service share: kept when there is one, made when notify needs one. */
 export function siteServiceTokenFor(notify: boolean, existing?: Pick<SeedConfig, 'site_service_token'>) {
   return existing?.site_service_token ?? (notify ? generateSecret(SITE_SERVICE_TOKEN_LENGTH) : undefined)
@@ -3248,6 +3266,7 @@ export function printHelp(): void {
     `  seed-deploy --profile enterprise       First-time setup of a private Enterprise node`,
     `  seed-deploy upgrade                    Update deploy script`,
     `  seed-deploy deploy --reconfigure       Change node configuration`,
+    `  seed-deploy deploy --notify            Run this site's own notify service (private spaces need it)`,
     `  seed-deploy stop                       Teardown containers`,
     `  seed-deploy doctor                     Check node health`,
     `  seed-deploy secret                     Print registration secret`,
@@ -3433,6 +3452,19 @@ async function cmdDeploy(
       await writeConfig(config, paths)
       log(`Config updated from flags at ${paths.configPath}.`)
       await deploy(config, paths, shell, false, bootstrap, existing.domain)
+      await setActiveNode(paths, shell, config)
+      return
+    }
+    // `seed-deploy deploy --notify` on a site node: no wizard, one answer changed.
+    if ((existing.profile ?? 'site') === 'site' && headless.notify !== undefined && !reconfigure && !advanced) {
+      const config = withSiteNotify(existing, headless.notify)
+      await writeConfig(config, paths)
+      log(
+        headless.notify
+          ? `Notify service on: this site serves its own notifications at ${notifyHost(config)}.`
+          : 'Notify service off: this site uses the hosted notify service.',
+      )
+      await deploy(config, paths, shell, false, bootstrap)
       await setActiveNode(paths, shell, config)
       return
     }

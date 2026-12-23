@@ -1016,6 +1016,14 @@ function notifyHost(config) {
   return isEnterprise(config) ? "" : NOTIFY_SERVICE_HOST;
 }
 var SITE_SERVICE_TOKEN_LENGTH = 48;
+function withSiteNotify(existing, notify, env = process.env) {
+  return {
+    ...existing,
+    notify,
+    site_service_token: siteServiceTokenFor(notify, existing),
+    smtp: (notify ? smtpFromEnv(env) : undefined) ?? existing.smtp
+  };
+}
 function siteServiceTokenFor(notify, existing) {
   return existing?.site_service_token ?? (notify ? generateSecret(SITE_SERVICE_TOKEN_LENGTH) : undefined);
 }
@@ -3003,6 +3011,7 @@ function printHelp() {
     `  seed-deploy --profile enterprise       First-time setup of a private Enterprise node`,
     `  seed-deploy upgrade                    Update deploy script`,
     `  seed-deploy deploy --reconfigure       Change node configuration`,
+    `  seed-deploy deploy --notify            Run this site's own notify service (private spaces need it)`,
     `  seed-deploy stop                       Teardown containers`,
     `  seed-deploy doctor                     Check node health`,
     `  seed-deploy secret                     Print registration secret`,
@@ -3106,6 +3115,14 @@ async function cmdDeploy(paths, shell, reconfigure = false, advanced = false, pr
       await writeConfig(config2, paths);
       log(`Config updated from flags at ${paths.configPath}.`);
       await deploy(config2, paths, shell, false, bootstrap, existing.domain);
+      await setActiveNode(paths, shell, config2);
+      return;
+    }
+    if ((existing.profile ?? "site") === "site" && headless.notify !== undefined && !reconfigure && !advanced) {
+      const config2 = withSiteNotify(existing, headless.notify);
+      await writeConfig(config2, paths);
+      log(headless.notify ? `Notify service on: this site serves its own notifications at ${notifyHost(config2)}.` : "Notify service off: this site uses the hosted notify service.");
+      await deploy(config2, paths, shell, false, bootstrap);
       await setActiveNode(paths, shell, config2);
       return;
     }
@@ -4243,6 +4260,7 @@ if (import.meta.main) {
 }
 export {
   writeConfig,
+  withSiteNotify,
   validateDockerImageTag,
   validateDockerImageRef,
   takeOverHost,

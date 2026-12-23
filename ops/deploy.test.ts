@@ -75,6 +75,7 @@ import {
   isEnterprise,
   SITE_SERVICE_TOKEN_LENGTH,
   siteServiceTokenFor,
+  withSiteNotify,
   composeProfiles,
   notifyHost,
   agentsHost,
@@ -2609,6 +2610,36 @@ describe('enterprise: profile helpers', () => {
     const config = makeTestConfig({notify: true, site_service_token: token})
     expect(redactConfig(config).site_service_token).toBe('****')
     expect(expectedServiceImages(config).map((image) => image.container)).toContain('seed-notify')
+  })
+
+  test('deploy --notify turns notify on for an existing site and keeps the rest of its config', () => {
+    const existing = makeTestConfig({agents: true})
+    const on = withSiteNotify(existing, true, {})
+    expect(on.notify).toBe(true)
+    expect(on.site_service_token).toHaveLength(SITE_SERVICE_TOKEN_LENGTH)
+    const kept: SeedConfig = {...on, notify: existing.notify, site_service_token: existing.site_service_token}
+    expect(kept).toEqual(existing)
+    expect(composeProfiles(on)).toContain('notify')
+
+    // Running it again changes nothing: the daemon and notify keep the token they share.
+    expect(withSiteNotify(on, true, {})).toEqual(on)
+
+    // An SMTP account in the environment is stored; none leaves what was there.
+    const smtpEnv = {
+      SEED_SMTP_HOST: 'smtp.example.org',
+      SEED_SMTP_USER: 'u',
+      SEED_SMTP_PASSWORD: 'p',
+      SEED_SMTP_SENDER: 's',
+    }
+    expect(withSiteNotify(existing, true, smtpEnv).smtp?.host).toBe('smtp.example.org')
+    expect(withSiteNotify({...on, smtp: {host: 'kept', user: '', password: '', sender: ''}}, true, {}).smtp?.host).toBe(
+      'kept',
+    )
+
+    const off = withSiteNotify(on, false, {})
+    expect(off.notify).toBe(false)
+    expect(composeProfiles(off)).not.toContain('notify')
+    expect(notifyHost(off)).toBe(NOTIFY_SERVICE_HOST)
   })
 
   test('expected images include vault, and notify/agents when enabled', () => {
