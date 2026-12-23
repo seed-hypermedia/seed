@@ -22,7 +22,7 @@
  */
 
 import * as p from '@clack/prompts'
-import {readFile, writeFile, mkdir, access, stat, chmod} from 'node:fs/promises'
+import {readFile, writeFile, mkdir, access, stat, chmod, rm} from 'node:fs/promises'
 import {execSync, exec as execCb} from 'node:child_process'
 import {createHash, randomBytes} from 'node:crypto'
 import {homedir} from 'node:os'
@@ -3516,6 +3516,93 @@ async function cmdDeploy(
   p.outro(`Setup complete! Your Seed node is running.\n${MANAGE_HINT}`)
 }
 
+/** A deploy lock older than this is left over from a run that died, whatever its process id says. */
+export const DEPLOY_LOCK_MAX_AGE_MS = 30 * 60 * 1000
+
+/**
+ * Takes the node's deploy lock, or reports who holds it. Two deploys of one node at once recreate the same
+ * containers and both fail, and the update cron starts one every ten minutes. The lock is a file holding the
+ * owner's process id; one whose process is gone, or that is older than {@link DEPLOY_LOCK_MAX_AGE_MS}, is taken over.
+ */
+export async function acquireDeployLock(
+  seedDir: string,
+  opts: {pid?: number; now?: () => number; isAlive?: (pid: number) => boolean} = {},
+): Promise<{release: () => Promise<void>} | {heldBy: number}> {
+  const lockPath = join(seedDir, '.deploy.lock')
+  const pid = opts.pid ?? process.pid
+  const now = opts.now ?? Date.now
+  const isAlive =
+    opts.isAlive ??
+    ((other: number) => {
+      try {
+        process.kill(other, 0)
+        return true
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === 'EPERM'
+      }
+    })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(lockPath, `${pid} ${now()}\n`, {flag: 'wx'})
+      return {
+        release: async () => {
+          const current = await readFile(lockPath, 'utf8').catch(() => '')
+          if (current.startsWith(`${pid} `)) await rm(lockPath, {force: true})
+        },
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+    const [holder, since] = (await readFile(lockPath, 'utf8').catch(() => '')).trim().split(' ').map(Number)
+    const stale = !holder || !since || now() - since > DEPLOY_LOCK_MAX_AGE_MS || !isAlive(holder)
+    if (!stale) return {heldBy: holder}
+    await rm(lockPath, {force: true})
+  }
+  return {heldBy: 0}
+}
+
+/**
+ * Runs one deploy of a node at a time. The cron's run leaves when another deploy is under way: the next one is
+ * ten minutes off. A run somebody started by hand waits for it instead, so `deploy --notify` typed while the cron
+ * is updating still does what was asked.
+ */
+export async function withDeployLock<T>(
+  paths: DeployPaths,
+  run: () => Promise<T>,
+  opts: {wait: boolean; waitMs?: number; pollMs?: number} = {wait: false},
+): Promise<T | undefined> {
+  // A node that is not installed yet has no cron to collide with, and no directory to keep a lock in.
+  if (!(await stat(paths.seedDir).catch(() => null))) return run()
+  const deadline = Date.now() + (opts.waitMs ?? 10 * 60 * 1000)
+  let announced = false
+  for (;;) {
+    let lock: Awaited<ReturnType<typeof acquireDeployLock>>
+    try {
+      lock = await acquireDeployLock(paths.seedDir)
+    } catch {
+      // A directory this user cannot write to: the deploy itself will say so.
+      return run()
+    }
+    if ('release' in lock) {
+      try {
+        return await run()
+      } finally {
+        await lock.release()
+      }
+    }
+    if (!opts.wait || Date.now() > deadline) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); not starting a second one.`)
+      if (opts.wait) throw new Error('Another deploy of this node is still running. Try again in a few minutes.')
+      return undefined
+    }
+    if (!announced) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); waiting for it to finish...`)
+      announced = true
+    }
+    await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 3000))
+  }
+}
+
 async function cmdUpgrade(paths: DeployPaths): Promise<void> {
   let deployUrl: string | undefined
   try {
@@ -4876,7 +4963,10 @@ async function main(): Promise<void> {
       console.log(VERSION)
       return
     case 'deploy':
-      return cmdDeploy(paths, shell, reconfigure, advanced, profile, headless)
+      // Somebody at a terminal, or a command that changes the configuration, waits for a running deploy.
+      return withDeployLock(paths, () => cmdDeploy(paths, shell, reconfigure, advanced, profile, headless), {
+        wait: !!process.stdout.isTTY || reconfigure || headless.notify !== undefined || !!headless.hostname,
+      }).then(() => undefined)
     case 'upgrade':
       return cmdUpgrade(paths)
     case 'stop':

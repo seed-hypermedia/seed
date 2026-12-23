@@ -144,7 +144,7 @@ The `seed-deploy` command manages the node. <!-- id:XqYfefmx -->
 | `seed-deploy upgrade` | update the deploy script itself <!-- id:h1DRBc9S --> |
 | `seed-deploy uninstall` | remove containers, data and configuration <!-- id:Xj7rMjuS --> |
 
-**Updates.** The wizard installs two cron jobs. One runs `upgrade` then `deploy` every ten minutes, so the node follows its release channel. The other removes unused images older than an hour, every hour. The deploy script itself always follows the `main` branch, whatever the image channel is, so fixes to the script reach every node. `SEED_DEPLOY_URL` and `SEED_REPO_URL` point the script at another source, for testing a branch. <!-- id:FQiu7j7S -->
+**Updates.** The wizard installs two cron jobs. One runs `upgrade` then `deploy` every ten minutes, so the node follows its release channel. Only one deploy of a node runs at a time: the cron's run leaves when another is under way, and a `deploy` you start yourself waits for it. The other removes unused images older than an hour, every hour. The deploy script itself always follows the `main` branch, whatever the image channel is, so fixes to the script reach every node. `SEED_DEPLOY_URL` and `SEED_REPO_URL` point the script at another source, for testing a branch. <!-- id:FQiu7j7S -->
 
 **Which version is running.** `https://example.org/hm/api/version` returns the commit, branch and build date of both the web app and the daemon. <!-- id:ivRZzWHc -->
 

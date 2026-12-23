@@ -862,7 +862,7 @@ var be = async (s, n) => {
 };
 
 // deploy.ts
-import { readFile, writeFile, mkdir, access, chmod } from "fs/promises";
+import { readFile, writeFile, mkdir, access, stat, chmod, rm } from "fs/promises";
 import { execSync, exec as execCb } from "child_process";
 import { createHash, randomBytes } from "crypto";
 import { homedir } from "os";
@@ -3164,6 +3164,74 @@ ${MANAGE_HINT}`);
   fe(`Setup complete! Your Seed node is running.
 ${MANAGE_HINT}`);
 }
+var DEPLOY_LOCK_MAX_AGE_MS = 30 * 60 * 1000;
+async function acquireDeployLock(seedDir, opts = {}) {
+  const lockPath = join(seedDir, ".deploy.lock");
+  const pid = opts.pid ?? process.pid;
+  const now = opts.now ?? Date.now;
+  const isAlive = opts.isAlive ?? ((other) => {
+    try {
+      process.kill(other, 0);
+      return true;
+    } catch (err) {
+      return err.code === "EPERM";
+    }
+  });
+  for (let attempt = 0;attempt < 2; attempt++) {
+    try {
+      await writeFile(lockPath, `${pid} ${now()}
+`, { flag: "wx" });
+      return {
+        release: async () => {
+          const current = await readFile(lockPath, "utf8").catch(() => "");
+          if (current.startsWith(`${pid} `))
+            await rm(lockPath, { force: true });
+        }
+      };
+    } catch (err) {
+      if (err.code !== "EEXIST")
+        throw err;
+    }
+    const [holder, since] = (await readFile(lockPath, "utf8").catch(() => "")).trim().split(" ").map(Number);
+    const stale = !holder || !since || now() - since > DEPLOY_LOCK_MAX_AGE_MS || !isAlive(holder);
+    if (!stale)
+      return { heldBy: holder };
+    await rm(lockPath, { force: true });
+  }
+  return { heldBy: 0 };
+}
+async function withDeployLock(paths, run, opts = { wait: false }) {
+  if (!await stat(paths.seedDir).catch(() => null))
+    return run();
+  const deadline = Date.now() + (opts.waitMs ?? 10 * 60 * 1000);
+  let announced = false;
+  for (;; ) {
+    let lock;
+    try {
+      lock = await acquireDeployLock(paths.seedDir);
+    } catch {
+      return run();
+    }
+    if ("release" in lock) {
+      try {
+        return await run();
+      } finally {
+        await lock.release();
+      }
+    }
+    if (!opts.wait || Date.now() > deadline) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); not starting a second one.`);
+      if (opts.wait)
+        throw new Error("Another deploy of this node is still running. Try again in a few minutes.");
+      return;
+    }
+    if (!announced) {
+      log(`Another deploy of this node is running (process ${lock.heldBy}); waiting for it to finish...`);
+      announced = true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 3000));
+  }
+}
 async function cmdUpgrade(paths) {
   let deployUrl;
   try {
@@ -4217,7 +4285,11 @@ async function main() {
       console.log(VERSION);
       return;
     case "deploy":
-      return cmdDeploy(paths, shell, reconfigure, advanced, profile, headless);
+      return withDeployLock(paths, () => cmdDeploy(paths, shell, reconfigure, advanced, profile, headless), {
+        wait: !!process.stdout.isTTY || reconfigure || headless.notify !== undefined || !!headless.hostname
+      }).then(() => {
+        return;
+      });
     case "upgrade":
       return cmdUpgrade(paths);
     case "stop":
@@ -4261,6 +4333,7 @@ if (import.meta.main) {
 export {
   writeConfig,
   withSiteNotify,
+  withDeployLock,
   validateDockerImageTag,
   validateDockerImageRef,
   takeOverHost,
@@ -4351,6 +4424,7 @@ export {
   assertNoForeignStack,
   appsPublicUrl,
   agentsHost,
+  acquireDeployLock,
   VERSION,
   VAULT_ADMIN_SECRET_LENGTH,
   SITE_SERVICE_TOKEN_LENGTH,
@@ -4374,6 +4448,7 @@ export {
   DEV_DEPLOY_SCRIPT_URL,
   DEPLOY_SCRIPT_PATH,
   DEPLOY_PROFILES,
+  DEPLOY_LOCK_MAX_AGE_MS,
   DEFAULT_UPSTREAM_API_URL,
   DEFAULT_SEED_DIR,
   DEFAULT_REPO_URL,
