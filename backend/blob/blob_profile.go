@@ -290,6 +290,9 @@ func applyProfileSettings(conn *sqlite.Conn, space core.Principal, c cid.Cid, v 
 		return nil
 	}
 
+	// The spaces this node is the server of may be about to change.
+	closedSpacesGen.Add(1)
+
 	if v.Private {
 		if err := sqlitex.Exec(conn, qSetSpacePrivate(), nil, space.String()); err != nil {
 			return err

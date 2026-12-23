@@ -9,6 +9,7 @@ import (
 	"seed/backend/util/sqlite/sqlitex"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ipfs/go-cid"
@@ -141,12 +142,26 @@ const servedDomainsTTL = time.Minute
 // servedDomainsLookupTimeout caps looking up one site.
 const servedDomainsLookupTimeout = 5 * time.Second
 
+// servedDomainsSettleTTL is how long an answer is reused when it was worked
+// out just after a space's settings changed. The change is announced from
+// inside the transaction that makes it, so the first answer may predate the
+// commit; looking again this soon picks it up.
+const servedDomainsSettleTTL = 2 * time.Second
+
+// closedSpacesGen counts the changes to what ServedDomains reads: a space
+// turned private, a space named a site, a private area appeared. A site
+// server that learned of them only when the old answer expired would spend
+// up to a minute not reading a space it had just become the server of, and
+// its notify service would never hear of what was written in that minute.
+var closedSpacesGen atomic.Uint64
+
 // servedDomains remembers which domains this node is the server of.
 type servedDomains struct {
 	mu      sync.Mutex
 	self    peer.ID
 	domains []keyline.Node
 	expires time.Time
+	gen     uint64
 }
 
 // SetSelfPeer tells the index the peer ID of its own node, which
@@ -177,7 +192,8 @@ func (idx *Index) ServedDomains(ctx context.Context) ([]keyline.Node, error) {
 		return nil, nil
 	}
 
-	if time.Now().Before(s.expires) {
+	gen := closedSpacesGen.Load()
+	if gen == s.gen && time.Now().Before(s.expires) {
 		return s.domains, nil
 	}
 
@@ -233,7 +249,14 @@ func (idx *Index) ServedDomains(ctx context.Context) ([]keyline.Node, error) {
 
 	slices.Sort(out)
 	s.domains = slices.Compact(out)
-	s.expires = time.Now().Add(servedDomainsTTL)
+
+	ttl := servedDomainsTTL
+	if gen != s.gen {
+		ttl = servedDomainsSettleTTL
+	}
+
+	s.gen = gen
+	s.expires = time.Now().Add(ttl)
 
 	return s.domains, nil
 }

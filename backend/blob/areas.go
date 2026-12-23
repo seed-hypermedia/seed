@@ -122,6 +122,11 @@ func ensureArea(conn *sqlite.Conn, a Area) (int64, error) {
 
 	id = conn.LastInsertRowID()
 
+	if a.Kind == AreaPrivate {
+		// A space that keeps something private is one its server reads.
+		closedSpacesGen.Add(1)
+	}
+
 	if err := applySpaceReaders(conn, a.Space); err != nil {
 		return 0, err
 	}
