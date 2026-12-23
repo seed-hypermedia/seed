@@ -63,6 +63,17 @@ func TestServedDomainsAndReadableAreas(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []keyline.Node{DomainNode("mine.example")}, domains)
 
+	// A space that names this node as its site is served at once, not when
+	// the last answer expires: its first private blobs are already arriving.
+	carol := coretest.NewTester("carol")
+	resolve("https://second.example", self.String())
+	late := must.Do2(NewProfile(carol.Account, carol.Account.String(), "", "", ProfileSettings{Private: true, SiteURL: "https://second.example"}, clock.MustNow()))
+	require.NoError(t, idx.PlaceLocal(ctx, late))
+
+	domains, err = idx.ServedDomains(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []keyline.Node{DomainNode("mine.example"), DomainNode("second.example")}, domains)
+
 	readable := func(ctx context.Context) (areas []int64) {
 		require.NoError(t, idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 			raw, err := ReadableAreas(ctx, conn, true)
