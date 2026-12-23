@@ -61,8 +61,11 @@ let open = false
 const readerChecks: Array<{cid: string; accounts: string[]}> = []
 
 mock.module('./mailer', () => ({sendEmail: sent}))
+// Bun keeps a module mock for every test file that runs after this one, so the mock reads closed content only
+// while one of these tests runs; for the others it is the service without a token.
+let readsClosedContent = false
 mock.module('./daemon-auth', () => ({
-  daemonAuth: {readsClosedContent: () => true, headers: () => ({}), fetch, offerAgain: () => {}},
+  daemonAuth: {readsClosedContent: () => readsClosedContent, headers: () => ({}), fetch, offerAgain: () => {}},
 }))
 mock.module('./notify-request', () => ({
   grpcClient: {
@@ -110,6 +113,7 @@ const allRows = (accountId: string) => getAllNotifications(accountId, {includePr
 
 let dir: string
 beforeEach(async () => {
+  readsClosedContent = true
   dir = mkdtempSync(join(tmpdir(), 'seed-closed-event-notification-'))
   process.env.DATA_DIR = dir
   sent.mockClear()
@@ -126,6 +130,7 @@ beforeEach(async () => {
   }
 })
 afterEach(() => {
+  readsClosedContent = false
   cleanup()
   rmSync(dir, {recursive: true, force: true})
 })
