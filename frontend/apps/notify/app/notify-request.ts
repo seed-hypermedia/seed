@@ -2,25 +2,20 @@ import {createGrpcWebTransport} from '@connectrpc/connect-web'
 import {APIRouter} from '@shm/shared/api'
 import {DAEMON_HTTP_URL} from '@shm/shared/constants'
 import {createGRPCClient} from '@shm/shared/grpc-client'
-import {daemonAuthHeaders} from './daemon-auth'
+import {daemonAuth} from './daemon-auth'
 
 console.log('DAEMON_HTTP_URL', DAEMON_HTTP_URL)
 
 const transport = createGrpcWebTransport({
   baseUrl: DAEMON_HTTP_URL,
-  interceptors: [
-    (next) => async (req) => {
-      for (const [name, value] of Object.entries(daemonAuthHeaders)) req.header.set(name, value)
-      return next(req)
-    },
-  ],
+  interceptors: [daemonAuth.interceptor],
 })
 
 export const grpcClient = createGRPCClient(transport)
 
 // queryDaemon for handlers that need direct HTTP access (e.g., GetCID)
 async function queryDaemon<T>(pathAndQuery: string): Promise<T> {
-  const response = await fetch(`${DAEMON_HTTP_URL}${pathAndQuery}`, {headers: daemonAuthHeaders})
+  const response = await daemonAuth.fetch(`${DAEMON_HTTP_URL}${pathAndQuery}`)
   if (!response.ok) {
     throw new Error(`Failed to fetch ${pathAndQuery}: ${response.statusText}`)
   }
