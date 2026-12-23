@@ -591,6 +591,25 @@ CREATE TABLE "site_configs" (
     last_error TEXT
 ) WITHOUT ROWID;
 
+-- Invite links waiting on this node, when it is the server of the space they
+-- invite to. The owner stores a row, and redeeming the link returns the row
+-- and deletes it, so a link works once. Nothing here is derived from blobs.
+CREATE TABLE invites (
+    -- ID the link carries, derived from the invite key. A key has one invite.
+    id TEXT PRIMARY KEY NOT NULL,
+    -- Principal of the space the invite is for.
+    space BLOB NOT NULL,
+    -- DAG-CBOR of the InviteStatement the space signed.
+    statement BLOB NOT NULL,
+    -- The invite key's secret, encrypted with a key only the link carries.
+    encrypted_key BLOB NOT NULL,
+    -- Unix timestamp in seconds from which the invite no longer works.
+    expire_time INTEGER NOT NULL
+);
+
+-- Counts the invites waiting for a space, to bound them.
+CREATE INDEX invites_by_space ON invites (space);
+
 -- Full-text search. Each distinct non-empty text has one row, however many
 -- blocks, versions and documents carry it, so a text is tokenized and embedded
 -- once. Where a text occurs is recorded in fts_index.

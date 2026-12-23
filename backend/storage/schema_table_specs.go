@@ -35,6 +35,7 @@ var tableSpecs = []TableSpec{
 	{Name: T_Peers, Kind: TableKindPermanent},
 	{Name: T_Wallets, Kind: TableKindPermanent},
 	{Name: T_SiteConfigs, Kind: TableKindPermanent},
+	{Name: T_Invites, Kind: TableKindPermanent},
 	{Name: T_Areas, Kind: TableKindPermanent},
 	{Name: T_BlobPlacements, Kind: TableKindPermanent},
 

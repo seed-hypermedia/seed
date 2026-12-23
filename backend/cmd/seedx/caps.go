@@ -19,9 +19,9 @@ func newCapsCmd(cfg *config.Config) *cli.Command {
 
 	return newInspectGroup(cfg, "caps", "Inspect capabilities (read-only)",
 		inspectCmd{
-			name: "ls", help: "List capabilities, newest first",
+			name: "ls", help: "List capabilities and invite grants, newest first",
 			flags: []cli.Flag{
-				&cli.StringFlag{Name: "account", Usage: "Only list capabilities issued by, delegated to, or about the space of this account, or a unique prefix of it", Destination: &account},
+				&cli.StringFlag{Name: "account", Usage: "Only list capabilities signed by, delegated to, or about the space of this account, or a unique prefix of it", Destination: &account},
 			},
 			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("caps ls", args); err != nil {
@@ -40,19 +40,22 @@ func newCapsCmd(cfg *config.Config) *cli.Command {
 }
 
 var qInspectCapabilities = dqb.Str(`
-	SELECT b.multihash, b.codec, sb.ts, iss.principal, del.principal, sb.extra_attrs->>'role', r.iri
+	SELECT b.multihash, b.codec, sb.ts, iss.principal, del.principal, sb.extra_attrs->>'role' || IIF(sb.type = 'InviteGrant', ' (invite link)', ''), r.iri
 	FROM structural_blobs sb
 	JOIN blobs b ON b.id = sb.id
 	LEFT JOIN public_keys iss ON iss.id = sb.author
 	LEFT JOIN public_keys del ON del.id = sb.extra_attrs->>'del'
 	LEFT JOIN resources r ON r.id = sb.resource
-	WHERE sb.type = 'Capability'
+	WHERE sb.type IN ('Capability', 'InviteGrant')
 	AND (?1 IS NULL OR iss.principal = ?1 OR del.principal = ?1 OR r.iri = ?2 OR r.iri LIKE ?2 || '/%')
 	ORDER BY sb.ts DESC
 `)
 
 func inspectCapabilities(conn *sqlite.Conn, out io.Writer, account core.Principal) error {
-	t := newTable(out, "CID", "Timestamp", "Role", "Issuer", "Delegate", "Resource")
+	// An InviteGrant is signed by the account that took the invite, or by a
+	// key acting for it, so the column is the signer, which for a Capability
+	// is its issuer.
+	t := newTable(out, "CID", "Timestamp", "Role", "Signer", "Delegate", "Resource")
 
 	if err := sqlitex.Exec(conn, qInspectCapabilities(), func(stmt *sqlite.Stmt) error {
 		t.AppendRow(table.Row{

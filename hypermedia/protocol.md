@@ -22,7 +22,7 @@ Three more words appear often:
 
 - **Key.** A public key, written `z6Mk…`, is the only root of identity. Inside a blob it is called a [principal](./principal.md). The same key is an account and a space; see A note on words above.
 - **Device key.** A separate key that names one running [daemon](./software/daemon.md) on the [network](./protocol/network.md). It never signs content.
-- **Blob.** A value that never changes, named by its [CID](./cid.md), which is a hash of its bytes. A structured [blob](./protocol/blobs.md) carries four signed fields: `type`, `signer`, `sig` and `ts`. There are six signed types: [Change](./change.md), [Ref](./ref.md), [Comment](./comment.md), [Capability](./capability.md), [Contact](./contact.md) and [Profile](./profile.md). [Files](./protocol/files.md) are unsigned blobs.
+- **Blob.** A value that never changes, named by its [CID](./cid.md), which is a hash of its bytes. A structured [blob](./protocol/blobs.md) carries four signed fields: `type`, `signer`, `sig` and `ts`. There are seven signed types: [Change](./change.md), [Ref](./ref.md), [Comment](./comment.md), [Capability](./capability.md), [Invite Grant](./invite-grant.md), [Contact](./contact.md) and [Profile](./profile.md). [Files](./protocol/files.md) are unsigned blobs.
 - **Resource.** A [document](./protocol/documents.md), or a snapshot record: a comment, a contact or a profile.
 - **Document.** Changes, replayed in order, give the document's [metadata](./metadata.md) and its tree of [blocks](./protocol/blocks.md). Refs place the document at a path in a space.
 - **URL.** [`hm://<account>/<path>?v=<version>#<block>`](./protocol/urls.md) names a space, a path, an exact version, and a block or a range of text.
@@ -36,7 +36,7 @@ Three more words appear often:
 Read from the top. Each page builds on the ones above it.
 
 - **[Identity](./protocol/identity.md).** Read this first. An account is a key pair, and profiles, devices and sessions are statements signed with it. <!-- id:Mf00EicU -->
-- **[Signed blobs](./protocol/blobs.md).** How every piece of data is encoded, named by its hash and signed, and the six blob types. <!-- id:2Ry0A-ZX -->
+- **[Signed blobs](./protocol/blobs.md).** How every piece of data is encoded, named by its hash and signed, and the seven blob types. <!-- id:2Ry0A-ZX -->
 - **[Documents](./protocol/documents.md).** How Changes build a document, how a Ref places it at an address, and what versions, branches, deletion and redirects are. <!-- id:qTY_V2qt -->
 - **[Spaces and paths](./protocol/spaces.md).** Where documents live: the space, the path, the home document and directories.
 - **[Blocks](./protocol/blocks.md).** The content inside a document: the block tree, annotations, embeds, [query blocks](./block/query.md) and tables. <!-- id:yrYPQFdn -->

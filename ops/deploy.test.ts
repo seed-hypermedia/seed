@@ -2936,9 +2936,9 @@ describe('enterprise: generateCaddyfile', () => {
     // Pre-session calls: POST /ipfs/* to the daemon, POST /api/PublishBlobs and GET /api/Account to the web app.
     expect(caddy).toMatch(/@ipfs_upload \{\n\t\tmethod POST\n\t\tpath \/ipfs\/\*/)
     expect(caddy).toMatch(
-      /@open_api_post \{\n\t\tmethod POST\n\t\tpath \/api\/PublishBlobs \/hm\/api\/enterprise-bootstrap \/hm\/api\/enterprise-site-url\n/,
+      /@open_api_post \{\n\t\tmethod POST\n\t\tpath \/api\/PublishBlobs \/hm\/api\/enterprise-bootstrap \/hm\/api\/enterprise-site-url \/hm\/api\/invites \/hm\/api\/invites\/\*\n/,
     )
-    expect(caddy).toMatch(/@open_api_get \{\n\t\tmethod GET HEAD\n\t\tpath \/api\/Account/)
+    expect(caddy).toMatch(/@open_api_get \{\n\t\tmethod GET HEAD\n\t\tpath \/api\/Account \/hm\/api\/invites\/\*\n/)
     // Open blocks come before the gated ones; the gated ipfs/metrics/catch-all each import the gate.
     const open = caddy.indexOf('handle @open {')
     const ipfs = caddy.indexOf('handle @ipfs {')

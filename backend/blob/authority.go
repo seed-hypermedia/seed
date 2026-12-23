@@ -112,47 +112,81 @@ func sqlSpaceNode(principal string) string {
 // signer's key needs no grounding.
 func projectAuthorityCapability(conn *sqlite.Conn, batch *indexBatch, blobID int64, c cid.Cid, capability *Capability) error {
 	issuer := keyNode(capability.Signer)
-	delegate := keyNode(capability.Delegate)
-	id := c.String()
 	var facts []keyline.Delegation
 
 	switch capability.Role {
 	case RoleAgent:
 		facts = append(facts, keyline.Delegation{
-			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: issuer, Power: keyline.Write, BlobID: blobID,
+			ID: keyline.ID(c.String()), Issuer: issuer, Audience: keyNode(capability.Delegate), Subject: issuer, Power: keyline.Write, BlobID: blobID,
 		})
 	case RoleWriter:
-		iri, err := NewIRI(capability.Space(), capability.Path)
-		if err != nil {
+		var err error
+
+		if facts, err = writerDelegations(c, blobID, capability.Space(), capability.Path, capability.Delegate); err != nil {
 			return err
-		}
-
-		subject := resourceNode(iri)
-		spaceName := capability.Space().String()
-		space := keyline.Node(authoritySpacePrefix + spaceName)
-
-		facts = append(facts, keyline.Delegation{
-			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: subject, Power: keyline.Write, BlobID: blobID,
-		}, keyline.Delegation{
-			ID: keyline.ID(authoritySpaceOwnerPrefix + spaceName), Issuer: space, Audience: issuer, Subject: space, Power: keyline.Admin,
-		})
-		if subject != space {
-			facts = append(facts, keyline.Delegation{
-				ID:     keyline.ID(authorityOwnerPrefix + strings.TrimPrefix(string(subject), authorityResourcePrefix)),
-				Issuer: subject, Audience: space, Subject: subject, Power: keyline.Admin,
-			})
 		}
 	default:
 		// Older indexes retained unknown roles without granting them authority.
 		return nil
 	}
 
+	return applyAuthority(conn, batch, capability.Delegate, facts)
+}
+
+// projectAuthorityInviteGrant stores the delegation of a grant whose
+// signatures are already checked: the same one a writer Capability for the
+// space root gives, issued by the space that signed the invite. The invite key
+// gets no node.
+func projectAuthorityInviteGrant(conn *sqlite.Conn, batch *indexBatch, blobID int64, c cid.Cid, grant *InviteGrant) error {
+	if grant.Role != RoleWriter {
+		return nil
+	}
+
+	facts, err := writerDelegations(c, blobID, grant.Space, "", grant.Delegate)
+	if err != nil {
+		return err
+	}
+
+	return applyAuthority(conn, batch, grant.Delegate, facts)
+}
+
+// writerDelegations are the delegation that makes delegate a writer of the
+// resource at path in space, and the root edges that ground it. The space's
+// key issues it, whichever blob it comes from.
+func writerDelegations(c cid.Cid, blobID int64, space core.Principal, path string, delegate core.Principal) ([]keyline.Delegation, error) {
+	iri, err := NewIRI(space, path)
+	if err != nil {
+		return nil, err
+	}
+
+	issuer := keyNode(space)
+	subject := resourceNode(iri)
+	spaceName := space.String()
+	spaceNode := keyline.Node(authoritySpacePrefix + spaceName)
+
+	facts := []keyline.Delegation{{
+		ID: keyline.ID(c.String()), Issuer: issuer, Audience: keyNode(delegate), Subject: subject, Power: keyline.Write, BlobID: blobID,
+	}, {
+		ID: keyline.ID(authoritySpaceOwnerPrefix + spaceName), Issuer: spaceNode, Audience: issuer, Subject: spaceNode, Power: keyline.Admin,
+	}}
+	if subject != spaceNode {
+		facts = append(facts, keyline.Delegation{
+			ID:     keyline.ID(authorityOwnerPrefix + strings.TrimPrefix(string(subject), authorityResourcePrefix)),
+			Issuer: subject, Audience: spaceNode, Subject: subject, Power: keyline.Admin,
+		})
+	}
+
+	return facts, nil
+}
+
+// applyAuthority stores facts and records their new delegate in batch.
+func applyAuthority(conn *sqlite.Conn, batch *indexBatch, delegate core.Principal, facts []keyline.Delegation) error {
 	changed, err := (keylinesqlite.Tx{Conn: conn}).Apply(context.Background(), keyline.Batch{Delegations: facts})
 	if err != nil || !changed {
 		return err
 	}
 
-	batch.authorityDelegates[delegate] = true
+	batch.authorityDelegates[keyNode(delegate)] = true
 	return nil
 }
 

@@ -94,6 +94,8 @@ Hypermedia is the protocol, and Seed is the software that runs it. When an entry
 # Permissions and relationships <!-- id:CH5VsOuR -->
 
 - **Capability.** A signed grant from the owner of a space to another key, with a role and an optional path. It never expires, and the owner cannot take it back. See [Permissions](./protocol/permissions.md) for the idea and [Capability](./capability.md) for the fields. <!-- id:WDijUUnT -->
+- **Invite grant.** A signed grant that makes the account that took an invite link a writer of a whole space. The space, the link's invite key and the account each sign it. See [Invite Grant](./invite-grant.md).
+- **Invite link.** A link that makes whoever opens it first a member of a space, once. The space's server keeps the invite encrypted, and the key that opens it is only in the link. See [Privacy](./protocol/privacy.md).
 - **Role.** The kind of capability. `WRITER` may publish Refs at a path and under it. `AGENT` may do everything the issuer's key may do, and its path must be empty. No other role exists in data. See [Role](./role.md). <!-- id:vZUo05tD -->
 - **Delegate.** The key that a capability gives power to. It is not the agent verb `delegate`. See [Capability](./capability.md). <!-- id:jkkT27v0 -->
 - **Path scope.** The path a capability covers. It matches whole path parts and always includes everything under it: `/team` covers `/team/notes` but not `/teammates`. See [Permissions](./protocol/permissions.md). <!-- id:jq6U9atk -->
@@ -104,7 +106,7 @@ Hypermedia is the protocol, and Seed is the software that runs it. When an entry
 - **Member.** An account that joined a site. A member who also holds a capability is shown with its role. Being a member gives no permissions. See [Contacts](./protocol/contacts.md). <!-- id:J7WoeHrk -->
 - **Visibility.** Whether a Ref or a comment is public (the empty string) or `Private`. A private one goes in its space's private area. See [Visibility](./visibility.md). <!-- id:0lIDEN5A -->
 - **Area.** One of the three parts of a space a blob can be placed in: `public`, `default` or `private`. Each has its own readers, and nodes serve an area's blobs only to them. See [Privacy](./protocol/privacy.md).
-- **Member.** The space's own key, or an account named by a WRITER capability for the whole space. Members read and write every area of the space. See [Privacy](./protocol/privacy.md).
+- **Member.** The space's own key, or an account named by a WRITER capability or an invite grant for the whole space. Members read and write every area of the space. See [Privacy](./protocol/privacy.md).
 - **Private space.** A space whose profile says `private`. Only its private members and its site server read its default area. It stays private. See [Privacy](./protocol/privacy.md).
 - **Private document.** A document published with a private Ref, which sits in the private area. Only the space's private members and its site server read it. The Seed apps cannot create one. See [Privacy](./protocol/privacy.md). <!-- id:xn5JE30b -->
 - **Web of trust.** The idea that trust between accounts filters what you see. Hypermedia has none: only capabilities, aliases and contacts exist, and none of them passes trust on to a third account. See [Permissions](./protocol/permissions.md). <!-- id:7msLlJ6z -->

@@ -9,6 +9,7 @@ import (
 	"seed/backend/util/cclock"
 	"seed/backend/util/colx"
 	"seed/backend/util/errutil"
+	"slices"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
@@ -101,6 +102,13 @@ func (srv *Server) GetCapability(ctx context.Context, in *documents.GetCapabilit
 		return nil, err
 	}
 
+	// An InviteGrant is listed as the writer capability it stands for, so it
+	// can be fetched like one too.
+	grant := &blob.InviteGrant{}
+	if err := cbornode.DecodeInto(blk.RawData(), grant); err == nil && grant.Type == blob.TypeInviteGrant {
+		return grantToProto(blk.Cid(), grant)
+	}
+
 	cpb := &blob.Capability{}
 	if err := cbornode.DecodeInto(blk.RawData(), cpb); err != nil {
 		return nil, err
@@ -157,6 +165,23 @@ func (srv *Server) ListCapabilities(ctx context.Context, in *documents.ListCapab
 		}
 	}
 
+	// Accounts that joined through an invite link are writers of the whole
+	// space, so they're listed for every path, like inherited capabilities.
+	if err := srv.idx.WalkInviteGrants(ctx, acc, func(c cid.Cid, grant *blob.InviteGrant) error {
+		pb, err := grantToProto(c, grant)
+		if err != nil {
+			return err
+		}
+
+		resp.Capabilities = append(resp.Capabilities, pb)
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	sortCapabilities(resp.Capabilities)
+
 	return resp, nil
 }
 
@@ -179,13 +204,55 @@ func (srv *Server) ListCapabilitiesForDelegate(ctx context.Context, in *document
 		if err != nil {
 			return err
 		}
+
 		resp.Capabilities = append(resp.Capabilities, pb)
+
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 
+	if err := srv.idx.WalkInviteGrantsForDelegate(ctx, del, func(c cid.Cid, grant *blob.InviteGrant) error {
+		pb, err := grantToProto(c, grant)
+		if err != nil {
+			return err
+		}
+
+		resp.Capabilities = append(resp.Capabilities, pb)
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	sortCapabilities(resp.Capabilities)
+
 	return resp, nil
+}
+
+// sortCapabilities keeps a listing oldest first after grants join it.
+func sortCapabilities(caps []*documents.Capability) {
+	slices.SortStableFunc(caps, func(a, b *documents.Capability) int {
+		return a.CreateTime.AsTime().Compare(b.CreateTime.AsTime())
+	})
+}
+
+// grantToProto shows an InviteGrant as what it is to the space: a writer
+// capability for the whole space, issued by the space.
+func grantToProto(c cid.Cid, grant *blob.InviteGrant) (*documents.Capability, error) {
+	role, ok := roleToProto[grant.Role]
+	if !ok {
+		return nil, fmt.Errorf("unknown role '%s'", grant.Role)
+	}
+
+	return &documents.Capability{
+		Id:         c.String(),
+		Issuer:     grant.Space.String(),
+		Delegate:   grant.Delegate.String(),
+		Account:    grant.Space.String(),
+		Role:       documents.Role(role),
+		CreateTime: timestamppb.New(grant.Ts),
+	}, nil
 }
 
 func capToProto(c cid.Cid, cpb *blob.Capability) (*documents.Capability, error) {

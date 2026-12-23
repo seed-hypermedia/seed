@@ -61,6 +61,12 @@ export function claimArea(data: Uint8Array): {area: HMArea; public: boolean} | n
       if (!signer) return null
       if (obj.role === 'AGENT') return {area: {space: signer, area: 'public'}, public: true}
       return {area: {space: signer, area: 'default'}, public: false}
+    case 'InviteGrant': {
+      // The invitee signs it, so the space is a field, not the signer.
+      const space = accountId(obj.space)
+      if (!space) return null
+      return {area: {space, area: 'default'}, public: false}
+    }
     default:
       return null
   }

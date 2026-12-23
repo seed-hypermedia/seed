@@ -53,6 +53,14 @@ export const OPEN_METHOD_RULES: readonly {method: string; path: string; prefix?:
   {method: 'GET', path: '/api/Account'},
   {method: 'HEAD', path: '/api/Account'},
   {method: 'POST', path: '/ipfs/', prefix: true},
+  // Invite links: desktop daemons store and redeem them with no session. The
+  // space's signature guards storing, and what redeeming returns needs the
+  // link's key. Looking one up (GET) tells only its space and expiry, to
+  // whoever holds the link, who is no member yet.
+  {method: 'POST', path: '/hm/api/invites'},
+  {method: 'POST', path: '/hm/api/invites/', prefix: true},
+  {method: 'GET', path: '/hm/api/invites/', prefix: true},
+  {method: 'HEAD', path: '/hm/api/invites/', prefix: true},
 ]
 
 function normalizePath(pathname: string): string {

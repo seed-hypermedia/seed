@@ -161,6 +161,18 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 			home:  Area{Space: v.Space(), Kind: AreaDefault},
 			also:  []Area{{Space: v.Delegate, Kind: AreaPrivate}},
 		}, nil
+	case TypeInviteGrant:
+		v := &InviteGrant{}
+		if err := cbornode.DecodeInto(data, v); err != nil {
+			return claimRule{}, err
+		}
+
+		// The same areas as the writer Capability it stands for.
+		return claimRule{
+			claim: true,
+			home:  Area{Space: v.Space, Kind: AreaDefault},
+			also:  []Area{{Space: v.Delegate, Kind: AreaPrivate}},
+		}, nil
 	default:
 		return claimRule{}, nil
 	}

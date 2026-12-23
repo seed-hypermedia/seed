@@ -474,6 +474,26 @@ const (
 	C_FtsTextsID   = "fts_texts.id"
 )
 
+// Table invites.
+const (
+	Invites             sqlitegen.Table  = "invites"
+	InvitesEncryptedKey sqlitegen.Column = "invites.encrypted_key"
+	InvitesExpireTime   sqlitegen.Column = "invites.expire_time"
+	InvitesID           sqlitegen.Column = "invites.id"
+	InvitesSpace        sqlitegen.Column = "invites.space"
+	InvitesStatement    sqlitegen.Column = "invites.statement"
+)
+
+// Table invites. Plain strings.
+const (
+	T_Invites             = "invites"
+	C_InvitesEncryptedKey = "invites.encrypted_key"
+	C_InvitesExpireTime   = "invites.expire_time"
+	C_InvitesID           = "invites.id"
+	C_InvitesSpace        = "invites.space"
+	C_InvitesStatement    = "invites.statement"
+)
+
 // Table keyline_delegations.
 const (
 	KeylineDelegations         sqlitegen.Table  = "keyline_delegations"
@@ -975,6 +995,11 @@ var Schema = sqlitegen.Schema{
 		FtsIndexVersion:                         {Table: FtsIndex, SQLType: "TEXT"},
 		FtsTextsHash:                            {Table: FtsTexts, SQLType: "BLOB"},
 		FtsTextsID:                              {Table: FtsTexts, SQLType: "INTEGER"},
+		InvitesEncryptedKey:                     {Table: Invites, SQLType: "BLOB"},
+		InvitesExpireTime:                       {Table: Invites, SQLType: "INTEGER"},
+		InvitesID:                               {Table: Invites, SQLType: "TEXT"},
+		InvitesSpace:                            {Table: Invites, SQLType: "BLOB"},
+		InvitesStatement:                        {Table: Invites, SQLType: "BLOB"},
 		KeylineDelegationsAudience:              {Table: KeylineDelegations, SQLType: "INTEGER"},
 		KeylineDelegationsBlobID:                {Table: KeylineDelegations, SQLType: "INTEGER"},
 		KeylineDelegationsID:                    {Table: KeylineDelegations, SQLType: "TEXT"},
