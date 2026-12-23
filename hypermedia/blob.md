@@ -2,7 +2,7 @@
 name: Blob
 summary: The signed envelope every Hypermedia blob extends, with a type tag, the signer's public key, an Ed25519 signature over the canonical CBOR with the signature zeroed, and a millisecond timestamp.
 ---
-Every signed piece of Hypermedia data starts with the same four fields. Together they are called the **blob** envelope. They say what kind of data this is (`type`), who signed it (`signer`), the signature (`sig`), and when it was signed (`ts`). The signature covers the whole [blob](./protocol/blobs.md), encoded as canonical CBOR with the signature field set to zeros. [Change](./change.md), [Ref](./ref.md), [Profile](./profile.md), [Comment](./comment.md), [Capability](./capability.md) and [Contact](./contact.md) all start with this envelope. Your own types can too: extend this schema, pick a `type` tag, and the app signs values with your account. <!-- id:9OHHE4tm -->
+Every signed piece of Hypermedia data starts with the same four fields. Together they are called the **blob** envelope. They say what kind of data this is (`type`), who signed it (`signer`), the signature (`sig`), and when it was signed (`ts`). The signature covers the whole [blob](./protocol/blobs.md), encoded as canonical CBOR with the signature field set to zeros. [Change](./change.md), [Ref](./ref.md), [Profile](./profile.md), [Comment](./comment.md), [Capability](./capability.md), [Invite Grant](./invite-grant.md) and [Contact](./contact.md) all start with this envelope. Your own types can too: extend this schema, pick a `type` tag, and the app signs values with your account. <!-- id:9OHHE4tm -->
 
 This page defines the **blob** envelope. Its formal schema is attached to this [document](./protocol/documents.md) as the `schemaDefinition` key of its metadata. So the app can show the schema and sign values of types that extend it. <!-- id:lToulwCD -->
 
@@ -13,7 +13,7 @@ The network needs only these four fields to trust a piece of data. `type` says w
 <!-- id:pswiXeCA -->
 | key <!-- col:t3qWvl2d --> | CBOR type <!-- col:4-f3FKCa --> | meaning <!-- col:8b49Zwu7 --> <!-- id:75JN_Jwz --> |
 | --- | --- | --- |
-| `type` | text | `"Change"`, `"Ref"`, `"Comment"`, `"Capability"`, `"Contact"` or `"Profile"`, or your own tag <!-- id:movgKdIU --> |
+| `type` | text | `"Change"`, `"Ref"`, `"Comment"`, `"Capability"`, `"InviteGrant"`, `"Contact"` or `"Profile"`, or your own tag <!-- id:movgKdIU --> |
 | `signer` | bytes | the [principal](./principal.md) of the signing key: a multicodec prefix plus the raw public key <!-- id:-Jvjg17G --> |
 | `sig` | bytes | the [signature](./signature.md), 64 bytes for Ed25519 and for P-256 <!-- id:rsnPhmwR --> |
 | `ts` | integer | the [timestamp](./timestamp.md) in Unix milliseconds <!-- id:5sAxNStB --> |
@@ -36,11 +36,11 @@ The [daemon](./software/daemon.md) computes CIDs with BLAKE2b-256. The [SDK](./b
 
 # See also <!-- id:M8oK5GWj -->
 
-- [Signed Blobs](./protocol/blobs.md): encoding, CIDs, the six types, what the daemon accepts, stashes and rejects. <!-- id:0IYlzuuU -->
+- [Signed Blobs](./protocol/blobs.md): encoding, CIDs, the seven types, what the daemon accepts, stashes and rejects. <!-- id:0IYlzuuU -->
 - [Identity](./protocol/identity.md): how a key becomes a principal. <!-- id:kuxGUzYU -->
 - [Network blobs](./schema/blobs.md): how the envelope is expressed as a schema extension. <!-- id:SMx3d91O -->
-- The types that extend it: [change](./change.md), [ref](./ref.md), [comment](./comment.md), [capability](./capability.md), [contact](./contact.md), [profile](./profile.md). <!-- id:rpxouCRj -->
-- [blob/any](./blob/any.md): the union of all six types. <!-- id:Fm0x_ZKU -->
+- The types that extend it: [change](./change.md), [ref](./ref.md), [comment](./comment.md), [capability](./capability.md), [invite-grant](./invite-grant.md), [contact](./contact.md), [profile](./profile.md). <!-- id:rpxouCRj -->
+- [blob/any](./blob/any.md): the union of all seven types. <!-- id:Fm0x_ZKU -->
 
 # Pages in this section <!-- id:JqQS5rdh attrs:{"childrenType":"Grid","columnCount":3} -->
 

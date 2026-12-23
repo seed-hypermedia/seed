@@ -33,6 +33,30 @@ service Daemon {
   // Introduces a local account to a site peer. Discovery fetches grants and content separately.
   rpc AuthenticateToSite(AuthenticateToSiteRequest) returns (google.protobuf.Empty);
 
+  // Creates a one-time invite link for a space whose key this daemon holds,
+  // and stores the invite on the space's server. Whoever opens the link first
+  // becomes a writer of the whole space, with the owner offline.
+  rpc CreateInvite(CreateInviteRequest) returns (Invite);
+
+  // Takes an invite link for a local account: redeems the link on the space's
+  // server, signs the grant that makes the account a writer, gives the grant
+  // to the server, and introduces the account to it. It fetches nothing: the
+  // app opens the space afterwards, and ordinary discovery brings its content.
+  // A link is redeemed once. When a call fails after that, calling again with
+  // the same link and account finishes the job.
+  rpc AcceptInvite(AcceptInviteRequest) returns (AcceptInviteResponse);
+
+  // Keeps an invite on this node until its link is redeemed or it expires.
+  // The server of a space calls it for the space's owner.
+  rpc StoreInvite(StoreInviteRequest) returns (StoreInviteResponse);
+
+  // Tells which space a stored invite is for and when it expires, and leaves
+  // it waiting. An invite that was redeemed or that expired is not found.
+  rpc GetInvite(GetInviteRequest) returns (GetInviteResponse);
+
+  // Returns a stored invite and deletes it, so a link works once.
+  rpc RedeemInvite(RedeemInviteRequest) returns (RedeemInviteResponse);
+
   // Gets the current local-vault backend and sync status.
   rpc GetVaultStatus(GetVaultStatusRequest) returns (GetVaultStatusResponse);
 
@@ -132,6 +156,109 @@ message AuthenticateToSiteRequest {
   reserved 1;
   string account = 2;
   string site_url = 3;
+}
+
+// Request to create an invite link.
+message CreateInviteRequest {
+  // Required. Name of the local key of the space to invite to.
+  string signing_key_name = 1;
+
+  // Optional. The server that keeps the invite and that the link points to.
+  // By default it's the space's siteUrl.
+  string site_url = 2;
+
+  // Optional. How long the link works, in seconds. The server sets the
+  // default and the maximum.
+  int64 expire_seconds = 3;
+}
+
+// An invite link.
+message Invite {
+  // The link to send to the person invited. Its fragment carries the key
+  // that decrypts the invite, which the server never sees.
+  string url = 1;
+
+  // ID of the invite on the server.
+  string id = 2;
+
+  // When the link stops working.
+  google.protobuf.Timestamp expire_time = 3;
+}
+
+// Request to take an invite link.
+message AcceptInviteRequest {
+  // Required. The whole link, with its fragment.
+  string url = 1;
+
+  // Required. Name of the local key of the account that joins.
+  string signing_key_name = 2;
+}
+
+// Response after taking an invite link.
+message AcceptInviteResponse {
+  // Account ID of the space the account is now a writer of.
+  string space = 1;
+
+  // CID of the grant that says so.
+  string grant = 2;
+
+  // Whether this node introduced the account to the space's server, which
+  // lets it fetch a private space. When false the account is a writer all the
+  // same, and AuthenticateToSite can be called again.
+  bool signed_in = 3;
+}
+
+// Request to keep an invite.
+message StoreInviteRequest {
+  // Required. DAG-CBOR of the statement the space signed.
+  bytes statement = 1;
+
+  // Required. The invite key's secret, encrypted with the link's key.
+  bytes encrypted_key = 2;
+
+  // Optional. How long to keep the invite, in seconds. Zero means the
+  // default, and more than the maximum is the maximum.
+  int64 expire_seconds = 3;
+}
+
+// Response after keeping an invite.
+message StoreInviteResponse {
+  // ID of the invite, which the link carries. It's derived from the invite
+  // key, so whoever made the invite computes the same one.
+  string id = 1;
+
+  // When the invite stops working.
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+// Request to look at an invite without redeeming it.
+message GetInviteRequest {
+  // Required. ID of the invite.
+  string id = 1;
+}
+
+// What an invite that waits is for. Nothing here helps to use it.
+message GetInviteResponse {
+  // Account ID of the space the invite is for.
+  string space = 1;
+
+  // When the invite stops working.
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+// Request to redeem an invite.
+message RedeemInviteRequest {
+  // Required. ID of the invite.
+  string id = 1;
+}
+
+// A redeemed invite. The node no longer holds it.
+message RedeemInviteResponse {
+  // DAG-CBOR of the statement the space signed.
+  bytes statement = 1;
+
+  // The invite key's secret, encrypted with the link's key.
+  bytes encrypted_key = 2;
 }
 
 // Request to authenticate a caller key.

@@ -1,6 +1,6 @@
 # Seed's Keyline integration
 
-[`authority.go`](authority.go) projects authenticated Capability blobs into a Keyline graph stored in the same SQLite
+[`authority.go`](authority.go) projects authenticated Capability and InviteGrant blobs into a Keyline graph stored in the same SQLite
 database. Projection runs in the indexing transaction, so graph, stored edges, and content index commit or roll back
 together. The store is [`keylinesqlite`](keylinesqlite), Seed's own implementation of the port's store contract; its
 tables are defined in `storage/schema.sql` and change through Seed's migrations, like any other table.
@@ -18,7 +18,7 @@ One key plays three roles, so it gets three nodes:
   recursive and an empty path already means the whole space.
 - `resource:<principal><path>` is a document scope, with the path as signed, for example `resource:z6Mk…/team/notes`.
 
-Only capabilities are stored. A Ref, Change, Comment, or Profile writes nothing to Keyline.
+Only capabilities and invite grants are stored. A Ref, Change, Comment, or Profile writes nothing to Keyline.
 
 - A WRITER capability grants Write over its resource node. Keyline grounds a delegation only through its issuer's
   standing over the subject, so the capability also stores two Admin root edges, as upstream roots a document in its
@@ -28,6 +28,10 @@ Only capabilities are stored. A Ref, Change, Comment, or Profile writes nothing 
   `space-owner:<principal>`. Each capability that needs one repeats it exactly, so a scope has one root edge however
   many capabilities it has. A root edge outlives its capabilities until the next reindex, which is harmless, since it
   states nothing the naming rules don't already say.
+- An InviteGrant (`blob_invite_grant.go`) stores what a WRITER capability on the space root stores, for its delegate:
+  the same delegation and the same root edge, through the same helper. Its issuer in the graph is the space, which
+  signed the invite, and not the blob's signer. The indexer has checked the space's and the invite key's signatures by
+  then, and that the signer is the delegate or acts for it.
 - An AGENT capability grants Write over its signer's key. Forward (account to session key) and reverse (session key to
   account) capabilities look the same, so both directions grant Write, never Admin. Chains compose with no hop limit.
 - A capability's own delegation has its CID as ID and the capability's local blob ID.
@@ -55,7 +59,7 @@ against the updated edges.
 
 ## Rebuilds
 
-A full reindex runs two passes over the blobs table: capabilities first, then a flush that retries their delegates'
+A full reindex runs two passes over the blobs table: capabilities and invite grants first, then a flush that retries their delegates'
 blobs, then every other blob. A reset leaves no blob types, so the first pass recognizes capabilities by their CBOR type
 bytes.
 

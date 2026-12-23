@@ -19,7 +19,7 @@ This site holds what stays true: the ideas, the types, the reference and the ste
 The protocol is a small set of ideas. Each idea has its own page, and [the Hypermedia protocol](./protocol.md) walks through them in order.
 
 - **A key is an account, and an account is a space.** [Identity](./protocol/identity.md) explains keys and accounts. [Spaces and paths](./protocol/spaces.md) explains where documents live.
-- **Everything is a signed blob.** A blob is one piece of data that never changes. [Blobs](./protocol/blobs.md) covers the six kinds. [Integrity](./protocol/integrity.md) says what you can check yourself and what you must trust.
+- **Everything is a signed blob.** A blob is one piece of data that never changes. [Blobs](./protocol/blobs.md) covers the seven kinds. [Integrity](./protocol/integrity.md) says what you can check yourself and what you must trust.
 - **A document is a history of changes.** [Documents](./protocol/documents.md) are built from [changes](./change.md), and [refs](./ref.md) place them at an address. Their content is a tree of [blocks](./protocol/blocks.md).
 - **A link can point at an exact version, block or range of text.** [URLs](./protocol/urls.md) shows how to write one. [Links and citations](./protocol/links-and-citations.md) covers backlinks and mentions.
 - **One key gives access to another key.** [Permissions](./protocol/permissions.md) covers capabilities and roles. [Contacts](./protocol/contacts.md) covers following people and joining sites. [Privacy](./protocol/privacy.md) covers private content.
@@ -104,6 +104,8 @@ These pages are markdown files in the folder `hypermedia/` of the public Seed re
 <./comment.md> <!-- id:jbjfiNMr type:Embed attrs:{"view":"Card"} -->
 
 <./capability.md> <!-- id:cU01thVr type:Embed attrs:{"view":"Card"} -->
+
+<./invite-grant.md> <!-- id:RUJbY0SW type:Embed attrs:{"view":"Card"} -->
 
 <./contact.md> <!-- id:Cv66othy type:Embed attrs:{"view":"Card"} -->
 

@@ -253,3 +253,42 @@ func TestWriterCapabilityCopyNeedsASend(t *testing.T) {
 	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: bobPrivate, Origin: blob.OriginLocal}, []blocks.Block{capability}))
 	require.Contains(t, indexCIDs(t, db, bobPrivate, blob.IndexID, ""), capability.Cid(), "sent there, it's served there")
 }
+
+// An InviteGrant is filed in the area it applies in, in an index of its own:
+// a node from before the grants existed keeps one without filing it, so the
+// identity index would never converge between that node and a newer one.
+func TestInviteGrantHasItsOwnIndex(t *testing.T) {
+	t.Parallel()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account
+	invite := coretest.NewTester("carol").Account
+	clock := cclock.New()
+
+	st, err := blob.NewInviteStatement(alice, invite.Principal())
+	require.NoError(t, err)
+	grant, err := blob.NewInviteGrant(bob, invite, st, bob.Principal(), clock.MustNow())
+	require.NoError(t, err)
+
+	home := blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}
+	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: home, Origin: blob.OriginLocal}, []blocks.Block{grant}))
+
+	require.Equal(t, []cid.Cid{grant.Cid()}, indexCIDs(t, db, home, blob.IndexInvite, ""))
+	require.NotContains(t, indexCIDs(t, db, home, blob.IndexID, ""), grant.Cid())
+
+	var asked [][]byte
+
+	for _, r := range identityRanges(home, true) {
+		asked = append(asked, r.start)
+	}
+
+	require.Contains(t, asked, blob.SyncIndexKey(blob.IndexInvite, ""), "a sync of the area asks for the grants")
+
+	for _, r := range identityRanges(blob.Area{Space: alice.Principal(), Kind: blob.AreaPublic}, true) {
+		require.NotEqual(t, blob.SyncIndexKey(blob.IndexInvite, ""), r.start, "grants are never placed in a public area")
+	}
+}

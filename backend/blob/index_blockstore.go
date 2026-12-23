@@ -27,33 +27,51 @@ func (idx *Index) Put(ctx context.Context, blk blocks.Block) error {
 	return idx.PutMany(ctx, []blocks.Block{blk})
 }
 
-// capabilityTypeMatch is the CBOR encoding of the `type: "Capability"` pair.
-var capabilityTypeMatch = func() []byte {
-	var b bytes.Buffer
+// grantTypeMatches are the CBOR encodings of the `type: "Capability"` and
+// `type: "InviteGrant"` pairs, the blobs that grant authority.
+var grantTypeMatches = func() [][]byte {
+	var out [][]byte
 
-	must.Do(cbor.MarshalToBuffer("type", &b))
-	must.Do(cbor.MarshalToBuffer(TypeCapability, &b))
-	return b.Bytes()
+	for _, t := range []Type{TypeCapability, TypeInviteGrant} {
+		var b bytes.Buffer
+
+		must.Do(cbor.MarshalToBuffer("type", &b))
+		must.Do(cbor.MarshalToBuffer(t, &b))
+		out = append(out, b.Bytes())
+	}
+
+	return out
 }()
 
-// mayBeCapability reports whether a blob could be a Capability. PutMany and
-// Reindex index in two passes, capabilities first, so that the blobs after
-// them are authorized against complete grants; this picks the pass.
+// mayBeCapability reports whether a blob could grant authority: a Capability
+// or an InviteGrant. PutMany and Reindex index in two passes, grants first, so
+// that the blobs after them are authorized against complete grants; this picks
+// the pass.
 //
 // It only orders the work. routeBlob still decides each blob's type, so it is
-// deliberately a byte search for the `type: "Capability"` pair rather than a
-// call to routeBlob:
+// deliberately a byte search for the type pair rather than a call to
+// routeBlob:
 //
 //   - It runs on every blob in both passes, and Reindex streams the blobs
 //     table once per pass, so a route can't be carried from one to the other.
-//     On a large Change the search takes about 3µs with no allocations, and
+//     On a large Change each search takes about 3µs with no allocations, and
 //     reading the header with routeBlob about 18µs.
 //   - A false positive, such as plain data that mentions a Capability, only
 //     gets indexed in the first pass, as whatever routeBlob makes of it.
-//   - A false negative can't happen: a Capability carries the pair at its top
+//   - A false negative can't happen: both blobs carry the pair at their top
 //     level.
 func mayBeCapability(codec multicodec.Code, data []byte) bool {
-	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
+	if codec != multicodec.DagCbor {
+		return false
+	}
+
+	for _, match := range grantTypeMatches {
+		if bytes.Contains(data, match) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // PutMany adds multiple blocks to the blockstore and indexes them, but places

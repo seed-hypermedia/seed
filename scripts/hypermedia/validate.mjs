@@ -726,6 +726,15 @@ const CASES = [
     ],
   },
   {
+    schema: "invite-grant.schema.json",
+    valid: [{ type: "InviteGrant", signer: bytes("cGs"), sig: bytes("c2ln"), ts: 1, space: bytes("c3A"), role: "WRITER", inviteKey: bytes("aW52"), spaceSig: bytes("c3M"), delegate: bytes("ZGVs"), inviteSig: bytes("aXM") }],
+    invalid: [
+      ["missing inviteSig (required)", { type: "InviteGrant", signer: bytes("cGs"), sig: bytes("c2ln"), ts: 1, space: bytes("c3A"), role: "WRITER", inviteKey: bytes("aW52"), spaceSig: bytes("c3M"), delegate: bytes("ZGVs") }],
+      ["role other than WRITER", { type: "InviteGrant", signer: bytes("cGs"), sig: bytes("c2ln"), ts: 1, space: bytes("c3A"), role: "AGENT", inviteKey: bytes("aW52"), spaceSig: bytes("c3M"), delegate: bytes("ZGVs"), inviteSig: bytes("aXM") }],
+      ["a path, as on a capability (closed)", { type: "InviteGrant", signer: bytes("cGs"), sig: bytes("c2ln"), ts: 1, space: bytes("c3A"), role: "WRITER", inviteKey: bytes("aW52"), spaceSig: bytes("c3M"), delegate: bytes("ZGVs"), inviteSig: bytes("aXM"), path: "/team" }],
+    ],
+  },
+  {
     schema: "change.schema.json",
     valid: [
       { type: "Change", signer: bytes("cGs"), sig: bytes("c2ln"), ts: 1, genesis: cid("bafyG"), deps: [cid("bafyD")], depth: 1,

@@ -62,6 +62,21 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Invite links wait in a table of their own. It starts empty and nothing
+	// indexed depends on it, so no reindex.
+	{Version: "2026-12-23.120031", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			CREATE TABLE IF NOT EXISTS invites (
+				id TEXT PRIMARY KEY NOT NULL,
+				space BLOB NOT NULL,
+				statement BLOB NOT NULL,
+				encrypted_key BLOB NOT NULL,
+				expire_time INTEGER NOT NULL
+			);
+
+			CREATE INDEX IF NOT EXISTS invites_by_space ON invites (space);
+		`))
+	}},
 	// Bare hosts were polled over HTTPS. If both forms exist, the latest
 	// check may have failed, so keep the latest successful config separately.
 	{Version: "2026-12-17.150840", Run: func(_ *Store, conn *sqlite.Conn) error {

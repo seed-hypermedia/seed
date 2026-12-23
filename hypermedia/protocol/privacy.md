@@ -66,11 +66,33 @@ Sync goes area by area. A node serves an area to a peer that reads it: anyone fo
 
 The site server is trusted because the space's profile says so. A space owner who points `siteUrl` at a hostile host gives that host the space's private blobs. This is by design: a private space needs a server. [Integrity](./integrity.md) lists this among the trusted parts. <!-- id:zESXNcTP -->
 
+## Invite links
+
+A [capability](../capability.md) needs the owner to know the account it names. An invite link doesn't: the owner sends a link that works once, and whoever opens it first becomes a member, with the owner offline. A person can't read a private space before they are a member, so this is how they get in.
+
+1. The owner's node makes an **invite key** for the link. The space signs a statement: whoever holds this key may make one account a `WRITER` of the whole space.
+2. The node encrypts the invite key's secret with a random link key (XChaCha20-Poly1305, nonce first), and gives the statement and the encrypted secret to the space's [site](./sites.md) server with `POST /hm/api/invites`. The server takes invites only for the space it serves, and only with the space's valid signature.
+3. The link is `https://<site>/hm/invite/<id>#<link key>`. The link key is in the fragment, which browsers and apps never send to a server. So the server holds an invite it cannot use.
+4. Whoever opens the link can first ask what it is for: `GET /hm/api/invites/<id>` returns the space's account ID and when the link stops working, and changes nothing. So a person sees which space they join before they use the link up. It answers 404 when the link was used or expired.
+5. They then redeem it: `POST /hm/api/invites/<id>/redeem` returns the statement and the encrypted secret, and deletes them in the same step. The next request gets 404. Only POST redeems, so a link preview can't use a link up.
+6. The invitee decrypts the invite key, and signs an [invite grant](../invite-grant.md) with it and with their own account. They give the grant to the server over HTTP, with `POST /ipfs/<cid>` or `PublishBlobs`, because a node takes a peer's push into a closed area only from a member. Every node that has the grant counts the account as a member.
+
+The server decides how long an unused link waits: 7 days when the owner doesn't say, 30 at most. A space has at most 1,000 links waiting. To cancel a link, redeem it and throw away what comes back. The invite's ID is derived from the invite key, so a node that redeemed a link and then failed to deliver the grant can finish later with the same link.
+
+Know these limits:
+
+- A grant can't be taken back, like a capability.
+- Whoever redeems a link holds the invite key and could sign a grant for a second account. Send a link only to the person it is for.
+- The statement needs the space key's signature. A space whose key lives in a [vault](../software/vault.md) has no node that can sign one, so it can't make links.
+- A node that doesn't know the invite grant stores it and ignores it. For that node the new member is not a writer until the node updates.
+
+In the daemon these are the `CreateInvite` and `AcceptInvite` RPCs on a person's node, and `StoreInvite`, `GetInvite` and `RedeemInvite` on the server.
+
 ## No encryption <!-- id:_s1H1M1S -->
 
 Private means that nodes control who receives the data. Nothing is encrypted. Any node that holds the blobs holds them as plain data, and a node's owner can read its own store. You also cannot take visibility back. What a peer has received stays there. <!-- id:iYCX4sLd -->
 
-Private spaces and documents have no read-only grants, no access by link and no invitations. The children of a private document do not become private with it. Without encryption, reading and syncing are the same permission.
+Private spaces and documents have no read-only grants and no access by link for people who stay outside. An invite link makes its holder a full member. The children of a private document do not become private with it. Without encryption, reading and syncing are the same permission.
 
 # Working with private content <!-- id:RZqSX_dT -->
 

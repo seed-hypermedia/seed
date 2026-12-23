@@ -1,10 +1,10 @@
 ---
 name: Network Blobs
-summary: Hypermedia Schemas describe the six signed blob types of the network and the block model, and this page shows how to add a signed blob type or a block type of your own.
+summary: Hypermedia Schemas describe the seven signed blob types of the network and the block model, and this page shows how to add a signed blob type or a block type of your own.
 ---
-The Hypermedia Network stores its data as [blobs](../protocol/blobs.md): pieces of data encoded as [DAG-CBOR](./dag-cbor.md), stored in IPFS and named by the hash of their bytes. Six blob types are signed: [Change](../change.md), [Ref](../ref.md), [Profile](../profile.md), [Comment](../comment.md), [Capability](../capability.md) and [Contact](../contact.md). This page shows how [Hypermedia Schemas](../schema.md) describe them.
+The Hypermedia Network stores its data as [blobs](../protocol/blobs.md): pieces of data encoded as [DAG-CBOR](./dag-cbor.md), stored in IPFS and named by the hash of their bytes. Seven blob types are signed: [Change](../change.md), [Ref](../ref.md), [Profile](../profile.md), [Comment](../comment.md), [Capability](../capability.md), [Invite Grant](../invite-grant.md) and [Contact](../contact.md). This page shows how [Hypermedia Schemas](../schema.md) describe them.
 
-The six types belong together, because each one starts with the same four fields, the [signed blob envelope](../blob.md). Their schemas describe real network data and use only the features of the [schema language](./schema-language.md). They are named under the library's [authority](../authority.md), `hm://hyper.media`. The blob schemas sit at the root (`change`, `ref`, …), and the block model sits under `block/`. <!-- id:mIEsrB_H -->
+The seven types belong together, because each one starts with the same four fields, the [signed blob envelope](../blob.md). Their schemas describe real network data and use only the features of the [schema language](./schema-language.md). They are named under the library's [authority](../authority.md), `hm://hyper.media`. The blob schemas sit at the root (`change`, `ref`, …), and the block model sits under `block/`. <!-- id:mIEsrB_H -->
 
 # The shared envelope <!-- id:5NuFY-Ul -->
 
@@ -18,15 +18,16 @@ Every signed blob includes a base envelope, [Signed blob](../blob.md). That page
 | `sig` | `signature` (bytes) | the signature over the blob <!-- id:lD2RIqxm --> |
 | `ts` | `timestamp` (integer) | the time, in Unix milliseconds <!-- id:nFpKKNpd --> |
 
-Each of the six types [extends](./extension.md) the envelope. It inherits those four fields and pins `type` to a [literal](./literal-schema.md): <!-- id:zUkl9LQZ -->
+Each of the seven types [extends](./extension.md) the envelope. It inherits those four fields and pins `type` to a [literal](./literal-schema.md): <!-- id:zUkl9LQZ -->
   - `change`: one change to a [document](../protocol/documents.md). Changes are only ever added. Each one names the changes it follows in `deps`. It carries a [`change/body`](../change/body.md) of ops. <!-- id:XNtWFQFG -->
   - `ref`: a signed pointer from a [space](../protocol/spaces.md) and path to the newest Changes of a document. <!-- id:z0t8cH-b -->
   - `profile`: the name, avatar and description of an [account](../protocol/identity.md), or an alias. <!-- id:kuRmAvLb -->
   - `comment`: a [comment](../protocol/comments.md) in a thread. Its body is a tree of [`block/comment`](../block/comment.md) blocks. <!-- id:4B_lboNh -->
   - `capability`: a grant of a [`role`](../role.md) (WRITER or AGENT) to a key. <!-- id:04geSQaa -->
+  - `invite-grant`: a grant that makes the account that took an [invite link](../protocol/privacy.md) a writer of a space.
   - `contact`: one account's named reference to another account. <!-- id:A4ma4Edr -->
 
-Open `change` in the [Schema view](./workflows.md#AMFjgZzp). It shows `signer`, `sig` and `ts` as **inherited** and the rest as **added**. The **Dependents** list of `blob` is exactly these six types. <!-- id:S58y-fEh -->
+Open `change` in the [Schema view](./workflows.md#AMFjgZzp). It shows `signer`, `sig` and `ts` as **inherited** and the rest as **added**. The **Dependents** list of `blob` is exactly these seven types. <!-- id:S58y-fEh -->
 
 # Define your own signed blob type <!-- id:m8JR3RPQ -->
 
@@ -41,7 +42,7 @@ The page's **Create** button opens the signing form. You fill in only your own f
 
 # The blob union <!-- id:TePpgQkJ -->
 
-[`blob/any`](../blob/any.md) is the [discriminated union](./discriminated-union.md) of all six types. The `type` tag tells them apart. So you can check a value against "any Hypermedia blob" as one type. <!-- id:HYLU7eY7 -->
+[`blob/any`](../blob/any.md) is the [discriminated union](./discriminated-union.md) of all seven types. The `type` tag tells them apart. So you can check a value against "any Hypermedia blob" as one type. <!-- id:HYLU7eY7 -->
 
 # Nested structure <!-- id:dM0xRByE -->
 

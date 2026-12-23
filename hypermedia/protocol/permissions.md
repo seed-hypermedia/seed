@@ -52,7 +52,13 @@ Only the space owner's key can sign a capability for that space. For any other k
 
 **AGENT** lets the delegate write as the issuer's key. It must have an empty path, and the indexer rejects an AGENT capability with a path. An AGENT may write wherever the issuer may write: the issuer's own space and every space or path the issuer was granted. It may publish an alias profile that points at the issuer, but it can't set the issuer's [profile](../profile.md): readers ignore profiles that any key other than the account's own signs for it. Chains have no hop limit: an AGENT of an AGENT also writes where the account can. An AGENT never gets the issuer's ownership, so it cannot administer the issuer's key or space. Sign-in publishes AGENT capabilities both ways, from the account to the session key and back, and each means the same thing for its own issuer. This role links devices and browser sessions to an account. The name does not come from AI agents. [Seed Agents](../agent.md) also use this role when an account lets an agent act for it. <!-- id:jHa_qoWo -->
 
-Only `WRITER` and `AGENT` exist in the network. There is no editor role and no read-only role. So the roles cannot express a grant to read, a share link or an invitation. Owner, Admin, Follower, Member and Subscriber are not capability roles. <!-- id:8ZcoKlsh -->
+Only `WRITER` and `AGENT` exist in the network. There is no editor role and no read-only role. So the roles cannot express a grant to read or a share link. An invitation gives `WRITER` on the whole space: see the invite grant below. Owner, Admin, Follower, Member and Subscriber are not capability roles. <!-- id:8ZcoKlsh -->
+
+## Invite grants
+
+A capability names its delegate, so the owner must know the account before signing. An [invite grant](../invite-grant.md) is the second blob that makes a writer, for an owner who doesn't. The space signs a statement for a one-time invite key. Whoever gets that key, through an invite link, signs the grant for their own account. The grant carries both signatures and the account's own, and every node checks the three.
+
+For authorization an invite grant counts exactly like a `WRITER` capability on the space root: same edges in the authority graph, same reach, no end date, nothing that takes it back. It has no path, so it can't invite somebody to one folder. `ListCapabilities` returns invite grants next to capabilities, as `WRITER` grants issued by the space. [Privacy](./privacy.md) describes the link and the server's part.
 
 ## Path scope <!-- id:Td0aihIG -->
 
@@ -63,7 +69,7 @@ A capability covers its path and everything under it. The match is by whole path
 A node decides when it indexes a Ref. The indexer asks: "may the key that signed this Ref write at [`hm://<space>/<path>`](./urls.md)?". It evaluates the capabilities it has stored as an authority graph, using the [Keyline](https://github.com/inkandswitch/keyhive) rules. <!-- id:1EHgGLy2 -->
   1. Each key has three nodes: the account itself, the members of its space, and documents inside that space. `hm://alice/team/notes` is the document node `alice/team/notes`, and `hm://alice` is Alice's space node. <!-- id:fK73npYt -->
   2. Ownership and path scope need no capability. The space's owner key administers the space, the space administers each top-level document, and each document administers the documents beneath it. These edges follow from the names, so they are never signed. The index records them as implied edges that no blob carries. <!-- id:Z1htJJtY -->
-  3. A **WRITER** capability lets the delegate write the capability's document node, so everything beneath it too. An **AGENT** capability lets the delegate write as the signer's key. <!-- id:4vXZT6MC -->
+  3. A **WRITER** capability lets the delegate write the capability's document node, so everything beneath it too. An invite grant does the same for the space node. An **AGENT** capability lets the delegate write as the signer's key. <!-- id:4vXZT6MC -->
   4. Authority composes. Whoever may write as a key may write wherever that key may write, and the weakest link in a chain bounds what it conveys. <!-- id:UaamB9AE -->
   5. If the signer reaches the target with at least write authority, yes. Otherwise, no. <!-- id:BdCoPBm9 -->
 

@@ -1,6 +1,6 @@
 ---
 name: Signed Blobs
-summary: Every piece of Hypermedia data is a small signed blob named by the hash of its own bytes, and this page explains the envelope, the signing rule, the CIDs and the six blob types.
+summary: Every piece of Hypermedia data is a small signed blob named by the hash of its own bytes, and this page explains the envelope, the signing rule, the CIDs and the seven blob types.
 ---
 Everything in Hypermedia is made of small pieces of data called blobs. A blob never changes. Its name is the hash of its own bytes, so if the bytes change, the name changes too. A blob also carries the signature of the [account](./identity.md) that wrote it. Anyone who holds the bytes can check who made them, without asking a server. <!-- id:pkqbwbMr -->
 
@@ -56,6 +56,7 @@ Signing sets the signature field to zeros first. The signer sets `sig` to 64 zer
 | `Ref` | a signed claim that a path in a [space](./spaces.md) points at a set of head Changes, or is deleted, or redirects | the address of a document | [Ref](../ref.md) <!-- id:jfYnLTc2 --> |
 | `Comment` | a whole comment on a document, replaced entirely when edited | a comment thread | [Comment](../comment.md), [Comments](./comments.md) <!-- id:2-Mc4axB --> |
 | `Capability` | a grant from a space owner to another key, with a role and a path scope | permissions | [Capability](../capability.md), [Permissions](./permissions.md) <!-- id:-OIVWiA2 --> |
+| `InviteGrant` | a grant that makes the account that took an invite link a writer of the whole space | permissions | [Invite Grant](../invite-grant.md), [Privacy](./privacy.md) |
 | `Contact` | one account's public note about another, replaced entirely when edited | contacts and following | [Contact](../contact.md), [Contacts](./contacts.md) <!-- id:OHLfC6Iz --> |
 | `Profile` | an account's name, avatar and description, or an alias to another account | the profile | [Profile](../profile.md), [Identity](./identity.md) <!-- id:8S1qGL4i --> |
 | `dag-pb` and `raw` | UnixFS file nodes and chunks; not signed | files and images | [Files](./files.md) <!-- id:LOZvTu_b --> |
@@ -67,20 +68,20 @@ How the types differ: <!-- id:PzO9Vrs3 -->
 - Comments, contacts and profiles are **snapshot blobs**. An edit publishes a new blob that carries the full value, and the newest one wins.
 - Comments and contacts are addressed by a **TSID** (timestamped id), described below, instead of a path.
 - Readers use only the newest profile signed by the account's own key.
-- A capability is a standalone grant. Nobody edits it.
+- A capability is a standalone grant. Nobody edits it. An invite grant is one too.
 
-The formal schema of every blob type is on its type page: [blob](../blob.md), [change](../change.md), [ref](../ref.md), [comment](../comment.md), [capability](../capability.md), [contact](../contact.md) and [profile](../profile.md). [Network blobs](../schema/blobs.md) explains how they were written. <!-- id:sTsUdcWS -->
+The formal schema of every blob type is on its type page: [blob](../blob.md), [change](../change.md), [ref](../ref.md), [comment](../comment.md), [capability](../capability.md), [invite-grant](../invite-grant.md), [contact](../contact.md) and [profile](../profile.md). [Network blobs](../schema/blobs.md) explains how they were written. <!-- id:sTsUdcWS -->
 
 # What the daemon does with a blob <!-- id:cJ8tozIg -->
 
-The daemon indexes only `dag-cbor` and `dag-pb` blobs. It recognises a structured blob by scanning the raw bytes for the CBOR text `"type"` immediately followed by one of the six type names. This is a byte match with no parse. So the daemon treats any DAG-CBOR blob that contains `"type":"Ref"` at any depth as a Ref. Give your own blob types a distinct `type` tag, as the [Hypermedia Schemas](../schema.md) tooling does. <!-- id:1CKXHjC9 -->
+The daemon indexes only `dag-cbor` and `dag-pb` blobs. It recognises a structured blob by scanning the raw bytes for the CBOR text `"type"` immediately followed by one of the seven type names. This is a byte match with no parse. So the daemon treats any DAG-CBOR blob that contains `"type":"Ref"` at any depth as a Ref. Give your own blob types a distinct `type` tag, as the [Hypermedia Schemas](../schema.md) tooling does. <!-- id:1CKXHjC9 -->
 
 <!-- id:KujhcCw6 -->
 | outcome <!-- col:uRD8SJFX --> | when <!-- col:yNtsW24H --> <!-- id:6b3fPmrH --> |
 | --- | --- |
 | stored, not indexed | codec is neither dag-cbor nor dag-pb, or the bytes contain no known `type` marker <!-- id:Ndc56w2O --> |
-| **rejected**, and the whole upload batch fails | the marker matches but the typed decode fails, the signature fails, an operation contains an unknown field, the Change or Ref invariants are violated, an AGENT capability carries a path, a label is too long, a profile breaks its rules, or a comment reply has no thread root <!-- id:3aaMkVjO --> |
-| **stashed**: bytes kept, meaning withheld, retried later | a dependency, head, thread root or target has not arrived yet; or the Ref's signer is not an authorised writer of the path; or a profile alias is not yet backed by a capability <!-- id:pU8sXK0m --> |
+| **rejected**, and the whole upload batch fails | the marker matches but the typed decode fails, the signature fails, an operation contains an unknown field, the Change or Ref invariants are violated, an AGENT capability carries a path, one of an invite grant's three signatures fails, a label is too long, a profile breaks its rules, or a comment reply has no thread root <!-- id:3aaMkVjO --> |
+| **stashed**: bytes kept, meaning withheld, retried later | a dependency, head, thread root or target has not arrived yet; or the Ref's signer is not an authorised writer of the path; or a profile alias, or an invite grant that another key signed for its account, is not yet backed by a capability <!-- id:pU8sXK0m --> |
 | indexed | everything else <!-- id:4h0XZREn --> |
 
 Because of stashing, the order of arrival does not matter. Blobs can reach a node in any order over the [network](./network.md). The node reads each one as soon as two things are true: everything the blob points at is present, and its signer is allowed to say what it says. The rule for who is allowed is in [Permissions](./permissions.md). <!-- id:3IfBcST- -->

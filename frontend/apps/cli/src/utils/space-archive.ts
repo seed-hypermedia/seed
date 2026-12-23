@@ -304,12 +304,12 @@ function blobType(cid: CID, bytes: Uint8Array): string | undefined {
   }
 }
 
-const TYPE_ORDER = ['raw', 'unixfs', 'Capability', 'Profile', 'Contact', 'Change', 'Ref', 'Comment']
+const TYPE_ORDER = ['raw', 'unixfs', 'Capability', 'InviteGrant', 'Profile', 'Contact', 'Change', 'Ref', 'Comment']
 
 /**
  * Publish order: files first, then signed blobs so that everything a blob
- * depends on is published before it (capabilities before the Refs that use
- * them, a change after its deps, a Ref after its changes, a reply after its
+ * depends on is published before it (capabilities and invite grants before the
+ * Refs that use them, a change after its deps, a Ref after its changes, a reply after its
  * parent). Within a type, dependencies first, then by timestamp.
  */
 export function orderBlobs(blobs: Map<string, Uint8Array>): Array<{cid: string; data: Uint8Array; type?: string}> {
