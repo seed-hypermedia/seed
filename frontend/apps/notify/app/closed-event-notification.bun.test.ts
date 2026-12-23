@@ -61,7 +61,9 @@ let open = false
 const readerChecks: Array<{cid: string; accounts: string[]}> = []
 
 mock.module('./mailer', () => ({sendEmail: sent}))
-mock.module('./daemon-auth', () => ({daemonReadsClosedContent: true, daemonAuthHeaders: {}}))
+mock.module('./daemon-auth', () => ({
+  daemonAuth: {readsClosedContent: () => true, headers: () => ({}), fetch, offerAgain: () => {}},
+}))
 mock.module('./notify-request', () => ({
   grpcClient: {
     comments: {getComment: async () => comment},

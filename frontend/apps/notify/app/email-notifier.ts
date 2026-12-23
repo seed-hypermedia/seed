@@ -60,7 +60,7 @@ import {persistNotificationsForInboxAccounts} from './notification-persistence'
 import {resolveEmbeddedCommentAuthorUids} from './embedded-comment-authors'
 import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
-import {daemonAuthHeaders, daemonReadsClosedContent} from './daemon-auth'
+import {daemonAuth} from './daemon-auth'
 import {grpcClient, requestAPI} from './notify-request'
 import {
   filterBlobReaders,
@@ -493,6 +493,7 @@ async function handleBatchNotifications(signal?: AbortSignal) {
 
 async function handleEmailNotifications(signal?: AbortSignal) {
   const startTime = Date.now()
+  daemonAuth.offerAgain()
   const lastProcessedEventId = getNotifierLastProcessedEventId()
   // logNotifDebug('immediate loop tick', {
   //   hasCursor: Boolean(lastProcessedEventId),
@@ -1264,7 +1265,10 @@ async function evaluateEventForNotifications(
     account: event.account,
   })
 
-  const access = await resolveEventAccess(event, {readsClosedContent: daemonReadsClosedContent, checkBlobReaders})
+  const access = await resolveEventAccess(event, {
+    readsClosedContent: daemonAuth.readsClosedContent(),
+    checkBlobReaders,
+  })
   if (!access) {
     logNotifDebug('skip event: no blob to check readers of', {eventId: eventMeta.eventId})
     return
@@ -2339,7 +2343,7 @@ async function loadRefFromIpfs(cid: string): Promise<any> {
   const timeoutId = setTimeout(() => controller.abort(), IPFS_FETCH_TIMEOUT_MS)
 
   try {
-    const response = await fetch(url, {signal: controller.signal, headers: daemonAuthHeaders})
+    const response = await daemonAuth.fetch(url, {signal: controller.signal})
 
     // Check HTTP status before attempting to decode - a 404/500 would cause CBOR decode errors
     if (!response.ok) {
