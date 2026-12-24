@@ -1,6 +1,12 @@
 import type {CreateAgent} from '@seed-hypermedia/apps-protocol'
 import type {DocumentDestinationSubmitInput} from '../document-destination-dialog'
-import {AgentMountDestination, findFreeAgentMountPath, prepareAgentMount, type PreparedAgentMount} from './mount'
+import {
+  AgentMountDestination,
+  checkAgentMountDestination,
+  findFreeAgentMountPath,
+  prepareAgentMount,
+  type PreparedAgentMount,
+} from './mount'
 import {type AgentModelRef, type ModelProviderType, type SigningIdentity} from './client'
 import {
   isLocalAgentServer,
@@ -1039,6 +1045,8 @@ export function CreateAgentDialog({
     input.serverUrls,
     !!preparedMount.current,
   )
+  const localServerUrl = useLocalAgentServerUrl()
+  const isLocalEnvironment = isLocalAgentServer(selectedServerUrl, localServerUrl.data)
   const rememberServer = useRememberAgentServer()
   const providers = useModelProviders(selectedServerUrl, input.selectedAccountId)
   const createAgent = useCreateAgent(selectedServerUrl, input.selectedAccountId)
@@ -1191,6 +1199,7 @@ export function CreateAgentDialog({
       // The first attempt fixes the path; a retry after a failed server action reuses the same
       // published document rather than publishing a second one.
       if (!preparedMount.current) {
+        await checkAgentMountDestination(client, parent, isLocalEnvironment)
         const to = await findFreeAgentMountPath(client, parent, name.trim())
         // The agent's document is its system prompt: it starts as an embed of the Agent Guide.
         const mount = await prepareAgentMount({
@@ -1223,6 +1232,7 @@ export function CreateAgentDialog({
       <AgentMountDestination
         accountUid={input.selectedAccountId}
         serverUrl={selectedServerUrl}
+        isLocalEnvironment={isLocalEnvironment}
         name={name}
         content={defaultAgentSystemPrompt(defaultPromptUrl)}
         onClose={onClose}
@@ -1355,7 +1365,7 @@ export function CreateAgentDialog({
         {input.location ? (
           <Button variant="default" onClick={() => void createAtLocation()} disabled={!canSubmit || creating}>
             {creating ? <Spinner /> : null}
-            {preparedMount.current ? 'Retry' : 'Create Agent'}
+            {createError ? 'Retry' : 'Create Agent'}
           </Button>
         ) : (
           <Button variant="ghost" onClick={() => setChoosingLocation(true)} disabled={!canSubmit}>

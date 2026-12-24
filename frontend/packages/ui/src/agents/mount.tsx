@@ -18,6 +18,28 @@ import {DocumentDestinationDialog, type DocumentDestinationSubmitInput} from '..
 /** A document published for an agent mount, retained across retries so a retry reuses the same signed blobs. */
 export type PreparedAgentMount = {id: string; blobs: {cid: string; data: Uint8Array}[]}
 
+/** Hosted environments read mounted prompts without HM member credentials. Only the desktop's
+ * app-managed environment is known to read through the same local Seed node. */
+export async function checkAgentMountDestination(
+  client: ReturnType<typeof useUniversalClient>,
+  parent: UnpackedHypermediaId,
+  isLocalEnvironment: boolean,
+): Promise<void> {
+  if (isLocalEnvironment) return
+  const account = await client.request('StrictAccount', parent.uid)
+  if (account.type === 'account' && account.isPrivate) throw new Error(PRIVATE_AGENT_MOUNT_MESSAGE)
+  const destination = await client.request('Resource', hmId(parent.uid, {path: parent.path}))
+  if (destination.type === 'document' && destination.document.visibility === 'PRIVATE') {
+    throw new Error(PRIVATE_AGENT_MOUNT_MESSAGE)
+  }
+  if (destination.type === 'error') {
+    throw new Error('Could not check access to this location. Check your access and try again.')
+  }
+}
+
+const PRIVATE_AGENT_MOUNT_MESSAGE =
+  'Hosted app environments can’t read private spaces or documents. Choose the Local app environment in Seed Desktop, or choose a public location.'
+
 /**
  * Signs the agent mount document at `to` without publishing it: a document whose `type` and
  * `agentServerUrl` attributes name the mount and whose body is the agent's instructions (its system
@@ -97,6 +119,7 @@ export async function findFreeAgentMountPath(
 export function AgentMountDestination({
   accountUid,
   serverUrl,
+  isLocalEnvironment,
   name,
   content,
   onClose,
@@ -105,6 +128,7 @@ export function AgentMountDestination({
 }: {
   accountUid: string
   serverUrl: string
+  isLocalEnvironment: boolean
   name: string
   /** The document's starting body: the agent's instructions. */
   content?: HMBlockNode[]
@@ -131,6 +155,8 @@ export function AgentMountDestination({
   async function mount(destination: DocumentDestinationSubmitInput) {
     const {to, name: documentName} = destination
     if (prepared.current?.id !== to.id) {
+      const parent = hmId(to.uid, {path: to.path?.slice(0, -1)})
+      await checkAgentMountDestination(client, parent, isLocalEnvironment)
       prepared.current = await prepareAgentMount({
         client,
         accountUid,

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   createAgent: vi.fn(),
   createIdentity: vi.fn(),
   publish: vi.fn(),
+  request: vi.fn(),
   navigate: vi.fn(),
   onPushPublished: vi.fn(),
   findFreeAgentMountPath: vi.fn(),
@@ -53,7 +54,8 @@ vi.mock('../agents/models', () => ({
   useSigningIdentities: vi.fn(),
   useUpdateSigningIdentity: vi.fn(),
 }))
-vi.mock('../agents/mount', () => ({
+vi.mock('../agents/mount', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../agents/mount')>()),
   AgentMountDestination: () => <div data-testid="choose-location" />,
   findFreeAgentMountPath: mocks.findFreeAgentMountPath,
   prepareAgentMount: mocks.prepareAgentMount,
@@ -67,7 +69,7 @@ vi.mock('../agents/prompt-editor', () => ({
   promptBlocksForRequest: (blocks: unknown) => blocks,
 }))
 vi.mock('@shm/shared/routing', () => ({
-  useUniversalClient: () => ({publish: mocks.publish, request: vi.fn()}),
+  useUniversalClient: () => ({publish: mocks.publish, request: mocks.request}),
   useUniversalAppContext: () => ({onPushPublished: mocks.onPushPublished}),
 }))
 vi.mock('@shm/shared/models/entity', () => ({
@@ -121,6 +123,7 @@ beforeEach(() => {
   mocks.findFreeAgentMountPath.mockResolvedValue(mountId)
   mocks.prepareAgentMount.mockResolvedValue({id: mountId.id, blobs: [{cid: 'bafy-doc', data: new Uint8Array([1])}]})
   mocks.publish.mockResolvedValue(undefined)
+  mockDestination({})
 })
 
 afterEach(() => {
@@ -143,9 +146,56 @@ function render(input: React.ComponentProps<typeof CreateAgentDialog>['input'], 
   return onClose
 }
 
+function mockDestination({isPrivate = false, visibility = 'DEFAULT'}: {isPrivate?: boolean; visibility?: string}) {
+  mocks.request.mockImplementation(async (key) =>
+    key === 'StrictAccount' ? {type: 'account', isPrivate} : {type: 'document', document: {visibility}},
+  )
+}
+
 describe('CreateAgentDialog', () => {
+  it.each(['Nothing here', 'Its own document'])(
+    'preflights hosted private creation (%s) before any writes',
+    async (scope) => {
+      mockDestination({isPrivate: true})
+      const onClose = render({
+        serverUrls: ['http://local.test', 'https://hosted.test'],
+        selectedAccountId: 'alice',
+        location,
+      })
+      await flush()
+      await act(async () =>
+        Array.from(container.querySelectorAll<HTMLButtonElement>('[role=radio]'))
+          .find((el) => el.textContent?.startsWith(scope))!
+          .click(),
+      )
+      await act(async () => button('Create Agent')!.click())
+      await flush()
+      expect(container.textContent).toContain('Hosted app environments can’t read private spaces or documents')
+      await act(async () => button('Retry')!.click())
+      await flush()
+      expect(mocks.findFreeAgentMountPath).not.toHaveBeenCalled()
+      expect(mocks.prepareAgentMount).not.toHaveBeenCalled()
+      expect(mocks.publish).not.toHaveBeenCalled()
+      expect(mocks.createIdentity).not.toHaveBeenCalled()
+      expect(mocks.createAgent).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    },
+  )
+
+  it('preflights a private parent in a public space', async () => {
+    mockDestination({visibility: 'PRIVATE'})
+    render({serverUrls: ['https://hosted.test'], selectedAccountId: 'alice', location})
+    await flush()
+    await act(async () => button('Create Agent')!.click())
+    await flush()
+    expect(container.textContent).toContain('Choose the Local app environment in Seed Desktop')
+    expect(mocks.publish).not.toHaveBeenCalled()
+    expect(mocks.createIdentity).not.toHaveBeenCalled()
+  })
+
   it('creates the agent at a path under the location without a location step or prompt settings', async () => {
     mocks.createAgent.mockResolvedValue({_: 'CreateAgentResponse', agentId: mountId.id})
+    mockDestination({isPrivate: true})
     const onClose = render({serverUrls: ['http://local.test'], selectedAccountId: 'alice', location})
     await flush()
     expect(container.textContent).toContain('"Notes"')
