@@ -128,6 +128,8 @@ patchedDependencies:
   'glob@11.1.0': 'patches/glob@11.1.0.patch'
   '@remix-run/router@1.23.3': patches/@remix-run__router@1.23.3.patch
   '@remix-run/dev@2.17.5': 'patches/@remix-run__dev@2.17.5.patch'
+  # Remove once the selector packages stop using the domutils 2/3 predicate exports.
+  domutils@4.1.2: patches/domutils@4.1.2.patch
 
 # Version pins and security overrides (was package.json#pnpm.overrides).
 overrides:
@@ -305,6 +307,9 @@ overrides:
   'js-yaml@>=5.0.0 <=5.2.1': '5.4.1'
   'sharp': '0.35.5'
   'svgo@>=4.0.0 <4.1.0': '4.1.0'
+  # Some HTML/CSS tooling still requests domutils 2 or 3; no patched release exists on either line.
+  'domutils@>=1.3.0 <4.1.0': '4.1.2'
+  'mermaid>es-toolkit@>=1.26.0 <1.53.1': '1.53.1'
   '@humanfs/node@<0.16.8': '0.16.8'
   'fflate@>=0.7.0 <0.7.5': '0.7.5'
   '@simplewebauthn/server@>=13.0.0 <13.3.2': '13.3.2'
