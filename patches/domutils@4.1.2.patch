@@ -1,0 +1,23 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index c55fb099d336a6ce734af89296e6e9538ceafb7b..515410a5bd42becc562a1c955aea0a4e0cacb635 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -5,4 +5,6 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++// Keep the old predicates available for css-select and cheerio-select.
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/dist/index.js b/dist/index.js
+index 6ad123e0a01223041414bdc70c94fc6e0815e1c2..ad279b5a4b903f9318e27b27c710671d8032a0dd 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -5,4 +5,6 @@ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
++// Keep the old predicates available for css-select and cheerio-select.
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";
+ //# sourceMappingURL=index.js.map
