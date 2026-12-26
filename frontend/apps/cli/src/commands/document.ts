@@ -12,6 +12,7 @@ import {
   createRedirectRef,
   parentPlacementBlobs,
   planParentPlacement,
+  type ParentPlacementPlan,
   createChangeOps,
   createChange,
   pdfToBlocks,
@@ -29,7 +30,7 @@ import {
 import {unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {getClient, getServerUrl, getOutputFormat, isPretty} from '../index'
-import {formatOutput, renderMarkdown, printError, printSuccess, printInfo} from '../output'
+import {formatOutput, renderMarkdown, printError, printSuccess, printInfo, printWarning} from '../output'
 import {documentToMarkdown} from '../markdown'
 import {keyOptions, resolveSigningKey} from '../utils/keys'
 import {resolveIdWithClient} from '../utils/resolve-id'
@@ -418,7 +419,10 @@ export function registerDocumentCommands(program: Command) {
       'Do not set the attributes the document’s schema gives a default (a new typed document starts from them)',
     )
     .option('--grobid-url <url>', 'GROBID server URL for PDF extraction')
-    .option('--dry-run', 'Preview extracted content without publishing')
+    .option(
+      '--dry-run',
+      'Publish nothing: preview the content and, when a signing key is available, check the address, parent and write access',
+    )
     .option('--force', 'Overwrite existing document at the same path (creates new lineage)')
     .option(
       '--parent <hm-id>',
@@ -443,7 +447,7 @@ export function registerDocumentCommands(program: Command) {
         const metadata = mergeMetadata(input.metadata, options, {name: 'Untitled'})
         const schemaBlob = await applySchemaDefinition(metadata, options.schemaDefinition)
 
-        // ── Dry-run: preview and exit ──
+        // ── Dry-run: preview the content; the preflight below then checks what a publish checks ──
         if (options.dryRun) {
           const dryRunStructured = !!(globalOpts.json || globalOpts.yaml)
           const dryRunPretty = isPretty(globalOpts)
@@ -461,11 +465,22 @@ export function registerDocumentCommands(program: Command) {
             const outputFormat = getOutputFormat(globalOpts)
             console.log(formatOutput({metadata, blocks: input.blocks || []}, outputFormat, dryRunPretty))
           }
-          return
         }
 
         const client = getClient(globalOpts)
-        const key = await resolveSigningKey(options.key, keyOptions(globalOpts))
+        // A dry run with no key to sign with stays a content preview, and says the rest went unchecked.
+        // A key that was named and is not found fails as it would on the real create.
+        const key = await resolveSigningKey(options.key, keyOptions(globalOpts)).catch((error) => {
+          if (!options.dryRun || options.key) throw error
+          return null
+        })
+        if (!key) {
+          printWarning(
+            'Content preview only: no signing key, so the address, parent and write access were not checked. ' +
+              'Pass -k for the full preflight.',
+          )
+          return
+        }
         const account = options.account || key.accountId
 
         // Resolve file:// links in metadata (cover, icon, logo)
@@ -570,24 +585,42 @@ export function registerDocumentCommands(program: Command) {
           signer,
         )
 
+        // The capability that lets this key add the Card to a parent in another account's space.
+        // Throws when the key cannot write the parent: the create and its dry run refuse alike.
+        const resolveParentCapability = async (parentId: UnpackedHypermediaId): Promise<string | undefined> => {
+          if (parentId.uid === key.accountId) return undefined
+          const parentPath = parentId.path?.length ? `/${parentId.path.join('/')}` : ''
+          const parentCapability = await resolveCapability(client, parentId.uid, key.accountId, parentPath)
+          if (!parentCapability) {
+            throw new Error(
+              `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
+                key.accountId
+              } cannot write ${packHmId(parentId)}. ` +
+                'Name a document this key can write with --parent, or get write access to the parent. ' +
+                'Pass --no-parent only when no document should show the new one.',
+            )
+          }
+          return parentCapability
+        }
+
+        // ── Dry-run preflight: everything above ran as it does for a publish; stop before it ──
+        if (options.dryRun) {
+          if (placement?.status === 'place') await resolveParentCapability(placement.parentId)
+          if (!globalOpts.quiet) {
+            printSuccess(`Preflight passed, nothing was published: hm://${account}${path} can be created`)
+            if (unplaced) printInfo('It would not be placed, as --no-parent asked: no document would show it')
+            if (placement && placement.status !== 'none') {
+              printInfo(placementNote(placement.status, packHmId(placement.parentId), false))
+            }
+          }
+          return
+        }
+
         const outcome = await executePublication({
           profile: 'strict',
           prepare: async () => {
             if (placement?.status === 'place' && childId) {
-              let parentCapability: string | undefined
-              if (placement.parentId.uid !== key.accountId) {
-                const parentPath = placement.parentId.path?.length ? `/${placement.parentId.path.join('/')}` : ''
-                parentCapability = await resolveCapability(client, placement.parentId.uid, key.accountId, parentPath)
-                if (!parentCapability) {
-                  throw new Error(
-                    `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
-                      key.accountId
-                    } cannot write ${packHmId(placement.parentId)}. ` +
-                      'Name a document this key can write with --parent, or get write access to the parent. ' +
-                      'Pass --no-parent only when no document should show the new one.',
-                  )
-                }
-              }
+              const parentCapability = await resolveParentCapability(placement.parentId)
               parentBlobs =
                 (await parentPlacementBlobs({
                   client,
@@ -619,16 +652,7 @@ export function registerDocumentCommands(program: Command) {
           printSuccess(`Document published: ${webUrl}`)
           if (unplaced) printInfo('Not placed, as --no-parent asked: no document shows the new one')
           if (placement && placement.status !== 'none') {
-            const parentUrl = packHmId(placement.parentId)
-            const notes: Record<typeof placement.status, string> = {
-              place: `Placed in ${parentUrl}: a Card of the new document was added at its end`,
-              listed: `${parentUrl} already links the new document`,
-              query: `${parentUrl} lists its children with a Query block`,
-              collection: `${parentUrl} is a Collection, which lists its records through its Query`,
-              host: `Not placed: ${parentUrl} is an app or an agent. Use --parent to place a document like this`,
-              missing: `Not placed: the space has no home document to show it`,
-            }
-            printInfo(notes[placement.status])
+            printInfo(placementNote(placement.status, packHmId(placement.parentId), true))
           }
         }
       } catch (error) {
@@ -1386,6 +1410,21 @@ function metadataToSetAttributes(metadata: HMMetadata): DocumentOperation | null
  * Reads the local file, chunks it into UnixFS IPFS blocks, and replaces
  * the file:// URL with ipfs://CID.
  */
+/** What `document create` says about where the new document is shown, after a publish or a dry run. */
+function placementNote(status: ParentPlacementPlan['status'], parentUrl: string, published: boolean): string {
+  const notes: Record<Exclude<ParentPlacementPlan['status'], 'none'>, string> = {
+    place: published
+      ? `Placed in ${parentUrl}: a Card of the new document was added at its end`
+      : `It would be placed in ${parentUrl}: a Card of the new document would be added at its end`,
+    listed: `${parentUrl} already links the new document`,
+    query: `${parentUrl} lists its children with a Query block`,
+    collection: `${parentUrl} is a Collection, which lists its records through its Query`,
+    host: `Not placed: ${parentUrl} is an app or an agent. Use --parent to place a document like this`,
+    missing: `Not placed: the space has no home document to show it`,
+  }
+  return status === 'none' ? '' : notes[status]
+}
+
 async function resolveMetadataFileLinks(metadata: HMMetadata): Promise<{metadata: HMMetadata; blobs: CollectedBlob[]}> {
   const allBlobs: CollectedBlob[] = []
   const resolved = {...metadata}
