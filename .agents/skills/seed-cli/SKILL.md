@@ -577,11 +577,12 @@ the draft-first workflow. **Never publish directly unless the user explicitly as
    - Create the missing parent document(s) first (with a minimal title matching the path segment)
    - Choose a different, existing path
 
-   `document create` refuses a nested path whose parent is not published, and it places the new document: it adds a Card
-   embed of it to the path parent in the same publish (or to the document named with `--parent <hm-id>`). A document is
-   never created without a place by accident. If the key cannot write the parent, the create fails; choose a parent the
-   key can write with `--parent`. `--no-parent` creates the document unplaced, with no Card anywhere: use it only when
-   no document should show the new one.
+   `document create` refuses a nested path whose parent is not published (with `--parent` and `--no-parent` too: they
+   choose the Card, not the address), and it places the new document: it adds a Card embed of it to the path parent in
+   the same publish (or to the document named with `--parent <hm-id>`). A document is never created without a place by
+   accident. If the key cannot write the parent, the create fails; choose a parent the key can write with `--parent`.
+   `--no-parent` creates the document unplaced, with no Card anywhere: use it only when no document should show the new
+   one.
 
 7. **Research** — Search for related content (see [Research & Citation](#research--citation) below). Use `--server` if
    targeting a non-default server. This step is always performed, even when the user provides full content.

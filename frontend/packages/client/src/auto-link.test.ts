@@ -91,7 +91,7 @@ describe('planParentPlacement', () => {
     })
   })
 
-  it('allows ordinary unplaced documents without reading or requiring a parent', async () => {
+  it('reads no parent for an unplaced document when the caller is not creating it', async () => {
     const client = clientFor({})
     expect(
       await planParentPlacement({
@@ -101,6 +101,38 @@ describe('planParentPlacement', () => {
       }),
     ).toMatchObject({status: 'none'})
     expect(client.request).not.toHaveBeenCalled()
+  })
+
+  it('refuses a new nested document whose path parent is not published, in every placement mode', async () => {
+    const inbox = unpackHmId('hm://alice/inbox')!
+    const refusal = 'No document is published at hm://alice/missing, the path parent of the new document'
+    const orphan = unpackHmId('hm://alice/missing/child')!
+    for (const mode of [{}, {parentId: inbox}, {unplaced: true}]) {
+      const client = clientFor({'hm://alice': plain, 'hm://alice/inbox': plain})
+      await expect(
+        planParentPlacement({client: client as any, childId: orphan, requirePathParent: true, ...mode}),
+      ).rejects.toThrow(refusal)
+    }
+
+    // With the path parent published, the alternate parent and the opt-out still work.
+    const client = clientFor({'hm://alice/notes': plain, 'hm://alice/inbox': plain})
+    const child = unpackHmId('hm://alice/notes/n1')!
+    const plan = (mode: object) =>
+      planParentPlacement({client: client as any, childId: child, requirePathParent: true, ...mode})
+    expect(await plan({})).toMatchObject({status: 'place', parentId: {id: 'hm://alice/notes'}})
+    expect(client.request).toHaveBeenCalledTimes(1)
+    expect(await plan({parentId: inbox})).toMatchObject({status: 'place', parentId: {id: 'hm://alice/inbox'}})
+    expect(await plan({unplaced: true})).toMatchObject({status: 'none'})
+  })
+
+  it('keeps the bootstrap exception: a top-level document does not need a published home', async () => {
+    const client = clientFor({'hm://alice/inbox': plain})
+    const top = unpackHmId('hm://alice/plan')!
+    const plan = (mode: object) =>
+      planParentPlacement({client: client as any, childId: top, requirePathParent: true, ...mode})
+    expect(await plan({})).toMatchObject({status: 'missing', parentId: {id: 'hm://alice'}})
+    expect(await plan({unplaced: true})).toMatchObject({status: 'none'})
+    expect(await plan({parentId: unpackHmId('hm://alice/inbox')!})).toMatchObject({status: 'place'})
   })
 
   it('validates trigger location even when no placement was requested', async () => {

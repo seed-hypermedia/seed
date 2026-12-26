@@ -1507,6 +1507,60 @@ describe('CLI Full Integration Tests', () => {
     )
 
     test(
+      'document create refuses a missing nested path parent in every placement mode',
+      async () => {
+        const stamp = Date.now()
+        const inbox = `path-parent-inbox-${stamp}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-path-parent-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Path parent regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        const isPublished = async (path: string) => {
+          const value = await fetch(
+            `${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(`hm://${FIXTURE_ACCOUNT_ID}/${path}`)}`,
+          ).then((r) => r.json())
+          return (value.json ?? value).type === 'document'
+        }
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', inbox, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+          const modes: [string, string[]][] = [
+            ['default', []],
+            ['no-parent', ['--no-parent']],
+            ['parent', ['--parent', `hm://${FIXTURE_ACCOUNT_ID}/${inbox}`]],
+          ]
+          for (const [name, flags] of modes) {
+            const path = `path-parent-missing-${stamp}/${name}`
+            const result = await runCli(['document', 'create', '-p', path, '-f', mdFile, ...flags], options)
+            expect(result.exitCode).not.toBe(0)
+            expect(result.stderr).toContain('the path parent of the new document')
+            expect(await isPublished(path)).toBe(false)
+          }
+          // With the path parent published, the other parent and the opt-out still work.
+          const placed = await runCli(
+            ['document', 'create', '-p', `${inbox}/elsewhere`, '-f', mdFile, '--parent', `hm://${FIXTURE_ACCOUNT_ID}`],
+            options,
+          )
+          expect(placed.exitCode).toBe(0)
+          expect(placed.stderr + placed.stdout).toContain(`Placed in hm://${FIXTURE_ACCOUNT_ID}:`)
+          const unplaced = await runCli(
+            ['document', 'create', '-p', `${inbox}/unplaced`, '-f', mdFile, '--no-parent'],
+            options,
+          )
+          expect(unplaced.exitCode).toBe(0)
+          expect(unplaced.stderr + unplaced.stdout).toContain('Not placed, as --no-parent asked')
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
+    test(
       'document create --no-parent still enforces trigger location',
       async () => {
         const parent = `trigger-location-${Date.now()}`
