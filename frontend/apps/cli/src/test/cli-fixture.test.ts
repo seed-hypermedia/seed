@@ -1296,6 +1296,8 @@ describe('CLI Full Integration Tests', () => {
           expect(result.exitCode).toBe(0)
           // Should output markdown preview (no key needed for dry-run)
           expect(result.stdout).toContain('name: Dry Run Test')
+          // The body is previewed too, not only the frontmatter.
+          expect(result.stdout).toContain('This should not be published.')
         } finally {
           rmSync(tmpDir, {recursive: true, force: true})
         }
@@ -1317,7 +1319,7 @@ describe('CLI Full Integration Tests', () => {
           expect(result.exitCode).toBe(0)
           const data = JSON.parse(result.stdout)
           expect(data.metadata.name).toBe('JSON Preview')
-          expect(data.blocks).toBeDefined()
+          expect(JSON.stringify(data.blocks)).toContain('Preview content')
         } finally {
           rmSync(tmpDir, {recursive: true, force: true})
         }
