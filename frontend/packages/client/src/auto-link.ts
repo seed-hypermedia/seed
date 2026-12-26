@@ -12,7 +12,7 @@
 
 import type {HMDocument, UnpackedHypermediaId} from './hm-types'
 import type {AnySigner} from './signer'
-import {unpackHmId} from './hm-types'
+import {packHmId, unpackHmId} from './hm-types'
 import type {SeedClient} from './client'
 import type {DocumentOperation} from './change'
 import {resolveDocumentState} from './document-state'
@@ -103,6 +103,11 @@ export type ParentPlacementPlan =
  *
  * `status` is `none` for a home document and `missing` when no document is published at the
  * parent's address. Network errors are thrown, never read as a missing parent.
+ *
+ * `requirePathParent` is for a document that is being created: its address needs the document one
+ * path segment up to be published, wherever its Card goes and even when it gets none. A nested
+ * path parent that is not published is then refused in every mode. A top-level document is exempt,
+ * so a space can be started before its home document exists.
  */
 export async function planParentPlacement(opts: {
   client: Pick<SeedClient, 'request'>
@@ -111,25 +116,54 @@ export async function planParentPlacement(opts: {
   childType?: unknown
   /** Skip placement, while still enforcing structural requirements such as trigger location. */
   unplaced?: boolean
+  /** Refuse a new nested document whose path parent is not published, whatever the placement. */
+  requirePathParent?: boolean
 }): Promise<ParentPlacementPlan> {
   const none = {status: 'none', parentId: null, parentDocument: null} as const
   const isTrigger = opts.childType === HM_TRIGGER_TYPE
-  if (opts.unplaced && !isTrigger) return none
+  const read = (id: UnpackedHypermediaId) => opts.client.request('Resource', {...id, version: null, latest: true})
+  const pathParentId = parentDocumentId(opts.childId)
+  // The address is checked apart from the placement: only a nested path parent, never the home.
+  const requiredPathParent = opts.requirePathParent && pathParentId?.path?.length ? pathParentId : null
+  const refuseMissingPathParent = () => {
+    throw new DocumentPlacementRefusedError(missingPathParentError(requiredPathParent!))
+  }
+  if (opts.unplaced && !isTrigger) {
+    if (requiredPathParent && (await read(requiredPathParent)).type !== 'document') refuseMissingPathParent()
+    return none
+  }
   const chosen = opts.parentId ?? null
-  const parentId = (opts.unplaced ? null : chosen) ?? parentDocumentId(opts.childId)
+  const parentId = (opts.unplaced ? null : chosen) ?? pathParentId
   if (!parentId) {
     if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
     return none
   }
-  const resource = await opts.client.request('Resource', {...parentId, version: null, latest: true})
+  const placedInPathParent = !!pathParentId && sameDocument(parentId, pathParentId)
+  if (requiredPathParent && !placedInPathParent && (await read(requiredPathParent)).type !== 'document') {
+    refuseMissingPathParent()
+  }
+  const resource = await read(parentId)
   if (resource.type !== 'document') {
     if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
+    if (requiredPathParent && placedInPathParent) refuseMissingPathParent()
     return {status: 'missing', parentId, parentDocument: null}
   }
   const parentDocument = resource.document
   const status = parentPlacementStatus(parentDocument, parentId, opts.childId, opts.childType)
   if (opts.unplaced) return none
   return {status, parentId, parentDocument}
+}
+
+/** The refusal for a new document whose path parent is not published. */
+export function missingPathParentError(pathParentId: UnpackedHypermediaId): string {
+  return (
+    `No document is published at ${packHmId(pathParentId)}, the path parent of the new document. ` +
+    'Create the parent document first: the address needs it wherever the Card goes, and with no Card too.'
+  )
+}
+
+function sameDocument(a: UnpackedHypermediaId, b: UnpackedHypermediaId) {
+  return a.uid === b.uid && (a.path ?? []).join('/') === (b.path ?? []).join('/')
 }
 
 /**
