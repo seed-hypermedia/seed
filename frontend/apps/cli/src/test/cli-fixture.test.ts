@@ -1325,6 +1325,108 @@ describe('CLI Full Integration Tests', () => {
       TEST_TIMEOUT,
     )
 
+    test(
+      'document create --dry-run says whether it checked more than the content',
+      async () => {
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-test-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Preview only')
+        try {
+          // No key is named. Whether the machine's keyring holds a default one decides which of the
+          // two a dry run is, and it has to say which.
+          const result = await runCli(
+            [
+              'document',
+              'create',
+              '--name',
+              'Which Dry Run',
+              '-p',
+              `which-dry-run-${Date.now()}`,
+              '-f',
+              mdFile,
+              '--dry-run',
+            ],
+            {server: ctx.webServerUrl},
+          )
+          expect(result.exitCode).toBe(0)
+          expect(result.stdout).toContain('name: Which Dry Run')
+          expect(result.stderr).toMatch(/Content preview only|Preflight passed, nothing was published/)
+
+          // A key that is named and not found fails, as it would on the real create.
+          const noSuchKey = await runCli(
+            ['document', 'create', '-f', mdFile, '--dry-run', '--key', `no-such-key-${Date.now()}`],
+            {server: ctx.webServerUrl},
+          )
+          expect(noSuchKey.exitCode).not.toBe(0)
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
+    test(
+      'document create --dry-run refuses what the create would refuse, and publishes nothing',
+      async () => {
+        const stamp = Date.now()
+        const parent = `dry-run-parent-${stamp}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-dry-run-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Dry run preflight regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        const fixture = `hm://${FIXTURE_ACCOUNT_ID}`
+        const isPublished = async (id: string) => {
+          const value = await fetch(`${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(id)}`).then((r) =>
+            r.json(),
+          )
+          return (value.json ?? value).type === 'document'
+        }
+        const dryRun = (path: string, ...flags: string[]) =>
+          runCli(['document', 'create', '-p', path, '-f', mdFile, '--dry-run', ...flags], options)
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', parent, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+
+          // A selected parent that is not published.
+          const missing = await dryRun(`${parent}/a`, '--parent', `${fixture}/dry-run-nowhere-${stamp}`)
+          expect(missing.exitCode).not.toBe(0)
+          expect(missing.stdout).toContain('name: Untitled')
+          expect(missing.stderr).toContain('No document is published at')
+
+          // A selected parent this key cannot write: another account's home document.
+          const other = await generateTestAccount()
+          await registerAccount(ctx.webServerUrl, other, 'Dry Run Other')
+          const unwritable = await dryRun(`${parent}/b`, '--parent', `hm://${other.accountId}`)
+          expect(unwritable.exitCode).not.toBe(0)
+          expect(unwritable.stderr).toContain(`cannot write hm://${other.accountId}`)
+
+          // An address that is already taken.
+          const taken = await dryRun(parent)
+          expect(taken.exitCode).not.toBe(0)
+          expect(taken.stderr).toContain('Document already exists')
+
+          // A create that would work: said so, with its placement, and still nothing published.
+          const ok = await dryRun(`${parent}/c`)
+          expect(ok.exitCode).toBe(0)
+          expect(ok.stderr).toContain(`Preflight passed, nothing was published: ${fixture}/${parent}/c can be created`)
+          expect(ok.stderr).toContain(`It would be placed in ${fixture}/${parent}`)
+          for (const name of ['a', 'b', 'c']) expect(await isPublished(`${fixture}/${parent}/${name}`)).toBe(false)
+          const placedIn = await fetch(
+            `${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(`${fixture}/${parent}`)}`,
+          ).then((r) => r.json())
+          const content = (placedIn.json ?? placedIn).document.content ?? []
+          expect(content.some((node: any) => node.block.type === 'Embed')).toBe(false)
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
     // --- Cross-account publish with path-scoped WRITER capability (issue #618) ---
 
     test(
