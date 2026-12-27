@@ -18,9 +18,11 @@ import {
 import {createChangeStreamClient} from '@shm/shared/change-stream-client'
 import {createWebUniversalClient} from '@shm/shared/create-web-universal-client'
 import {invalidateQueries} from '@shm/shared/models/query-client'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {encode as cborEncode} from '@ipld/dag-cbor'
 import {peerIdFromString} from '@libp2p/peer-id'
 import {keyPairStore, type LocalWebIdentity} from './auth'
+import {repairSessionAlias} from './auth-session'
 import {createWebIdentitySigner} from './auth-utils'
 import WebCommenting from './commenting'
 import {deleteRecent, getRecents} from './local-db-recents'
@@ -71,6 +73,14 @@ export async function ensureDaemonAuth(): Promise<void> {
     .then(() => {
       if (generation === authGeneration && keyPairStore.get()?.id === kp.id) {
         daemonAuthExpiresAt = Date.now() + DAEMON_AUTH_REFRESH_INTERVAL_MS
+        // Keep a failed repair independent of sign-in. A later page load can retry it.
+        repairSessionAlias(seedClient, kp)
+          .then((repaired) => {
+            if (!repaired) return
+            invalidateQueries([queryKeys.ACCOUNT, kp.id])
+            invalidateQueries([queryKeys.ACTIVITY_FEED])
+          })
+          .catch(logDaemonAuthError)
       } else if (!keyPairStore.get()) {
         fetch('/hm/api/auth', {method: 'DELETE', credentials: 'include'}).catch(logDaemonAuthError)
       }
