@@ -5,7 +5,7 @@ import {PARAM_EMAIL_PREVALIDATION, type CallbackData} from '@shm/shared/hmauth'
 import {indexedDB} from 'fake-indexeddb'
 import 'fake-indexeddb/auto'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {handleCallback, startAuth} from './auth-session'
+import {clearSession, handleCallback, repairSessionAlias, startAuth} from './auth-session'
 import {getAuthSession, putAuthSession, resetDB} from './local-db'
 
 const DB_NAME = 'keyStore-04'
@@ -108,6 +108,78 @@ describe('auth session callback', () => {
     }
     return {vaultUrl, issuer, capability}
   }
+
+  async function savedSession() {
+    const {vaultUrl} = await prepareCallback()
+    const result = (await handleCallback({vaultUrl}))!
+    return {
+      ...result.session.keyPair,
+      id: result.session.principal,
+      delegatedAccountUid: result.accountPrincipal,
+      capabilityCid: result.capability.cid.toString(),
+      vaultUrl,
+    }
+  }
+
+  it('repairs a missing alias once with a profile signed by the saved session key', async () => {
+    const identity = await savedSession()
+    const request = vi.fn().mockResolvedValue({type: 'account-not-found', uid: identity.id})
+    const publish = vi.fn().mockResolvedValue({})
+    const client = {request, publish}
+    await expect(repairSessionAlias(client, identity)).resolves.toBe(true)
+    expect(request).toHaveBeenCalledWith('StrictAccount', identity.id)
+    const {data, cid} = publish.mock.calls[0]![0].blobs[0]
+    const profile = cbor.decode<blobs.Profile>(data)
+    expect(blobs.verify(profile)).toBe(true)
+    expect(blobs.encode(profile).cid.toString()).toBe(cid)
+    expect(profile.type).toBe('Profile')
+    expect(profile.signer).toEqual(blobs.principalFromString(identity.id))
+    expect(profile.alias).toEqual(blobs.principalFromString(identity.delegatedAccountUid))
+
+    await expect(repairSessionAlias(client, identity)).resolves.toBe(false)
+    expect(request).toHaveBeenCalledOnce()
+    expect(publish).toHaveBeenCalledOnce()
+  })
+
+  it('leaves existing profiles and aliases with missing targets alone', async () => {
+    const identity = await savedSession()
+    const request = vi.fn().mockResolvedValue({type: 'account-not-found', uid: identity.delegatedAccountUid})
+    const publish = vi.fn()
+    await repairSessionAlias({request, publish}, identity)
+    request.mockResolvedValue({type: 'account'})
+    await repairSessionAlias({request, publish}, await savedSession())
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('does not guess on a failed lookup or mark an unsuccessful repair complete', async () => {
+    const identity = await savedSession()
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({type: 'account-not-found', uid: identity.id})
+    const publish = vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({})
+    const client = {request, publish}
+    await expect(repairSessionAlias(client, identity)).rejects.toThrow('offline')
+    expect(publish).not.toHaveBeenCalled()
+    await expect(repairSessionAlias(client, identity)).rejects.toThrow('unavailable')
+    await expect(repairSessionAlias(client, identity)).resolves.toBe(true)
+    expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0])
+  })
+
+  it('skips local keys and a vault session that ends during the lookup', async () => {
+    const identity = await savedSession()
+    const request = vi.fn().mockImplementation(async () => {
+      await clearSession(identity.vaultUrl)
+      return {type: 'account-not-found', uid: identity.id}
+    })
+    const publish = vi.fn()
+    await repairSessionAlias({request, publish}, {...identity, delegatedAccountUid: undefined})
+    expect(request).not.toHaveBeenCalled()
+    await repairSessionAlias({request, publish}, identity)
+    expect(request).toHaveBeenCalledOnce()
+    expect(publish).not.toHaveBeenCalled()
+  })
 
   function emailProof() {
     return {
