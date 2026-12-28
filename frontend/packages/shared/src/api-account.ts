@@ -1,4 +1,4 @@
-import {HMRequestImplementation, HMRequestParams} from './api-types'
+import {HMRequestImplementation} from './api-types'
 import {accountMetadataFromAccount} from './account-metadata'
 import {GRPCClient} from './grpc-client'
 import {
@@ -7,23 +7,33 @@ import {
   HMAccountRequest,
   HMAccountResult,
   HMMetadataPayload,
+  HMStrictAccountRequest,
 } from '@seed-hypermedia/client/hm-types'
-import {getErrorMessage, HMNotFoundError} from './models/entity'
+import {Code, ConnectError} from '@connectrpc/connect'
 import {hmId} from './utils'
 
-export const AccountParams: HMRequestParams<HMAccountRequest> = {
+export const AccountParams = {
   inputToParams: (input: string) => ({id: input}),
   paramsToInput: (params: Record<string, string>) => params.id!,
 }
 
 /**
- * Load a single account with alias resolution.
+ * Display callers can render without account metadata. Profile writers need a definitive lookup.
  */
 export async function loadAccount(client: GRPCClient, uid: string): Promise<HMAccountResult> {
   try {
+    return await loadStrictAccount(client, uid)
+  } catch (error) {
+    console.error(`Error loading account ${uid}:`, error)
+    return {type: 'account-not-found', uid}
+  }
+}
+
+async function loadStrictAccount(client: GRPCClient, uid: string): Promise<HMAccountResult> {
+  try {
     const grpcAccount = await client.documents.getAccount({id: uid})
     if (grpcAccount.aliasAccount) {
-      return await loadAccount(client, grpcAccount.aliasAccount)
+      return await loadStrictAccount(client, grpcAccount.aliasAccount)
     }
     return {
       type: 'account',
@@ -33,14 +43,7 @@ export async function loadAccount(client: GRPCClient, uid: string): Promise<HMAc
       ...(grpcAccount.profile?.version ? {profileVersion: grpcAccount.profile.version} : {}),
     } satisfies HMAccountPayload
   } catch (e) {
-    const err = getErrorMessage(e)
-    if (err instanceof HMNotFoundError) {
-      return {
-        type: 'account-not-found',
-        uid,
-      } satisfies HMAccountNotFound
-    }
-    console.error(`Error loading account ${uid}:`, e)
+    if (ConnectError.from(e).code !== Code.NotFound) throw e
     return {
       type: 'account-not-found',
       uid,
@@ -49,14 +52,14 @@ export async function loadAccount(client: GRPCClient, uid: string): Promise<HMAc
 }
 
 /**
- * Load multiple accounts individually.
+ * Comments and collaborator lists can still show the accounts that loaded.
  */
 export async function loadAccounts(client: GRPCClient, uids: string[]): Promise<Record<string, HMMetadataPayload>> {
   const results = await Promise.all(uids.map((uid) => loadAccount(client, uid)))
   const accounts: Record<string, HMMetadataPayload> = {}
   results.forEach((result, index) => {
     const uid = uids[index]
-    if (result && uid && result.type === 'account') {
+    if (uid && result.type === 'account') {
       const {type, ...payload} = result
       accounts[uid] = payload
     }
@@ -64,8 +67,5 @@ export async function loadAccounts(client: GRPCClient, uids: string[]): Promise<
   return accounts
 }
 
-export const Account: HMRequestImplementation<HMAccountRequest> = {
-  async getData(grpcClient: GRPCClient, input: string): Promise<HMAccountResult> {
-    return await loadAccount(grpcClient, input)
-  },
-}
+export const Account: HMRequestImplementation<HMAccountRequest> = {getData: loadAccount}
+export const StrictAccount: HMRequestImplementation<HMStrictAccountRequest> = {getData: loadStrictAccount}

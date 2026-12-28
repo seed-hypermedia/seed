@@ -6,6 +6,7 @@ import {getConfig, writeConfig} from '@/site-config.server'
 import type {ActionFunction, LoaderFunction} from '@remix-run/node'
 import {json} from '@remix-run/node'
 import {createDocumentBlobs, type PrincipalSigner} from '@seed-hypermedia/client'
+import {updateProfile} from '@seed-hypermedia/client/blobs'
 import * as keyfile from '@seed-hypermedia/client/keyfile'
 import {SITE_BASE_URL} from '@shm/shared/constants'
 import {base58btc} from 'multiformats/bases/base58'
@@ -90,9 +91,14 @@ export const action: ActionFunction = async ({request}) => {
     const home = await createDocumentBlobs(signer, {
       space: accountUid,
       path: '',
-      ops: homeDocumentOps({name, siteUrl: SITE_BASE_URL}),
+      ops: homeDocumentOps({name}),
     })
     await storeBlobsInArea(grpcClient, {blobs: home.blobs.map((blob) => ({cid: blob.cid, data: blob.data}))})
+    // The space's Profile names it and its site. It's the only place a space's site is recorded, so
+    // nodes that can't read the home document still know where the space lives.
+    if (!SITE_BASE_URL) throw new Error('SEED_BASE_URL is not set')
+    const profile = await updateProfile(signer, undefined, {name, siteUrl: SITE_BASE_URL}, Date.now())
+    await storeBlobsInArea(grpcClient, {blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 
     // Register the site to the space it now hosts: the same record
     // /hm/api/register writes, minus the dial, since the source peer is us.

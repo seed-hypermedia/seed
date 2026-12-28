@@ -148,7 +148,7 @@ func (d *citDoc) moveTo(t *testing.T, clock *citClock, newPath string) {
 	require.NoError(t, err)
 	require.NoError(t, d.idx.Put(ctx, ref))
 
-	redirect, err := blob.NewRefRedirect(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, blob.RedirectTarget{Space: d.kp.Principal(), Path: newPath}, clock.next())
+	redirect, err := blob.NewRefRedirect(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, blob.RedirectTarget{Space: d.kp.Principal(), Path: newPath}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.idx.Put(ctx, redirect))
 
@@ -291,10 +291,10 @@ func TestListCitations_RepublishIsNeverASource(t *testing.T) {
 		append([]blob.OpMap{citTitleOp(t, "A")}, citLinkOps("F6", "see discussion", aIRI+"#PB")...)...)
 
 	// A republish carries the target's genesis but has no heads.
-	mirror, err := blob.NewRefRedirect(bob, 1, a.genesis, bob.Principal(), "/mirror", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next())
+	mirror, err := blob.NewRefRedirect(bob, 1, a.genesis, bob.Principal(), "/mirror", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, mirror))
-	mirror2, err := blob.NewRefRedirect(kp, 1, a.genesis, kp.Principal(), "/mirror2", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next())
+	mirror2, err := blob.NewRefRedirect(kp, 1, a.genesis, kp.Principal(), "/mirror2", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, mirror2))
 
@@ -388,7 +388,7 @@ func TestListCitations_LinkToRepublishedCopyCitesOriginal(t *testing.T) {
 	clock := newCitClock()
 
 	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("b1", "target block")...)...)
-	mirror, err := blob.NewRefRedirect(bob, 1, a.genesis, bob.Principal(), "/mirror", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next())
+	mirror, err := blob.NewRefRedirect(bob, 1, a.genesis, bob.Principal(), "/mirror", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(t.Context(), mirror))
 
@@ -416,7 +416,7 @@ func TestListCitations_RedirectFromAnotherDocumentWithVersionedLink(t *testing.T
 	b := createCitDoc(t, srv.idx, kp, "/b", 1, clock, append([]blob.OpMap{citTitleOp(t, "B")}, citBlockOps("b1", "block of B")...)...)
 	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to B", b.iri()+"?v="+b.head.String()+"#b1")...)
 
-	redirect, err := blob.NewRefRedirect(kp, b.generation, b.genesis, kp.Principal(), b.path, blob.RedirectTarget{Space: kp.Principal(), Path: a.path}, clock.next())
+	redirect, err := blob.NewRefRedirect(kp, b.generation, b.genesis, kp.Principal(), b.path, blob.RedirectTarget{Space: kp.Principal(), Path: a.path}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(t.Context(), redirect))
 

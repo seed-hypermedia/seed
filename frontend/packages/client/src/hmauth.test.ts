@@ -284,3 +284,97 @@ describe('private email proof callback transport', () => {
     expect(fixture.replaceState).not.toHaveBeenCalled()
   })
 })
+
+describe('site requests', () => {
+  const account = blobs.generateNobleKeyPair()
+  const accountUid = blobs.principalToString(account.principal)
+  const request = {
+    account: accountUid,
+    siteUrl: 'https://example.com',
+    redirectUri: 'https://web.example.com/hm/site/callback',
+    state: base64.encode(new Uint8Array(16).fill(7)),
+  }
+
+  test('round-trips a request through the vault URL', () => {
+    const url = SDK.buildSiteRequestUrl('https://web.example.com/vault', request)
+    expect(new URL(url).pathname).toBe('/vault/site')
+    expect(SDK.parseSiteRequest(url)).toEqual(request)
+    expect(() => SDK.buildSiteRequestUrl('https://web.example.com/vault/', {...request, siteUrl: ''})).toThrow()
+  })
+
+  test('ignores URLs without a site request', () => {
+    expect(SDK.parseSiteRequest('https://web.example.com/vault/site')).toBeNull()
+  })
+
+  test.each([
+    ['a missing redirect', {[SDK.PARAM_REDIRECT_URI]: null}, 'Missing required parameter: redirect_uri'],
+    ['a missing state', {[SDK.PARAM_STATE]: null}, 'Missing required parameter: state'],
+    ['a missing site', {[SDK.PARAM_SITE_URL]: null}, 'Missing required parameter: site_url'],
+    ['an invalid account', {[SDK.PARAM_ACCOUNT]: 'not-a-principal'}, 'Invalid account'],
+    ['a site without http(s)', {[SDK.PARAM_SITE_URL]: 'ftp://example.com'}, 'must start with https://'],
+    ['a site with credentials', {[SDK.PARAM_SITE_URL]: 'https://a:b@example.com'}, 'without a username'],
+    ['a javascript redirect', {[SDK.PARAM_REDIRECT_URI]: 'javascript:alert(1)'}, 'Invalid redirect_uri'],
+    ['a short state', {[SDK.PARAM_STATE]: 'abc'}, 'Invalid state'],
+  ])('rejects a request with %s', (_name, changes, message) => {
+    const url = new URL(SDK.buildSiteRequestUrl('https://web.example.com/vault', request))
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) url.searchParams.delete(key)
+      else url.searchParams.set(key, value)
+    }
+    expect(() => SDK.parseSiteRequest(url)).toThrow(message)
+  })
+
+  test('refuses to build a request for an invalid site', () => {
+    expect(() =>
+      SDK.buildSiteRequestUrl('https://web.example.com/vault', {...request, siteUrl: 'example.com'}),
+    ).toThrow('not a complete URL')
+  })
+
+  test('round-trips the signed Profile through the callback and verifies it', async () => {
+    const profile = await blobs.updateProfile(account, undefined, {name: 'Alice', siteUrl: request.siteUrl}, 1)
+    const callback = SDK.parseSiteCallback(SDK.buildSiteCallbackUrl(request, profile))
+    expect(callback?.state).toBe(request.state)
+    expect(callback?.profile?.cid.toString()).toBe(profile.cid.toString())
+    expect(callback?.profile?.data).toEqual(profile.data)
+    expect(() => SDK.verifySiteProfile(callback!.profile!.decoded, accountUid, request.siteUrl)).not.toThrow()
+  })
+
+  test('returns the error of a declined request', () => {
+    expect(SDK.parseSiteCallback(SDK.buildSiteErrorUrl(request))).toEqual({
+      state: request.state,
+      error: 'access_denied',
+    })
+    expect(SDK.parseSiteCallback('https://web.example.com/hm/site/callback')).toBeNull()
+  })
+
+  test('rejects a callback whose blob does not match its CID', async () => {
+    const profile = await blobs.updateProfile(account, undefined, {name: 'Alice', siteUrl: request.siteUrl}, 1)
+    const other = await blobs.updateProfile(account, undefined, {name: 'Mallory', siteUrl: request.siteUrl}, 1)
+    const url = new URL(SDK.buildSiteCallbackUrl(request, profile))
+    url.searchParams.set(SDK.PARAM_CID, other.cid.toString())
+    expect(() => SDK.parseSiteCallback(url)).toThrow('CID mismatch')
+    url.searchParams.delete(SDK.PARAM_CID)
+    expect(() => SDK.parseSiteCallback(url)).toThrow('Missing required parameter: cid')
+  })
+
+  test('refuses a Profile from another signer, for another site, or with a forged signature', async () => {
+    const mallory = blobs.generateNobleKeyPair()
+    const otherSigner = await blobs.updateProfile(mallory, undefined, {name: 'Alice', siteUrl: request.siteUrl}, 1)
+    expect(() => SDK.verifySiteProfile(otherSigner.decoded, accountUid, request.siteUrl)).toThrow(
+      'not signed by this account',
+    )
+    const otherSite = await blobs.updateProfile(account, undefined, {name: 'Alice', siteUrl: 'https://evil.com'}, 1)
+    expect(() => SDK.verifySiteProfile(otherSite.decoded, accountUid, request.siteUrl)).toThrow('different site')
+    const forged = {...otherSite.decoded, siteUrl: request.siteUrl}
+    expect(() => SDK.verifySiteProfile(forged, accountUid, request.siteUrl)).toThrow('invalid signature')
+    const capability = await blobs.createCapability(account, mallory.principal, 'AGENT', 1)
+    expect(() =>
+      SDK.verifySiteProfile(capability.decoded as unknown as blobs.Profile, accountUid, request.siteUrl),
+    ).toThrow('not a Profile')
+  })
+
+  test('a Profile without a site cannot confirm the request', async () => {
+    const without = await blobs.updateProfile(account, undefined, {name: 'Alice'}, 1)
+    expect(() => SDK.verifySiteProfile(without.decoded, accountUid, request.siteUrl)).toThrow('different site')
+  })
+})

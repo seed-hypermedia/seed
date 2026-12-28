@@ -9,17 +9,10 @@
     },
     "term": {
       "value": {
-        "anyOf": [
-          "Path",
-          "Title",
-          "CreateTime",
-          "UpdateTime",
-          "DisplayTime",
-          "ActivityTime"
-        ]
+        "type": "hm://hyper.media/string"
       },
       "required": true,
-      "description": "What to sort by: path, title, or a create, update, display or activity time."
+      "description": "A sort field such as `created`, `title` or `metadata:status`. Readers also accept legacy names such as `CreateTime`."
     }
   },
   "description": "One sort term for query results, optionally reversed."

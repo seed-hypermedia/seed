@@ -10,7 +10,7 @@ import {
 } from '@shm/shared'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {getMetadataName} from '@shm/shared/content'
-import {useDirectory, useResource, useResources} from '@shm/shared/models/entity'
+import {useAccount, useDirectory, useResource, useResources} from '@shm/shared/models/entity'
 import {
   canUseDocumentAsDestinationParent,
   canUseDocumentDestination,
@@ -766,10 +766,9 @@ function LocationBreadcrumb({
 
 function useDestinationUrl(location: UnpackedHypermediaId | null) {
   const {origin} = useUniversalAppContext()
-  const {data: siteResource} = useResource(location ? hmId(location.uid, {latest: true}) : null)
+  const {data: account} = useAccount(location?.uid)
   if (!location) return null
-  const siteDocument = siteResource?.type === 'document' ? siteResource.document : undefined
-  const siteUrl = siteDocument?.metadata.siteUrl
+  const siteUrl = account?.metadata?.siteUrl
   if (siteUrl) return createSiteUrl({path: location.path, hostname: siteUrl})
   return createWebHMUrl(location.uid, {path: location.path, hostname: origin || DEFAULT_GATEWAY_URL})
 }

@@ -56,6 +56,8 @@ When it starts, the service processes new events once. Then it runs two loops. <
 | Immediate | 15 seconds | `mention`, `reply` and `discussion` notifications: an inbox row for the account, then an email if the account has a verified address. <!-- id:_h-HlR2g --> |
 | Batch | 30 seconds, sending at most every 4 hours (6 minutes in development) | `site-new-discussion` digest emails for people who used the older site subscription form. <!-- id:0pvjEkMS --> |
 
+A comment that embeds another person's comment notifies that person with a `mention` notification, the same as naming them in the text. A reply to their own comment stays a `reply`, and nobody is notified about their own comments.
+
 Each loop keeps a cursor in the `notifier_status` table, so it knows where it stopped. An event id comes from the [blob](../protocol/blobs.md): `blob-<cid>` or `mention-<cid>-<type>-<target>`. The same id is the key of the inbox row and the key of the read state. One pass of a loop reads at most 100 pages. <!-- id:qVUSeN-v -->
 
 Three things send no notification: <!-- id:f42bC6WP -->

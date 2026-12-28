@@ -356,6 +356,10 @@ export const HMBlockFileSchema = z
   })
   .strict()
 
+export const HMBlockDisplaySizeSchema = z.enum(['S', 'M', 'L'])
+export type HMBlockDisplaySize = z.infer<typeof HMBlockDisplaySizeSchema>
+const optionalDisplaySize = HMBlockDisplaySizeSchema.optional().catch(undefined)
+
 export const HMBlockButtonAlignmentSchema = z
   .union([z.literal('flex-start'), z.literal('center'), z.literal('flex-end')])
   .optional()
@@ -370,6 +374,12 @@ export const HMBlockButtonSchema = z
         ...parentBlockAttributes,
         name: z.string().optional(),
         alignment: HMBlockButtonAlignmentSchema,
+        size: optionalDisplaySize,
+        color: z
+          .string()
+          .regex(/^#[0-9a-f]{6}$/i)
+          .optional()
+          .catch(undefined),
       })
       .optional()
       .default({}),
@@ -387,6 +397,7 @@ export const HMBlockEmbedSchema = z
       .object({
         ...parentBlockAttributes,
         view: HMEmbedViewSchema.optional(),
+        size: optionalDisplaySize,
         // References a child draft while it is unpublished; stripped at the publish boundary.
         draftId: z.string().optional(),
       })
@@ -513,6 +524,7 @@ export type HMPublishableBlockButton = {
   text?: string | undefined
   link: string
   alignment?: 'center' | 'flex-start' | 'flex-end' | undefined
+  size?: HMBlockDisplaySize
   children?: HMPublishableBlock[]
 }
 
@@ -521,6 +533,7 @@ export type HMPublishableBlockEmbed = {
   type: 'Embed'
   link: string
   view?: HMEmbedView | undefined
+  size?: HMBlockDisplaySize
   children?: HMPublishableBlock[]
 }
 
@@ -573,6 +586,35 @@ export const HMBlockNodeSchema: z.ZodType<HMBlockNode> = z.lazy(() =>
   }),
 )
 
+/** A font family a space theme can choose. */
+export const HMThemeFontSchema = z.enum(['sans', 'serif'])
+export type HMThemeFont = z.infer<typeof HMThemeFontSchema>
+
+/** The fonts a space theme sets on document content. */
+export const HMSpaceThemeFontsSchema = z
+  .object({
+    /** Font of document titles and headings. */
+    heading: HMThemeFontSchema.optional().catch(undefined),
+    /** Font of document body text. */
+    body: HMThemeFontSchema.optional().catch(undefined),
+  })
+  .loose()
+export type HMSpaceThemeFonts = z.infer<typeof HMSpaceThemeFontsSchema>
+
+/** Width of the document content area. */
+export const HMContentWidthSchema = z.union([z.literal('S'), z.literal('M'), z.literal('L')])
+export type HMContentWidth = z.infer<typeof HMContentWidthSchema>
+
+/** Visual settings a space sets on its home document. Every key is optional, so an absent key falls back to default. */
+export const HMSpaceThemeSchema = z
+  .object({
+    headerLayout: z.union([z.literal('Center'), z.literal('')]).optional(),
+    fonts: HMSpaceThemeFontsSchema.optional().catch(undefined),
+    contentWidth: HMContentWidthSchema.optional().catch(undefined),
+  })
+  .loose()
+export type HMSpaceTheme = z.infer<typeof HMSpaceThemeSchema>
+
 export const HMDocumentMetadataSchema = z
   .object({
     name: z.string().optional(),
@@ -622,13 +664,10 @@ export const HMDocumentMetadataSchema = z
     showConversations: z.boolean().optional(),
     showDocumentBrowser: z.boolean().optional(),
     showCollectionControls: z.boolean().optional(),
-    contentWidth: z.union([z.literal('S'), z.literal('M'), z.literal('L')]).optional(),
+    /** Older place for the space's width. Read only when the home document's theme.contentWidth is unset. */
+    contentWidth: HMContentWidthSchema.optional(),
     childrenType: HMBlockChildrenTypeSchema.optional(),
-    theme: z
-      .object({
-        headerLayout: z.union([z.literal('Center'), z.literal('')]).optional(),
-      })
-      .optional(),
+    theme: HMSpaceThemeSchema.optional(),
     // Import taxonomy fields (comma-separated values from external sources like WordPress)
     importCategories: z.string().optional(),
     importTags: z.string().optional(),
@@ -689,10 +728,14 @@ export const DOCUMENT_ATTRIBUTE_DESCRIPTIONS: Readonly<Record<string, string>> =
   showConversations: 'Whether readers may start and join conversations on the space’s documents.',
   showDocumentBrowser: 'Whether the sidebar with the space’s document browser starts open when readers arrive.',
   showCollectionControls: 'Whether collections offer readers search, filter, sort and view controls.',
-  contentWidth: 'Width of the document content area.',
+  contentWidth: 'Older place for the width of the document content area; theme.contentWidth replaces it.',
   childrenType: 'Layout of the document’s root-level blocks.',
   theme: 'Visual settings for a space.',
   'theme.headerLayout': 'Alignment of the space header.',
+  'theme.fonts': 'Fonts of document content in the space.',
+  'theme.fonts.heading': 'Font of document titles and headings in the space: sans or serif.',
+  'theme.fonts.body': 'Font of document body text in the space: sans or serif.',
+  'theme.contentWidth': 'Width of the content area of the space’s documents: S, M or L.',
   importCategories: 'Categories retained from an imported document.',
   importTags: 'Tags retained from an imported document.',
   title: 'Legacy document title; new documents use name.',
@@ -1650,6 +1693,10 @@ export const HMAccountRequestSchema = z.object({
 })
 export type HMAccountRequest = z.infer<typeof HMAccountRequestSchema>
 
+// A distinct request prevents older servers from silently treating a failed read as a missing Profile.
+export const HMStrictAccountRequestSchema = HMAccountRequestSchema.extend({key: z.literal('StrictAccount')})
+export type HMStrictAccountRequest = z.infer<typeof HMStrictAccountRequestSchema>
+
 export const HMCommentRequestSchema = z.object({
   key: z.literal('Comment'),
   input: z.string(),
@@ -2581,6 +2628,7 @@ export const HMGetRequestSchema = z.discriminatedUnion('key', [
   HMResourceMetadataRequestSchema,
   HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
+  HMStrictAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,
   HMMentionCandidatesRequestSchema,
@@ -2630,6 +2678,7 @@ export const HMRequestSchema = z.discriminatedUnion('key', [
   HMResourceMetadataRequestSchema,
   HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
+  HMStrictAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,
   HMMentionCandidatesRequestSchema,

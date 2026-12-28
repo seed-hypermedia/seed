@@ -17,7 +17,7 @@ A value that names an [account](./protocol/identity.md) or a document is a link.
 | `icon` | `ipfs://` | a square document or space image <!-- id:vhHgbWls --> |
 | `cover` | `ipfs://` | a wide cover image shown in headers and cards <!-- id:X5v-dwDB --> |
 | `thumbnail` | `ipfs://` | deprecated image field kept for older documents; use `icon` or `cover` <!-- id:Wdqe6bUa --> |
-| `siteUrl` | URL | the web address a space is published at; set on the [home document](./protocol/spaces.md) when a site is registered, see [Sites](./protocol/sites.md) <!-- id:AyiR8yjR --> |
+| `siteUrl` | URL | legacy: the web address a public space was published at, set on its [home document](./protocol/spaces.md) by earlier apps. Apps now write it only to the space's [profile](./profile.md), and nodes read the home document's value only for a public space whose profiles never named a site; see [Sites](./protocol/sites.md) <!-- id:AyiR8yjR --> |
 | `appEnvironmentUrl` | URL | the [app environment](./software/app-environment.md) that runs an [app](./app.md), set on the app document when the app is created. Without it, the app runs on the environment that its space's site advertises in `/hm/api/config` |
 | `agentServerUrl` | URL | the app environment that hosts the agent this document mounts (an http(s) origin), set together with `type: hm://hyper.media/agent`; the document's versionless id is the agent's id, and a space's agents are found by querying its documents for that type, see [Agents](./agent.md) <!-- id:Y7jh1Rjp --> |
 | `type` | URL | the resource type; custom HTML pages declare [hm://hyper.media/page](./page.md), [apps](./app.md) `hm://hyper.media/app`, [agents](./agent.md) `hm://hyper.media/agent`, and the tools and [triggers](./trigger.md) under an app or an agent `hm://hyper.media/tool` and `hm://hyper.media/trigger` <!-- id:3-HON7jT --> |
@@ -36,10 +36,10 @@ A value that names an [account](./protocol/identity.md) or a document is a link.
 | `showConversations` | boolean | whether readers may start and join conversations on the space's documents; set on a space home document, absent means they may |
 | `showDocumentBrowser` | boolean | whether the sidebar with the space's document browser starts open when readers arrive; when false it starts collapsed and readers can still open it; set on a space home document, absent means it starts open |
 | `showCollectionControls` | boolean | whether collections offer readers search, filter, sort and view controls; set on a space home document, absent means they do |
-| `contentWidth` | `S`, `M` or `L` | the width of the content column <!-- id:hwmbFhVl --> |
+| `contentWidth` | `S`, `M` or `L` | the width of the content column; the older place for a space's width, read only when its home document has no `theme.contentWidth` <!-- id:hwmbFhVl --> |
 | `childrenType` | string | the layout of the root-level [blocks](./protocol/blocks.md), a [children type](./block/children-type.md) <!-- id:hwzmGVIF --> |
 | `layout` | `Seed/Experimental/Newspaper` or `""` | a legacy space header layout <!-- id:O2Gr-cFN --> |
-| `theme` | map | visual settings for a space; `theme.headerLayout` is `Center` or `""` <!-- id:nhgEOEF4 --> |
+| `theme` | map | visual settings for a space, set on its home document; `theme.headerLayout` is `Center` or `""`; `theme.fonts.heading` and `theme.fonts.body` are `sans` or `serif` and set the font of the space's document titles and headings, and of their body text; absent means sans headings over serif body text; `theme.contentWidth` is `S`, `M` or `L` and sets the width of the space's documents, falling back to the top-level `contentWidth`, then `M` <!-- id:nhgEOEF4 --> |
 | `seedExperimentalLogo` | `ipfs://` | a logo shown in the space header <!-- id:80rBAuwB --> |
 | `seedExperimentalHomeOrder` | `UpdatedFirst` or `CreatedFirst` | a legacy ordering of a space's home listing <!-- id:MLR7Eoo_ --> |
 | `importCategories` | string | comma-separated categories kept from an external import such as WordPress <!-- id:71nMVZJ7 --> |

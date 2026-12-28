@@ -64,9 +64,16 @@ type migration struct {
 var migrations = []migration{
 	// Previously indexed Changes can cite overwritten links or blocks absent
 	// from their pinned revision. Rebuild resource links from signed history.
-	{Version: "2026-12-17.155428", Run: func(_ *Store, conn *sqlite.Conn) error {
+	{Version: "2026-12-28.162525", Run: func(_ *Store, conn *sqlite.Conn) error {
 		return scheduleReindex(conn)
 	}},
+
+	// Rebuild account delegations separately from space membership and
+	// re-evaluate claims authorized through the old graph.
+	{Version: "2026-12-22.145545", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return scheduleReindex(conn)
+	}},
+
 	// Bare hosts were polled over HTTPS. If both forms exist, the latest
 	// check may have failed, so keep the latest successful config separately.
 	{Version: "2026-12-17.150840", Run: func(_ *Store, conn *sqlite.Conn) error {

@@ -28,7 +28,10 @@ import {buildRestoreVersionChanges, getRestoreVersionGeneration} from '@shm/shar
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {toast} from 'sonner'
 
-export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
+export function DesktopDocumentActionsProvider({
+  children,
+  onSetUpSite,
+}: PropsWithChildren<{onSetUpSite?: (id: UnpackedHypermediaId) => void}>) {
   const selectedAccountId = useSelectedAccountId()
   const myAccountIds = useMyAccountIds()
   const {pins, isPinned, togglePin: onPinToggle, unpinItem: onUnpinItem, reorderPins: onReorderPins} = usePinActions()
@@ -316,7 +319,7 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
   )
 
   return (
-    <DocumentActionsProvider {...value}>
+    <DocumentActionsProvider {...value} onSetUpSite={onSetUpSite}>
       {children}
       {destinationDialog.content}
       {deleteDialog.content}

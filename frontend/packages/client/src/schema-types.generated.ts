@@ -131,6 +131,8 @@ export type HMBlockButton = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** Alternative label for the button. */
     name?: string
+    /** Button size. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
     /** Horizontal position of the button in its column. */
     alignment?: HMBlockButtonAlignment
   } & {[key: string]: unknown}
@@ -229,6 +231,8 @@ export type HMBlockEmbed = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** How the target renders: its content, a card, its comments or a plain link. */
     view?: HMBlockEmbedView
+    /** Display size for the Card view. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
   } & {[key: string]: unknown}
 }
 
@@ -1313,7 +1317,7 @@ export type HMMetadata = {
   thumbnail?: HMIpfsUrl
   /** A wide cover image shown in headers and cards, as an `ipfs://` URL. */
   cover?: HMIpfsUrl
-  /** The web address a space is published at; set on the home document when a site is registered. */
+  /** Legacy address on a public home document, used only until a profile names the site. Set new addresses on the profile. */
   siteUrl?: HMUrl
   /** The app environment a space is bound to, set on the home document: the server its agents run on. Read before `agentServerUrl`, the older name of the same binding. */
   appEnvironmentUrl?: HMUrl
@@ -1345,7 +1349,7 @@ export type HMMetadata = {
   showDocumentBrowser?: boolean
   /** Whether collections offer readers search, filter, sort and view controls. Set on a space home document; absent means they do. */
   showCollectionControls?: boolean
-  /** Width of the content column: `S`, `M` or `L`. */
+  /** Width of the content column: `S`, `M` or `L`. Older place for a space's width: read only when the home document's `theme.contentWidth` is absent. */
   contentWidth?: 'S' | 'M' | 'L'
   /** Layout of the document's root-level blocks, a block children type. */
   childrenType?: string
@@ -1353,6 +1357,15 @@ export type HMMetadata = {
   theme?: {
     /** Space header layout: `Center` or empty for the default. */
     headerLayout?: 'Center' | ''
+    /** Fonts of the space's document content. */
+    fonts?: {
+      /** Font of the space's document titles and headings: `sans` or `serif`. Absent means `sans`. */
+      heading?: 'sans' | 'serif'
+      /** Font of the space's document body text: `sans` or `serif`. Absent means `serif`. */
+      body?: 'sans' | 'serif'
+    }
+    /** Width of the content column of the space's documents: `S`, `M` or `L`. Absent means the top-level `contentWidth`, then `M`. */
+    contentWidth?: 'S' | 'M' | 'L'
   }
   /** Comma-separated categories kept from an external import (e.g. WordPress). */
   importCategories?: string
@@ -1478,8 +1491,8 @@ export type HMQueryInclusion = {
 export type HMQuerySort = {
   /** Sort in descending order. */
   reverse?: boolean
-  /** What to sort by: path, title, or a create, update, display or activity time. */
-  term: 'Path' | 'Title' | 'CreateTime' | 'UpdateTime' | 'DisplayTime' | 'ActivityTime'
+  /** A sort field such as `created`, `title` or `metadata:status`. Readers also accept legacy names such as `CreateTime`. */
+  term: string
 }
 
 /**

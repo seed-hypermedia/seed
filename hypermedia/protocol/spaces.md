@@ -27,7 +27,7 @@ The exact path rules are in the `path` row of the [ref](../ref.md) type page. Th
 
 # The home document
 
-The home document is the document at the empty path of a space, `hm://<account>`. Its first change, the genesis, is an empty Change with `ts` 0. Every device of the account computes the same one; see [Documents](./documents.md). A home document may not be deleted (a tombstone) and may not be a redirect. It can never be private. When the space is published as a [site](./sites.md), the home document names the web address in its `siteUrl` [metadata](../metadata.md) key.
+The home document is the document at the empty path of a space, `hm://<account>`. Its first change, the genesis, is an empty Change with `ts` 0. Every device of the account computes the same one; see [Documents](./documents.md). A home document may not be deleted (a tombstone) and may not be a redirect. It can never be private. When the space is published as a [site](./sites.md), its [profile](../profile.md) names the web address in `siteUrl`, not the home document.
 
 The home document is separate from the [profile](../profile.md). The profile gives the account its name and picture. The home document gives the space its content.
 

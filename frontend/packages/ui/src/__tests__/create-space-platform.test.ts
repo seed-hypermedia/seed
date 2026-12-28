@@ -23,19 +23,45 @@ describe('createSpaceMetadata', () => {
     )
     expect(metadata).toEqual({
       name: 'My Space',
-      contentWidth: 'M',
       showConversations: false,
       showActivity: false,
       showOutline: false,
       showDocumentBrowser: false,
       showCollectionControls: false,
-      theme: {headerLayout: ''},
+      theme: {headerLayout: '', contentWidth: 'M'},
     })
   })
 
+  it('writes the content width into the theme, not the older top-level key', () => {
+    const metadata = createSpaceMetadata(stateWith({contentWidth: 'L'}), {})
+    expect(metadata.theme?.contentWidth).toBe('L')
+    expect(metadata).not.toHaveProperty('contentWidth')
+  })
+
   it('stores the header-layout value from the layout table, not the form value', () => {
-    expect(createSpaceMetadata(stateWith({headerLayout: 'horizontal'}), {}).theme).toEqual({headerLayout: ''})
-    expect(createSpaceMetadata(stateWith({headerLayout: 'center'}), {}).theme).toEqual({headerLayout: 'Center'})
+    expect(createSpaceMetadata(stateWith({headerLayout: 'horizontal'}), {}).theme).toEqual({
+      headerLayout: '',
+      contentWidth: 'M',
+    })
+    expect(createSpaceMetadata(stateWith({headerLayout: 'center'}), {}).theme).toEqual({
+      headerLayout: 'Center',
+      contentWidth: 'M',
+    })
+  })
+
+  it('writes no fonts when they stay at the defaults, so the space keeps following them', () => {
+    expect(createSpaceMetadata(stateWith({}), {}).theme).toEqual({headerLayout: '', contentWidth: 'M'})
+  })
+
+  it('writes only the fonts that differ from the defaults', () => {
+    expect(createSpaceMetadata(stateWith({headingFont: 'serif'}), {}).theme).toEqual({
+      headerLayout: '',
+      contentWidth: 'M',
+      fonts: {heading: 'serif'},
+    })
+    expect(
+      createSpaceMetadata(stateWith({headerLayout: 'center', headingFont: 'serif', bodyFont: 'sans'}), {}).theme,
+    ).toEqual({headerLayout: 'Center', contentWidth: 'M', fonts: {heading: 'serif', body: 'sans'}})
   })
 
   it('maps cover, logo and favicon from their CIDs', () => {

@@ -176,7 +176,7 @@ export function RangeSelectionPositioner<BSchema extends BlockSchema = BlockSche
           <button
             type="button"
             aria-label="Copy link to selection"
-            title="Copy Link"
+            title="Copy link to selection"
             className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-2"
             onMouseDown={(e) => {
               e.preventDefault()
@@ -205,7 +205,7 @@ export function RangeSelectionPositioner<BSchema extends BlockSchema = BlockSche
           <button
             type="button"
             aria-label="Comment on selection"
-            title="Comment"
+            title="Comment on selection"
             className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-2"
             onMouseDown={(e) => {
               e.preventDefault()

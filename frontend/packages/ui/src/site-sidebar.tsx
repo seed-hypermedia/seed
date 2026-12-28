@@ -10,24 +10,42 @@ import {
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
+import {useLeaveSite} from '@shm/shared/models/join-site'
 import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY} from '@shm/shared/models/query-keys'
 import {useQuery} from '@tanstack/react-query'
-import {ChevronsUpDown, Search} from 'lucide-react'
-import {useState, type ReactNode} from 'react'
+import {ChevronsUpDown, Link, LogOut, MoreHorizontal, Search} from 'lucide-react'
+import {useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode} from 'react'
 import {Button} from './button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './components/alert-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from './components/dropdown-menu'
+import {getWebCopyLinkHostname} from './copy-link-menu'
 import {CreateSpaceCallToAction, useOpenCreateSpace, useOwnSpaceMissing} from './create-space-context'
 import {focusExploreSearch} from './explore-search-focus'
 import {HMIcon} from './hm-icon'
 import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
 import {SpacePrivateBadge} from './space-private-badge'
+import {toast} from './toast'
+import {useCopyHmLink} from './use-copy-hm-link'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
 
@@ -57,7 +75,10 @@ export function SiteSidebar({
   explore?: ReactNode
   children: ReactNode
 }) {
-  const {isGateway} = useUniversalAppContext()
+  const {isGateway, origin, onPushReference} = useUniversalAppContext()
+  const copyHmLink = useCopyHmLink()
+  const [leaveTarget, setLeaveTarget] = useState<{uid: string; name: string} | null>(null)
+  const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
   const accountUid = useSelectedAccountId()
   const contacts = useSelectedAccountContacts()
   const siteUids = Array.from(
@@ -105,33 +126,38 @@ export function SiteSidebar({
   const ownSite = ownSpaceMissing ? undefined : sites.find((site) => site.uid === accountUid)
   const joinedSites = sites.filter((site) => site.uid !== accountUid)
   const renderSiteItem = ({uid, metadata}: (typeof sites)[number], isOwn: boolean) => {
-    const unreadCount = accountUid ? unreadNotificationsBySite[uid] ?? 0 : 0
-    const isCurrent = uid === siteId.uid
+    const name = getSpaceName(metadata)
     return (
-      <DropdownMenuItem
+      <SpaceRow
         key={uid}
-        aria-current={isCurrent ? 'true' : undefined}
-        className={cn(
-          'gap-3 rounded-lg px-2 font-semibold',
-          isOwn ? 'py-2' : 'py-1.5',
-          isCurrent && 'bg-sidebar-accent focus:bg-sidebar-accent/80',
-        )}
+        uid={uid}
+        name={name}
+        icon={metadata?.icon}
+        iconName={metadata?.name}
+        isOwn={isOwn}
+        isCurrent={uid === siteId.uid}
+        unreadCount={accountUid ? unreadNotificationsBySite[uid] ?? 0 : 0}
         onSelect={() => {
           onNavigate(hmId(uid))
           onAfterNavigate?.()
         }}
-      >
-        <HMIcon id={hmId(uid)} name={metadata?.name} icon={metadata?.icon} size={isOwn ? 40 : 24} />
-        <span className="min-w-0 flex-1 truncate">{getSpaceName(metadata)}</span>
-        <SpacePrivateBadge uid={uid} size="sm" />
-        {unreadCount > 0 && (
-          <>
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-red-500" />
-            <span className="sr-only">{unreadCount} unread notifications</span>
-          </>
-        )}
-      </DropdownMenuItem>
+        onCopyLink={() => void copySpaceLink(uid, metadata?.siteUrl)}
+        onLeave={
+          isOwn
+            ? undefined
+            : () => {
+                setLeaveTarget({uid, name})
+                setLeaveDialogOpen(true)
+              }
+        }
+      />
     )
+  }
+  // Copy space's own address, or a gateway URL if none.
+  async function copySpaceLink(uid: string, siteUrl: string | undefined) {
+    const id = hmId(uid)
+    await copyHmLink({id: {...id, hostname: siteUrl || null}, gatewayUrl: getWebCopyLinkHostname(origin)})
+    onPushReference?.(id)
   }
   const currentHomeMetadata = useSpacesHomeMetadata([siteId.uid]).data[0]
   const directory = useDirectory(siteId, {mode: 'AllDescendants'})
@@ -239,7 +265,188 @@ export function SiteSidebar({
           children
         )}
       </div>
+      <LeaveSpaceDialog space={leaveTarget} open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen} />
     </aside>
+  )
+}
+
+const SPACE_OPTIONS_ATTRIBUTE = 'data-space-options'
+
+/** Arrow keys handling for the space dropdown. */
+function moveFocusFromSpaceRow(event: KeyboardEvent<HTMLElement>, row: HTMLElement | null) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const menu = row?.closest('[role="menu"]')
+  if (!row || !menu) return
+  event.preventDefault()
+  const items = Array.from(
+    menu.querySelectorAll<HTMLElement>(`[role="menuitem"]:not([data-disabled]):not([${SPACE_OPTIONS_ATTRIBUTE}])`),
+  )
+  const index = items.indexOf(row)
+  const next =
+    event.key === 'Home'
+      ? items[0]
+      : event.key === 'End'
+        ? items.at(-1)
+        : items[index + (event.key === 'ArrowDown' ? 1 : -1)]
+  next?.focus()
+}
+
+/**
+ * A space in the space menu, with its options button and menu. The options button sits over the row's right end,
+ * where the unread dot gives way to it on hover and focus. Touch screens have no hover, so there it is always shown.
+ */
+function SpaceRow({
+  uid,
+  name,
+  icon,
+  iconName,
+  isOwn,
+  isCurrent,
+  unreadCount,
+  onSelect,
+  onCopyLink,
+  onLeave,
+}: {
+  uid: string
+  name: string
+  icon?: string
+  iconName?: string
+  isOwn: boolean
+  isCurrent: boolean
+  unreadCount: number
+  onSelect: () => void
+  onCopyLink: () => void
+  onLeave?: () => void
+}) {
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  // The row is the container's first child; the menu item component does not pass on refs.
+  const getRow = () => (containerRef.current?.firstElementChild as HTMLElement | null) ?? null
+  return (
+    <div ref={containerRef} className="group/space relative">
+      <DropdownMenuItem
+        aria-current={isCurrent ? 'true' : undefined}
+        className={cn(
+          'gap-3 rounded-lg px-2 font-semibold [@media(hover:none)]:pr-10',
+          isOwn ? 'py-2' : 'py-1.5',
+          isCurrent && 'bg-sidebar-accent focus:bg-sidebar-accent/80',
+        )}
+        onSelect={onSelect}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowRight') {
+            event.preventDefault()
+            setOptionsOpen(true)
+          } else {
+            moveFocusFromSpaceRow(event, getRow())
+          }
+        }}
+      >
+        <HMIcon id={hmId(uid)} name={iconName} icon={icon} size={isOwn ? 40 : 24} />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <SpacePrivateBadge uid={uid} size="sm" />
+        {unreadCount > 0 && (
+          <>
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-red-500 group-focus-within/space:invisible group-hover/space:invisible [@media(hover:none)]:visible!"
+            />
+            <span className="sr-only">{unreadCount} unread notifications</span>
+          </>
+        )}
+      </DropdownMenuItem>
+      <DropdownMenuSub open={optionsOpen} onOpenChange={setOptionsOpen}>
+        <DropdownMenuSubTrigger
+          hideChevron
+          aria-label={`${name} options`}
+          {...{[SPACE_OPTIONS_ATTRIBUTE]: ''}}
+          className="data-[state=open]:bg-accent absolute top-1/2 right-1.5 size-7 -translate-y-1/2 justify-center rounded-md p-0 opacity-0 group-focus-within/space:opacity-100 group-hover/space:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          onKeyDown={(event) => moveFocusFromSpaceRow(event, getRow())}
+        >
+          <MoreHorizontal />
+        </DropdownMenuSubTrigger>
+        <SpaceOptionsContent
+          onCopyLink={onCopyLink}
+          onLeave={onLeave}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft') return
+            event.preventDefault()
+            setOptionsOpen(false)
+            getRow()?.focus()
+          }}
+        />
+      </DropdownMenuSub>
+    </div>
+  )
+}
+
+/** The options menu of a space. */
+function SpaceOptionsContent({
+  onCopyLink,
+  onLeave,
+  onKeyDown,
+}: {
+  onCopyLink: () => void
+  onLeave?: () => void
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+}) {
+  return (
+    <DropdownMenuSubContent className="min-w-48 p-1.5" onKeyDown={onKeyDown}>
+      <DropdownMenuItem className="gap-3 rounded-lg px-2 py-2" onSelect={onCopyLink}>
+        <Link />
+        Copy link
+      </DropdownMenuItem>
+      {onLeave ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" className="gap-3 rounded-lg px-2 py-2" onSelect={onLeave}>
+            <LogOut />
+            Leave space…
+          </DropdownMenuItem>
+        </>
+      ) : null}
+    </DropdownMenuSubContent>
+  )
+}
+
+function LeaveSpaceDialog({
+  space,
+  open,
+  onOpenChange,
+}: {
+  space: {uid: string; name: string} | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const {leaveSite, isPending} = useLeaveSite({siteUid: space?.uid ?? ''})
+  async function leave(event: MouseEvent) {
+    // Stay open until the contacts are saved, so a failure is reported where the action started.
+    event.preventDefault()
+    if (!space) return
+    try {
+      await leaveSite()
+      toast.success(`You left ${space.name}`)
+      onOpenChange(false)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `Could not leave ${space.name}`)
+    }
+  }
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => (isPending ? undefined : onOpenChange(next))}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Leave {space?.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            It will be removed from your Joined Spaces and you’ll stop being a member.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={isPending} onClick={leave}>
+            {isPending ? 'Leaving…' : 'Leave space'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 

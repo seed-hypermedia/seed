@@ -1,5 +1,5 @@
 import {HMAction, HMGetRequest} from '@seed-hypermedia/client/hm-types'
-import {Account, AccountParams} from './api-account'
+import {Account, AccountParams, StrictAccount} from './api-account'
 import {AccountContacts} from './api-account-contacts'
 import {SubjectContacts} from './api-subject-contacts'
 import {ListEvents} from './api-activity'
@@ -39,6 +39,7 @@ export const APIQueries = {
   ResourceMetadata,
   DocumentInfo,
   Account,
+  StrictAccount,
   Comment,
   AccountContacts,
   SubjectContacts,
@@ -89,6 +90,7 @@ export const APIParams: {
   [K in HMGetRequest['key']]?: HMRequestParams<Extract<HMGetRequest, {key: K}>>
 } = {
   Account: AccountParams,
+  StrictAccount: AccountParams,
   Resource: ResourceParams,
   ResourceMetadata: ResourceMetadataParams,
   DocumentInfo: DocumentInfoParams,

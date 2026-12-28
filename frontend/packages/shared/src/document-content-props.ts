@@ -14,11 +14,11 @@ export type BlockRangeSelectOptions = BlockRange & {
   copyToClipboard?: boolean
 }
 
-/** A normalized ranged citation target rendered as a document text decoration. */
-export type CitationFragmentHighlight = {
+/** A backlink source, optionally targeting a text range within a block. */
+export type CitationSource = {
   id: string
   targetBlockId: string
-  targetRange: {
+  targetRange?: {
     start: number
     end: number
   }
@@ -31,6 +31,11 @@ export type CitationFragmentHighlight = {
   targetBlockRevision: string | null
   raw: HMRawCitation
 }
+
+/** A ranged citation that can be rendered as a document text decoration. */
+export type CitationFragmentHighlight = CitationSource & {targetRange: {start: number; end: number}}
+
+export type CitationClickPosition = {clientX: number; clientY: number}
 
 /** Click payload emitted by the citation fragment highlight editor plugin. */
 export type CitationFragmentClick = {
@@ -85,7 +90,7 @@ export type DocumentContentProps = {
   /** Called when a citation fragment highlight is clicked. */
   onCitationFragmentClick?: (event: CitationFragmentClick) => void
   blockCitations?: Record<string, {citations: number; comments: number}> | null
-  onBlockCitationClick?: (blockId?: string | null) => void
+  onBlockCitationClick?: (blockId?: string | null, position?: CitationClickPosition) => void
   onBlockCommentClick?: (
     blockId?: string | null,
     blockRange?: BlockRange | undefined,

@@ -130,6 +130,19 @@ function createNestedBlockDoc() {
   )
 }
 
+/**
+ * Renders a nested read-only editor inside the embed block, the way embeds show
+ * their source document, and returns the nested block's content element.
+ */
+function appendNestedEditorBlock(view: EditorView, sourceBlockId: string): HTMLElement {
+  const embedContent = view.dom.querySelector('[data-content-type="embed"]') as HTMLElement
+  const nestedEditor = document.createElement('div')
+  nestedEditor.className = 'ProseMirror'
+  nestedEditor.innerHTML = `<div data-node-type="blockNode" data-id="${sourceBlockId}"><p data-content-type="paragraph">embedded</p></div>`
+  embedContent.appendChild(nestedEditor)
+  return nestedEditor.querySelector('[data-content-type="paragraph"]') as HTMLElement
+}
+
 function dispatchMouseMove(element: HTMLElement) {
   element.dispatchEvent(new MouseEvent('mousemove', {clientX: 10, clientY: 10, bubbles: true}))
 }
@@ -357,6 +370,26 @@ describe('BlockHoverActionsProsemirrorPlugin', () => {
     dispatchMouseMove(childContent)
 
     expect(updates.at(-1)).toMatchObject({show: true, blockId: 'child'})
+  })
+
+  it('targets the embed block, not the embedded source blocks, when hovering embed content', () => {
+    const {view, updates} = createView(false, createAtomicBlockDoc('embed'))
+    const sourceContent = appendNestedEditorBlock(view, 'source-block')
+
+    dispatchMouseMove(sourceContent)
+    expect(updates.at(-1)).toMatchObject({show: true, blockId: 'embed'})
+
+    dispatchMouseMove(sourceContent.closest('[data-node-type="blockNode"]') as HTMLElement)
+    expect(updates.at(-1)).toMatchObject({show: true, blockId: 'embed'})
+  })
+
+  it('targets the embed block on a touch tap inside embed content', () => {
+    const {view, updates} = createView(false, createAtomicBlockDoc('embed'))
+    const sourceContent = appendNestedEditorBlock(view, 'source-block')
+
+    dispatchTap(sourceContent)
+
+    expect(updates.at(-1)).toMatchObject({show: true, blockId: 'embed'})
   })
 
   it('hides over nested children gaps instead of falling back to the parent block in reading mode', () => {

@@ -496,8 +496,6 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 	require.NoError(t, err)
 	defer release()
 
-	aliceID, err := DbPublicKeysLookupID(conn, alice.Principal())
-	require.NoError(t, err)
 	bobID, err := DbPublicKeysLookupID(conn, bob.Principal())
 	require.NoError(t, err)
 
@@ -515,7 +513,7 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 
 	// (b) The cache is actually consulted: poison the /other entry and observe the
 	// stale value served without touching the DB.
-	otherKey := writerCacheKey(aliceID, bobID, authorityScopesJSON(other))
+	otherKey := writerCacheKey(bobID, other)
 	cache.put(otherKey, true)
 	got, err = isValidWriter(conn, bobID, other, cache)
 	require.NoError(t, err)

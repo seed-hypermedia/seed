@@ -291,6 +291,26 @@ describe('publishWebDocument', () => {
       invited: false,
     },
     {
+      label: 'unknown account privacy',
+      path: [],
+      initial: 'not-found',
+      visibility: 'DEFAULT',
+      unavailable: true,
+      deps: [],
+      siteUrl: undefined,
+      invited: false,
+    },
+    {
+      label: 'default home in a private space',
+      path: [],
+      initial: 'not-found',
+      visibility: 'DEFAULT',
+      isPrivate: true,
+      deps: [],
+      siteUrl: undefined,
+      invited: false,
+    },
+    {
       label: 'private home',
       path: [],
       initial: 'not-found',
@@ -324,7 +344,7 @@ describe('publishWebDocument', () => {
       docId: docId.id,
       signingAccountId: OWNER,
       content: [],
-      metadata: {name: 'New space', ...(scenario.siteUrl ? {siteUrl: scenario.siteUrl} : {})},
+      metadata: {name: 'New space'},
       deps: scenario.deps,
       visibility: scenario.visibility as 'DEFAULT' | 'PRIVATE',
       navigation: null,
@@ -336,14 +356,19 @@ describe('publishWebDocument', () => {
     })
     const request = vi.fn(async (key: string, input: any) => {
       if (key === 'PrepareDocumentChange') return {unsignedChange: createTestUnsignedChangeBytes()}
+      if (key === 'Account' && scenario.unavailable) throw new Error('Account unavailable')
+      if (key === 'Account')
+        return {
+          type: 'account',
+          id: {uid: input},
+          isPrivate: scenario.isPrivate,
+          metadata: scenario.siteUrl ? {siteUrl: scenario.siteUrl} : {},
+        }
       if (key === 'Resource') {
         if (input.version)
           return {
             type: 'document',
-            document: makeBaselineDoc([], {
-              metadata: {siteUrl: scenario.siteUrl},
-              visibility: scenario.visibility as any,
-            }),
+            document: makeBaselineDoc([], {visibility: scenario.visibility as any}),
           }
         return scenario.initial === 'document' ? {type: 'document', document: makeBaselineDoc()} : {type: 'not-found'}
       }

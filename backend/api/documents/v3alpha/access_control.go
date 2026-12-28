@@ -86,7 +86,7 @@ func (srv *Server) CreateCapability(ctx context.Context, in *documents.CreateCap
 		return nil, err
 	}
 
-	return srv.GetCapability(ctx, &documents.GetCapabilityRequest{Id: cpb.CID.String()})
+	return capToProto(cpb.CID, cpb.Decoded)
 }
 
 // GetCapability implements Access Control API.
@@ -96,7 +96,11 @@ func (srv *Server) GetCapability(ctx context.Context, in *documents.GetCapabilit
 		return nil, status.Errorf(codes.InvalidArgument, "failed to parse capability ID %s as CID: %v", in.Id, err)
 	}
 
-	blk, err := srv.idx.Get(ctx, c)
+	blk, err := srv.idx.Get(srv.blobReadContext(ctx), c)
+	if blob.IsServerModeDenied(err) {
+		return nil, status.Error(codes.NotFound, "capability not found")
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +142,7 @@ func (srv *Server) ListCapabilities(ctx context.Context, in *documents.ListCapab
 		return nil
 	}
 
+	ctx = srv.blobReadContext(ctx)
 	if in.Path == "*" {
 		// Site-wide listing: return all capabilities for this account across all document paths.
 		accountIRI, err := makeIRI(acc, "")
@@ -174,7 +179,7 @@ func (srv *Server) ListCapabilitiesForDelegate(ctx context.Context, in *document
 	// TODO: implement pagination.
 	resp := &documents.ListCapabilitiesResponse{}
 
-	if err := srv.idx.WalkCapabilitiesForDelegate(ctx, del, func(c cid.Cid, cpb *blob.Capability) error {
+	if err := srv.idx.WalkCapabilitiesForDelegate(srv.blobReadContext(ctx), del, func(c cid.Cid, cpb *blob.Capability) error {
 		pb, err := capToProto(c, cpb)
 		if err != nil {
 			return err

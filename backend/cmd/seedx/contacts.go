@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"io"
 
 	"seed/backend/config"
@@ -16,18 +15,20 @@ import (
 
 // newContactsCmd creates the contacts command group.
 func newContactsCmd(cfg *config.Config) *cli.Command {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	account := lsFlags.String("account", "", "Only list contacts owned by, or about, this account, or a unique prefix of it")
+	var account string
 
 	return newInspectGroup(cfg, "contacts", "Inspect contacts (read-only)",
 		inspectCmd{
-			name: "ls", help: "List the live version of each contact", flags: lsFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "ls", help: "List the live version of each contact",
+			flags: []cli.Flag{
+				&cli.StringFlag{Name: "account", Usage: "Only list contacts owned by, or about, this account, or a unique prefix of it", Destination: &account},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("contacts ls", args); err != nil {
 					return err
 				}
 
-				acc, err := parseAccountFlag(conn, *account)
+				acc, err := parseAccountFlag(conn, account)
 				if err != nil {
 					return err
 				}

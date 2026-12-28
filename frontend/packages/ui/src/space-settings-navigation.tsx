@@ -1,7 +1,9 @@
 import {combine} from '@atlaskit/pragmatic-drag-and-drop/combine'
 import {draggable, dropTargetForElements, monitorForElements} from '@atlaskit/pragmatic-drag-and-drop/element/adapter'
-import type {HMDocument, HMNavigationItem, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import type {HMDocument, HMNavigationItem, HMThemeFont, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useResource} from '@shm/shared/models/entity'
+import {readSpaceContentWidth} from '@shm/shared/space-settings'
+import {resolveSpaceTheme, THEME_FONT_OPTIONS} from '@shm/shared/space-theme'
 import {unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {
   ArrowUpRight,
@@ -27,6 +29,7 @@ import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from './
 import {Input} from './components/input'
 import {Label} from './components/label'
 import {RadioGroup, RadioGroupItem} from './components/radio-group'
+import {SegmentedControl} from './components/segmented-control'
 import {useImageUrl} from './get-file-url'
 import {HMDocURLInput} from './hm-doc-url-input'
 import {HMIcon} from './hm-icon'
@@ -34,7 +37,13 @@ import {SmallListItem} from './list-item'
 import {OptionsDropdown} from './options-dropdown'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {EditNavPanePlacementContext} from './site-header'
-import {DiscardChangesDialog, SettingsToggle, useReportDirty, type SpaceHomeUpdater} from './space-settings'
+import {
+  DiscardChangesDialog,
+  SettingHint,
+  SettingsToggle,
+  useReportDirty,
+  type SpaceHomeUpdater,
+} from './space-settings'
 import {SizableText} from './text'
 import {toast} from './toast'
 import {Tooltip} from './tooltip'
@@ -101,6 +110,8 @@ export function SpaceSettingsNavigation({
   const [headerLayout, setHeaderLayout] = useState<string | null>(null)
   const [contentWidth, setContentWidth] = useState<'S' | 'M' | 'L' | null>(null)
   const [showOutline, setShowOutline] = useState<boolean | null>(null)
+  const [headingFont, setHeadingFont] = useState<HMThemeFont | null>(null)
+  const [bodyFont, setBodyFont] = useState<HMThemeFont | null>(null)
   const [dialogItem, setDialogItem] = useState<HMNavigationItem | null>(null)
   const [dialogIsNew, setDialogIsNew] = useState(false)
 
@@ -108,15 +119,18 @@ export function SpaceSettingsNavigation({
   const publishedNav = useMemo(() => readPublishedNav(document), [document])
   const storedLayout = publishedMetadata.theme?.headerLayout ?? ''
   const currentLayout = HEADER_LAYOUTS.find((l) => l.stored === storedLayout)?.value || 'horizontal'
-  const currentContentWidth = publishedMetadata.contentWidth ?? 'M'
+  const currentContentWidth = readSpaceContentWidth(publishedMetadata) ?? 'M'
   const currentShowOutline = publishedMetadata.showOutline !== false
+  const currentFonts = resolveSpaceTheme(publishedMetadata.theme).fonts
   // Dirty state is derived by comparing edits against the published values.
   // This lets it self clear once the save's refetch lands.
   const isDirty =
     (navItems !== null && !navItemsEqual(navItems, publishedNav)) ||
     (headerLayout !== null && headerLayout !== currentLayout) ||
     (contentWidth !== null && contentWidth !== currentContentWidth) ||
-    (showOutline !== null && showOutline !== currentShowOutline)
+    (showOutline !== null && showOutline !== currentShowOutline) ||
+    (headingFont !== null && headingFont !== currentFonts.heading) ||
+    (bodyFont !== null && bodyFont !== currentFonts.body)
 
   useReportDirty(isDirty, onDirtyChange)
 
@@ -124,6 +138,8 @@ export function SpaceSettingsNavigation({
   const layoutValue = headerLayout ?? currentLayout
   const contentWidthValue = contentWidth ?? currentContentWidth
   const showOutlineValue = showOutline ?? currentShowOutline
+  const headingFontValue = headingFont ?? currentFonts.heading
+  const bodyFontValue = bodyFont ?? currentFonts.body
   const canSave = isDirty && !updateHome.isPending
   const atLinkLimit = navValue.length >= MAX_NAV_LINKS
 
@@ -150,11 +166,26 @@ export function SpaceSettingsNavigation({
       await updateHome.mutateAsync({
         updateMetadata: (current) => ({
           ...current,
-          theme: {...current.theme, headerLayout: stored},
           // Width and outline apply to every document in the space once set, so
-          // only write them when changed.
-          ...(contentWidth !== null ? {contentWidth} : {}),
+          // only write them when changed. The width moves into the theme, and the
+          // older top-level key is removed so the space keeps a single value.
+          ...(contentWidth !== null ? {contentWidth: undefined} : {}),
           ...(showOutline !== null ? {showOutline} : {}),
+          theme: {
+            ...current.theme,
+            headerLayout: stored,
+            ...(contentWidth !== null ? {contentWidth} : {}),
+            // A space that never picked its fonts keeps following the defaults, so only write a font once picked.
+            ...(headingFont !== null || bodyFont !== null
+              ? {
+                  fonts: {
+                    ...current.theme?.fonts,
+                    ...(headingFont !== null ? {heading: headingFont} : {}),
+                    ...(bodyFont !== null ? {body: bodyFont} : {}),
+                  },
+                }
+              : {}),
+          },
         }),
         ...(navItems ? {navigation: navItems} : {}),
       })
@@ -247,6 +278,24 @@ export function SpaceSettingsNavigation({
         </div>
       </div>
 
+      <div className="flex flex-col gap-3">
+        <SizableText weight="bold">Fonts</SizableText>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <ThemeFontSetting
+            label="Heading font"
+            hint="Titles and headings of the space's documents."
+            value={headingFontValue}
+            onValueChange={setHeadingFont}
+          />
+          <ThemeFontSetting
+            label="Body font"
+            hint="Text of the space's documents."
+            value={bodyFontValue}
+            onValueChange={setBodyFont}
+          />
+        </div>
+      </div>
+
       {dialogItem ? (
         <NavItemDialog
           item={dialogItem}
@@ -258,6 +307,29 @@ export function SpaceSettingsNavigation({
         />
       ) : null}
     </>
+  )
+}
+
+/** A font setting of the space theme. */
+function ThemeFontSetting({
+  label,
+  hint,
+  value,
+  onValueChange,
+}: {
+  label: string
+  hint: string
+  value: HMThemeFont
+  onValueChange: (value: HMThemeFont) => void
+}) {
+  return (
+    <div className="bg-muted flex items-center justify-between gap-4 rounded-md px-4 py-3">
+      <div className="flex items-center gap-1.5">
+        <Label>{label}</Label>
+        <SettingHint label={label} hint={hint} />
+      </div>
+      <SegmentedControl aria-label={label} value={value} onChange={onValueChange} options={[...THEME_FONT_OPTIONS]} />
+    </div>
   )
 }
 

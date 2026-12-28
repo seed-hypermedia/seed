@@ -115,6 +115,7 @@ describe('documentOperationsToChanges', () => {
     expect(() => set(['tags'], ['a'])).toThrow(/list value/)
     expect(() => set(['obj'], {a: 1})).toThrow(/object value/)
     expect(() => set([], 'x')).toThrow(/needs a key/)
+    expect(() => set(['siteUrl'], 'https://example.org')).toThrow(/space profile/)
     expect(() => set(['a.b'], 'x')).toThrow(/without dots/)
     expect(() => set([''], 'x')).toThrow(/non-empty/)
   })

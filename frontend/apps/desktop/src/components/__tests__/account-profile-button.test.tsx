@@ -35,6 +35,7 @@ vi.mock('@/trpc', () => ({client: {}}))
 vi.mock('@shm/shared/models/entity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@shm/shared/models/entity')>()),
   useResource: () => ({data: {type: 'document', document: {metadata: {name: 'My space'}}}}),
+  useAccount: () => ({data: null}),
   useAccounts: (uids: string[]) =>
     uids.map((uid) => ({data: {id: hmId(uid), metadata: {name: accountFixture.names[uid] || uid}}})),
 }))

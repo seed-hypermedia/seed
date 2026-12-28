@@ -21,7 +21,7 @@ type MockPublishServer = {
   requests: Array<{method: string; url: string; blobs: PublishedBlob[]}>
   close: () => Promise<void>
   failNextPublish: (status: number, body: string) => void
-  /** The account's current Profile, served by the Account and GetCID reads. None by default. */
+  /** The account's current Profile, served by the StrictAccount and GetCID reads. None by default. */
   setCurrentProfile: (uid: string, profile: blobs.Encoded<blobs.Profile>) => void
 }
 
@@ -32,7 +32,7 @@ async function startMockPublishServer(): Promise<MockPublishServer> {
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
-    if (req.method === 'GET' && url.pathname === '/api/Account') {
+    if (req.method === 'GET' && url.pathname === '/api/StrictAccount') {
       const uid = url.searchParams.get('id')!
       const account =
         current?.uid === uid
@@ -135,6 +135,8 @@ describe('account profile set', () => {
         '  Automated publisher  ',
         '--icon',
         VALID_ICON,
+        '--site-url',
+        'https://space.example',
         '--key',
         keyName,
       ],
@@ -152,6 +154,7 @@ describe('account profile set', () => {
     expect(decoded.decoded.name).toBe('Publishing Bot')
     expect(decoded.decoded.description).toBe('Automated publisher')
     expect(decoded.decoded.avatar).toBe(VALID_ICON)
+    expect(decoded.decoded.siteUrl).toBe('https://space.example')
     expect(decoded.decoded.account).toBeUndefined()
 
     const output = JSON.parse(result.stdout)
@@ -162,6 +165,7 @@ describe('account profile set', () => {
         name: 'Publishing Bot',
         icon: VALID_ICON,
         description: 'Automated publisher',
+        siteUrl: 'https://space.example',
       },
     })
   })
@@ -251,6 +255,8 @@ describe('account profile set', () => {
   test('rejects invalid input before publishing', async () => {
     const cases: string[][] = [
       ['--name', '   ', '--key', keyName],
+      ['--name', 'Space', '--site-url', '', '--key', keyName],
+      ['--name', 'Space', '--site-url', 'https://space.example/hm/register?secret=test', '--key', keyName],
       ['--name', 'Bad Icon', '--icon', 'https://example.com/avatar.png', '--key', keyName],
       ['--name', 'Bad CID', '--icon', 'ipfs://not-a-cid', '--key', keyName],
       [

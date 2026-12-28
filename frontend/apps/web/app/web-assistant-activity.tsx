@@ -1,7 +1,6 @@
 import {registerWebAgentsPlatform} from '@/web-agents-platform'
 import {useSelectedAccountId} from '@shm/ui/agents/account'
 import {AgentActivityLiveUpdates, useSiteAgentReadBaseline} from '@shm/ui/agents/activity'
-import {useAdoptLegacyAgents} from '@shm/ui/agents/adopt-agents'
 import {useMountedSiteAgents} from '@shm/ui/agents/models'
 import {useEffect, useMemo} from 'react'
 
@@ -22,16 +21,12 @@ export type WebAssistantAgents = {
  * reader the agents are not shared with gets no entry point. That is reported up to the assistant
  * host, which hands it to the header through the toggle context.
  *
- * It also moves the account's agents from before agents were documents into the account's own
- * space (see `useAdoptLegacyAgents`): on the deployment's server and on the servers the mounts
- * name, since a site is the only place a web reader's old agents can be found. And it keeps one
- * account socket per server the mounted agents live on, so the agent
- * lists stay current while the panel is closed.
+ * It also keeps one account socket per server the mounted agents live on, so the agent lists stay
+ * current while the panel is closed.
  */
 export default function WebAssistantActivity({onAgentsChange}: {onAgentsChange: (agents: WebAssistantAgents) => void}) {
   const accountUid = useSelectedAccountId()
   const site = useMountedSiteAgents(accountUid)
-  useAdoptLegacyAgents(accountUid)
   const serverUrls = useMemo(() => Array.from(new Set(site.agents.map((entry) => entry.serverUrl))), [site.agents])
   const usable = site.agents.length > 0
   useEffect(() => {

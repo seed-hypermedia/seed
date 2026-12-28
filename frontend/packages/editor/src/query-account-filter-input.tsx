@@ -71,6 +71,7 @@ export function QueryAccountFilterInput({selectedUids, onSelectedUidsChange}: Qu
         >
           {matches.map((account) => (
             <AccountTagInputItem
+              data-media-container-ignore-select=""
               key={account.id.uid}
               account={account}
               onClick={() => {

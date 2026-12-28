@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"slices"
@@ -28,9 +27,6 @@ const pingInterval = time.Second
 func newPingCmd(cfg *config.Config, netFlags []cli.Flag) *cli.Command {
 	var count int
 
-	stdfs := flag.NewFlagSet("ping", flag.ContinueOnError)
-	stdfs.IntVar(&count, "c", 0, "Stop after this many replies; 0 pings until stopped")
-
 	return &cli.Command{
 		Name:      "ping",
 		Usage:     "Check that a peer can be reached, and that pull and push can sync with it",
@@ -41,10 +37,12 @@ func newPingCmd(cfg *config.Config, netFlags []cli.Flag) *cli.Command {
 PEER is a site URL, such as https://example.com, which resolves to the site's server, or a multiaddr that ends with /p2p/<peer-id>. ` +
 			`Only direct addresses work: ping listens on no port, so it can't join the hole punch that reaches a peer behind NAT through a relay.
 
-Pull and push sync only with peers that speak the same protocol version on the same network, which -p2p.testnet-name sets. ` +
+Pull and push sync only with peers that speak the same protocol version on the same network, which --p2p.testnet-name sets. ` +
 			`Ping connects the way they do, with a new key, and doesn't open the data directory.`,
 		OnUsageError: usageError,
-		Flags:        append(cliFlags(stdfs), netFlags...),
+		Flags: append([]cli.Flag{
+			&cli.IntFlag{Name: "count", Aliases: []string{"c"}, Usage: "Stop after this many replies; 0 pings until stopped", Destination: &count},
+		}, netFlags...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() != 1 {
 				return errors.New("ping: name one peer")

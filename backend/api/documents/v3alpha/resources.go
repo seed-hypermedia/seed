@@ -439,12 +439,6 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 
 			switch v := blb.Blob.(type) {
 			case *blob.Comment:
-				if v.Visibility == blob.VisibilityPrivate {
-					if err := srv.denyPrivateComment(ctx, v.Space(), v.Path); err != nil {
-						return nil, err
-					}
-				}
-
 				var cmt *documents.Comment
 				if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 					lc := blob.NewLookupCache(conn)
@@ -974,6 +968,17 @@ func (srv *Server) getSnapshotResource(ctx context.Context, authority core.Princ
 				dataZipped = row.ColumnBytesUnsafe(seq())
 				size       = row.ColumnInt64(seq())
 			)
+			if btype == blob.TypeComment && srv.cfg.ServerMode {
+				areas, err := blob.ReadableAreas(ctx, conn, true)
+				if err != nil {
+					return err
+				}
+
+				if err := checkCommentRead(conn, row.ColumnInt64(seq()), areas); err != nil {
+					return err
+				}
+			}
+
 			c = cid.NewCidV1(codec, hash)
 			data := make([]byte, 0, size)
 			data, err := srv.idx.Decompress(dataZipped, data)
@@ -1016,7 +1021,8 @@ var qGetResource = dqb.Str(`
 		b.codec,
 		b.multihash,
 		b.data,
-		b.size
+		b.size,
+		b.id
 	FROM structural_blobs sb
 	JOIN blobs b ON b.id = sb.id
 	WHERE COALESCE(sb.extra_attrs->>'account', sb.author) = (SELECT +id FROM public_keys WHERE principal = :authority)
@@ -1032,7 +1038,8 @@ var qGetResourceVersion = dqb.Str(`
 		b.codec,
 		b.multihash,
 		b.data,
-		b.size
+		b.size,
+		b.id
 	FROM structural_blobs sb
 	JOIN blobs b ON b.id = sb.id
 	WHERE COALESCE(sb.extra_attrs->>'account', sb.author) = (SELECT +id FROM public_keys WHERE principal = :authority)

@@ -91,12 +91,17 @@ func TestPrivateDocSecurity_ServerModeRequiresRootCapabilityForPrivateRead(t *te
 	require.NoError(t, err)
 	require.Equal(t, privateDoc.Version, got.Version)
 
+	agent, err := blob.NewCapability(carol.Account, carol.Device.Principal(), carol.Account.Principal(), "", blob.RoleAgent, "", cclock.New().MustNow())
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PlaceLocal(ctx, agent))
+
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
 		code codes.Code
 	}{
 		{name: "anonymous", ctx: ctx, code: codes.PermissionDenied},
+		{name: "root writer's agent", ctx: blob.WithAuthenticatedCaller(ctx, carol.Device.Principal()), code: codes.PermissionDenied},
 		{name: "path-scoped writer", ctx: pathScopedCtx, code: codes.PermissionDenied},
 		{name: "root writer", ctx: rootScopedCtx, code: codes.OK},
 		{name: "owner", ctx: blob.WithAuthenticatedCaller(ctx, alice.me.Account.Principal()), code: codes.OK},
@@ -777,6 +782,187 @@ func TestPrivateSpaceDocumentsAreClosedButNotPrivate(t *testing.T) {
 	list, err := alice.ListDocuments(ctx, &documents.ListDocumentsRequest{Account: account})
 	require.NoError(t, err)
 	require.Empty(t, list.Documents, "server-mode listings leave it out")
+
+	// Web sign-in links the account and its session key in both directions.
+	session := coretest.NewTester("bob").Device
+	clock := cclock.New()
+	forward, err := blob.NewCapability(alice.me.Account, session.Principal(), alice.me.Account.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	reverse, err := blob.NewCapability(session, alice.me.Account.Principal(), session.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PlaceLocal(ctx, forward, reverse))
+	web := blob.WithAuthenticatedCaller(ctx, session.Principal())
+	_, err = alice.GetDocument(web, &documents.GetDocumentRequest{Account: account, Path: "/notes"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	list, err = alice.ListDocuments(web, &documents.ListDocumentsRequest{Account: account})
+	require.NoError(t, err)
+	require.Empty(t, list.Documents)
+	public, err = alice.GetAccount(web, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.Nil(t, public.HomeDocumentInfo)
+	require.Equal(t, site, public.Metadata.AsMap()["siteUrl"])
+
+	refs := &documents.ListRefsRequest{Account: account, Path: "/notes"}
+	all, err := alice.ListRefs(owner, refs)
+	require.NoError(t, err)
+	require.Len(t, all.Refs, 1)
+	visible, err := alice.ListRefs(web, refs)
+	require.NoError(t, err)
+	require.Empty(t, visible.Refs)
+	_, err = alice.GetRef(web, &documents.GetRefRequest{Id: all.Refs[0].Id})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	comment, err := alice.CreateComment(owner, &documents.CreateCommentRequest{
+		SigningKeyName: "main", TargetAccount: account, TargetPath: "/notes", TargetVersion: doc.Version,
+		Content: []*documents.BlockNode{{Block: &documents.Block{Id: "c1", Type: "paragraph", Text: "Private notes"}}},
+	})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		ctx  context.Context
+		code codes.Code
+	}{{web, codes.PermissionDenied}, {owner, codes.OK}} {
+		_, err = alice.GetComment(tc.ctx, &documents.GetCommentRequest{Id: comment.Id})
+		require.Equal(t, tc.code, status.Code(err), "GetComment")
+		_, err = alice.GetCommentReplyCount(tc.ctx, &documents.GetCommentReplyCountRequest{Id: comment.Id})
+		require.Equal(t, tc.code, status.Code(err), "GetCommentReplyCount")
+		_, err = alice.ListCommentVersions(tc.ctx, &documents.ListCommentVersionsRequest{Id: comment.Id})
+		require.Equal(t, tc.code, status.Code(err), "ListCommentVersions")
+		_, err = alice.GetResource(tc.ctx, &documents.GetResourceRequest{Iri: "hm://" + comment.Id})
+		require.Equal(t, tc.code, status.Code(err), "GetResource")
+	}
+
+	require.NoError(t, alice.keys.StoreKey(ctx, "session", session))
+	_, err = alice.CreateComment(web, &documents.CreateCommentRequest{
+		SigningKeyName: "session", TargetAccount: account, TargetPath: "/notes", TargetVersion: doc.Version,
+		Content: []*documents.BlockNode{{Block: &documents.Block{Id: "c2", Type: "paragraph", Text: "No access"}}},
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = alice.CreateRef(web, &documents.CreateRefRequest{
+		SigningKeyName: "session", Account: account, Path: "/notes",
+		Target: &documents.RefTarget{Target: &documents.RefTarget_Tombstone_{Tombstone: &documents.RefTarget_Tombstone{}}},
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// The same session can redirect explicitly public paths in the private space.
+	for _, path := range []string{"/target", "/move", "/mirror"} {
+		_, err := alice.PublishDocumentChangeForTest(owner, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main", Account: account, Path: path,
+			Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+			Changes:    appendBlockChange("a", path, ""),
+		})
+		require.NoError(t, err)
+	}
+
+	for _, path := range []string{"/move", "/mirror"} {
+		t.Run(path[1:], func(t *testing.T) {
+			createRedirectRef(web, t, alice, "session", account, path, account, "/target", path == "/mirror")
+			refs, err := alice.ListRefs(ctx, &documents.ListRefsRequest{Account: account, Path: path})
+			require.NoError(t, err)
+			require.Len(t, refs.Refs, 2, "anonymous readers see the original and the redirect")
+			require.Equal(t, "/target", refs.Refs[0].Target.GetRedirect().GetPath())
+		})
+	}
+}
+
+func TestPrivateSpaceCapabilitiesFollowAreaAccess(t *testing.T) {
+	ctx := t.Context()
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	key := alice.me.Account
+	bob := coretest.NewTester("bob")
+	clock := cclock.New()
+	profile, err := blob.NewProfile(key, "Alice", "", "", blob.ProfileSettings{Private: true}, clock.MustNow())
+	require.NoError(t, err)
+	agent, err := blob.NewCapability(key, alice.me.Device.Principal(), key.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PlaceLocal(ctx, profile, agent))
+	owner := blob.WithAuthenticatedCaller(ctx, key.Principal())
+	grant, err := alice.CreateCapability(owner, &documents.CreateCapabilityRequest{
+		Account: key.String(), SigningKeyName: "main", Role: documents.Role_WRITER, Delegate: bob.Account.String(),
+	})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		read bool
+	}{
+		{"anonymous", ctx, false},
+		{"owner session", blob.WithAuthenticatedCaller(ctx, alice.me.Device.Principal()), false},
+		{"owner", owner, true},
+		{"member", blob.WithAuthenticatedCaller(ctx, bob.Account.Principal()), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, path := range []string{"/notes", "*"} {
+				list, err := alice.ListCapabilities(tc.ctx, &documents.ListCapabilitiesRequest{Account: key.String(), Path: path})
+				require.NoError(t, err)
+				ids := make([]string, 0, len(list.Capabilities))
+				for _, c := range list.Capabilities {
+					ids = append(ids, c.Id)
+				}
+
+				require.Contains(t, ids, agent.CID.String(), "the sign-in grant is public")
+
+				if tc.read {
+					require.Contains(t, ids, grant.Id, path)
+				} else {
+					require.NotContains(t, ids, grant.Id, path)
+				}
+			}
+
+			list, err := alice.ListCapabilitiesForDelegate(tc.ctx, &documents.ListCapabilitiesForDelegateRequest{Delegate: grant.Delegate})
+			require.NoError(t, err)
+
+			if tc.read {
+				require.Len(t, list.Capabilities, 1)
+			} else {
+				require.Empty(t, list.Capabilities)
+			}
+
+			got, err := alice.GetCapability(tc.ctx, &documents.GetCapabilityRequest{Id: grant.Id})
+			if tc.read {
+				require.NoError(t, err)
+				require.True(t, proto.Equal(grant, got))
+			} else {
+				require.Equal(t, codes.NotFound, status.Code(err))
+				require.Nil(t, got)
+			}
+		})
+	}
+}
+
+// The space was private before the write, but the replica sees its Profile last.
+func TestLatePrivateProfileClosesExistingDocument(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	key := alice.me.Account
+	owner := blob.WithAuthenticatedCaller(ctx, key.Principal())
+	profile, err := blob.NewProfile(key, "Alice", "", "", blob.ProfileSettings{Private: true}, cclock.New().MustNow())
+	require.NoError(t, err)
+
+	req := &documents.GetDocumentRequest{Account: key.PublicKey.String(), Path: "/notes"}
+	doc, err := alice.PublishDocumentChangeForTest(owner, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main", Account: req.Account, Path: req.Path,
+		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Notes"},
+		}}},
+	})
+	require.NoError(t, err)
+	_, err = alice.GetDocument(ctx, req)
+	t.Logf("anonymous GetDocument before Profile delivery: %s", status.Code(err))
+	require.NoError(t, alice.idx.PlaceLocal(ctx, profile))
+
+	check := func() {
+		t.Helper()
+		_, err := alice.GetDocument(ctx, req)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		got, err := alice.GetDocument(owner, req)
+		require.NoError(t, err)
+		require.Equal(t, doc.Version, got.Version)
+	}
+	check()
+	require.NoError(t, alice.idx.Reindex(ctx))
+	check()
 }
 
 // The API names the area a document is in: DEFAULT for the default area,

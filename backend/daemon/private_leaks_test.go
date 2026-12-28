@@ -195,6 +195,14 @@ func TestServerModeReadEndpointsDontLeakPrivateContent(t *testing.T) {
 	bob := f.bob.Account.PublicKey.String()
 	openIRI := "hm://" + alice + "/open"
 
+	agent := func(who *coretest.Tester) *coretest.Tester {
+		t.Helper()
+		grant, err := blob.NewCapability(who.Account, who.Device.Principal(), who.Account.Principal(), "", blob.RoleAgent, "", cclock.New().MustNow())
+		require.NoError(t, err)
+		require.NoError(t, f.app.Index.PlaceLocal(t.Context(), grant))
+		return &coretest.Tester{Account: who.Device}
+	}
+
 	outsiders := []struct {
 		name string
 		who  *coretest.Tester
@@ -202,6 +210,9 @@ func TestServerModeReadEndpointsDontLeakPrivateContent(t *testing.T) {
 		{"anonymous", nil},
 		{"stranger", f.carol},
 		{"private member of another space", f.eve},
+		{"private document owner's agent", agent(f.alice)},
+		{"root writer's agent", agent(f.bob)},
+		{"private space owner's agent", agent(f.dave)},
 	}
 
 	search := func(ctx context.Context, t *testing.T, query, iriFilter string) *entities.SearchEntitiesResponse {

@@ -6,8 +6,10 @@ import * as authSession from '@/auth-session'
 import {
   AUTH_STATE_DELEGATION_RETURN_URL,
   AUTH_STATE_DELEGATION_VAULT_URL,
+  AUTH_STATE_SESSION_ALIAS,
   deleteAuthState,
   getAuthState,
+  setAuthState,
   writeLocalKeys,
 } from '@/local-db'
 import {queryAPI} from '@/models'
@@ -86,9 +88,12 @@ export default function AuthCallbackRoute() {
         // Reverse Capability: session key delegates to vault account.
         const reverseCap = await blobs.createCapability(sessionSigner, accountPrincipal, 'AGENT', ts)
 
+        // Document activity names the signing key. Its own alias lets readers resolve the vault profile.
+        const sessionAlias = await blobs.createProfileAlias(sessionSigner, accountPrincipal, ts)
         const publishBlobs = [
           {cid: result.capability.cid.toString(), data: result.capability.data},
           {cid: reverseCap.cid.toString(), data: reverseCap.data},
+          {cid: sessionAlias.cid.toString(), data: sessionAlias.data},
         ]
 
         if (result.profile) {
@@ -117,6 +122,7 @@ export default function AuthCallbackRoute() {
         console.log('[auth-callback] Published delegation blobs to current origin', res)
 
         // Store the session key pair as the active local keys with delegation info.
+        await setAuthState(AUTH_STATE_SESSION_ALIAS, result.session.principal)
         await writeLocalKeys(sessionSigner.keyPair, {
           delegatedAccountUid: result.accountPrincipal,
           capabilityCid: result.capability.cid.toString(),

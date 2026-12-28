@@ -8,7 +8,7 @@ No separate chat system stands behind the panel. It is a client of the [app envi
 
 # There is no built-in Assistant
 
-The desktop app used to create an agent called **Assistant** on its own local server, without a document. It no longer does. An agent is created from the **New** menu of a space, as a [document](./mounting.md), on the local server or a hosted one. An Assistant that already exists is given a document in its owner's space like every other [agent from before agents were documents](./mounting.md#agents-from-before-agents-were-documents), and keeps its chats.
+The desktop app used to create an agent called **Assistant** on its own local server, without a document. It no longer does. An agent is created from the **New** menu of a space, as a [document](./mounting.md), on the local server or a hosted one. An Assistant that already exists is dormant and listed nowhere, like every other [agent from before agents were documents](./mounting.md#agents-from-before-agents-were-documents). Its chats stay on the server.
 
 # Window context
 

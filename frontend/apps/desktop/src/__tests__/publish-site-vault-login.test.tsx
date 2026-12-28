@@ -1,4 +1,5 @@
 import {hmId} from '@shm/shared'
+import {TooltipProvider} from '@shm/ui/tooltip'
 import React from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
@@ -10,6 +11,8 @@ const mockState = vi.hoisted(() => ({
   startEmailCode: vi.fn(),
   verifyEmailCode: vi.fn(),
   createSite: vi.fn(),
+  sites: [] as Array<{name: string; url: string; activeConfig: {registeredAccountUid: string}}>,
+  register: vi.fn(),
   onAuthenticated: undefined as undefined | (() => void),
 }))
 
@@ -24,6 +27,7 @@ vi.mock('@/models/host', () => ({
       startEmailCode: {mutateAsync: mockState.startEmailCode, isLoading: false, error: null, reset: vi.fn()},
       verifyEmailCode: {mutate: mockState.verifyEmailCode, isLoading: false, error: null, reset: vi.fn()},
       logout: vi.fn(),
+      sites: {data: mockState.sites},
       createSite: {mutateAsync: mockState.createSite, isLoading: false, error: null},
       hostInfo: {
         isLoading: false,
@@ -57,16 +61,16 @@ vi.mock('@shm/ui/components/dialog', () => ({
 }))
 
 vi.mock('@/models/site', () => ({
-  useSiteRegistration: () => ({mutateAsync: vi.fn(), isLoading: false, error: null}),
-  useRemoveSite: () => ({mutate: vi.fn()}),
+  useSiteRegistration: () => ({mutateAsync: mockState.register, isLoading: false, error: null}),
 }))
 
-vi.mock('@/models/entities', () => ({
-  fetchResource: vi.fn(),
+vi.mock('@/grpc-client', () => ({
+  grpcClient: {},
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
   useResource: () => ({data: {type: 'document', document: {metadata: {name: 'My Space'}}}}),
+  useAccount: () => ({data: {id: {uid: 'z6MkTestAccount'}, metadata: {name: 'My Space'}}}),
 }))
 
 vi.mock('@/utils/useNavigate', () => ({
@@ -87,7 +91,11 @@ function render() {
 
 function rerender() {
   act(() => {
-    root.render(<SeedHostContent id={hmId('z6MkTestAccount')} onBack={() => {}} onClose={() => {}} />)
+    root.render(
+      <TooltipProvider>
+        <SeedHostContent id={hmId('z6MkTestAccount')} onBack={() => {}} onClose={() => {}} />
+      </TooltipProvider>,
+    )
   })
 }
 
@@ -161,6 +169,8 @@ describe('publishing to Seed hosting while connected to a remote vault', () => {
     mockState.startEmailCode.mockReset()
     mockState.verifyEmailCode.mockReset()
     mockState.createSite.mockReset().mockImplementation(() => new Promise(() => {}))
+    mockState.sites = []
+    mockState.register.mockReset()
     mockState.onAuthenticated = undefined
   })
 
@@ -254,6 +264,40 @@ describe('publishing to Seed hosting while connected to a remote vault', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(mockState.createSite).toHaveBeenCalledWith({subdomain: 'my-space'})
+  })
+
+  it('repairs an existing registration after reopening the hosting dialog', async () => {
+    mockState.loggedIn = true
+    const url = 'https://garden.hyper.media'
+    mockState.sites = [{name: 'garden', url, activeConfig: {registeredAccountUid: 'z6MkTestAccount'}}]
+    mockState.register.mockResolvedValue(url)
+    render()
+    await act(async () => fireInput(container.querySelector('input')!, 'garden'))
+    await act(async () => {
+      container.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
+    })
+    expect(mockState.createSite).not.toHaveBeenCalled()
+    expect(mockState.register).toHaveBeenCalledExactlyOnceWith({url})
+    expect(container.textContent).toContain(url)
+  })
+
+  it('retries registration without reserving the subdomain twice', async () => {
+    mockState.loggedIn = true
+    const host = 'https://garden.hyper.media'
+    const setupUrl = `${host}/hm/register?secret=test`
+    mockState.createSite.mockResolvedValue({subdomain: 'garden', host, setupUrl})
+    mockState.register.mockRejectedValueOnce(new Error('Sync failed')).mockResolvedValueOnce(host)
+    render()
+    await act(async () => fireInput(container.querySelector('input')!, 'garden'))
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        container.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
+      })
+    }
+    expect(mockState.createSite).toHaveBeenCalledTimes(1)
+    expect(mockState.register).toHaveBeenCalledTimes(2)
+    expect(mockState.register).toHaveBeenLastCalledWith({url: setupUrl})
+    expect(container.textContent).toContain('Published to the Web!')
   })
 
   it('retains domain label validation after combining the new publishing layout', async () => {

@@ -1,6 +1,6 @@
 ---
 name: Releasing
-summary: "How a maintainer cuts a production release of Seed, in order: pick the version number, tag it, wait for the build workflows, write the release notes, and publish latest.json for desktop auto-update."
+summary: "How a maintainer cuts a production release of Seed, in order: pick the version number, tag it, wait for the build workflows, write the release notes, publish latest.json for desktop auto-update, and post the release to the blog."
 ---
 This page is the list of steps a maintainer follows to make a production release of Seed. A release ships three things: the [desktop app](../software/desktop.md), the Docker images, and the production copy of these docs. Each step depends on the one before it, so do them in order. The `.agents/skills/run-release` skill in the repository takes a coding [agent](../agent.md) through the same steps. <!-- id:rtTJsaom -->
 
@@ -9,6 +9,14 @@ This page is the list of steps a maintainer follows to make a production release
 A version has the form `YYYY.M.N`: the year, the month with no leading zero, and a number that counts the releases in that month. The third release of July 2026 is `2026.7.3`. <!-- id:8Tj5ZLUT -->
 
 Find the last release with `git tag --sort=-creatordate | head -5`. If the latest tag is from this month, add one to its last number. If not, start at `.1` for the new month. <!-- id:sLoEA1Ub -->
+
+Before you tag, find the signing key that will announce the release on the blog (step 6). The post is a [document](../protocol/documents.md) in the Seed Hypermedia [space](../protocol/spaces.md), so it needs the key of that space or of an [account](../protocol/identity.md) the space gave write access. This command lists the keys on your machine that qualify, and fails when there is none or when the post already exists:
+
+```sh
+node .agents/skills/run-release/scripts/release-blog.mjs check 2026.7.3
+```
+
+Do not tag a release until this check passes. To fix a failure, import a key that has access, or ask a writer of the space to delegate one of yours.
 
 # 2. Tag the release <!-- id:qTvDvfFw -->
 
@@ -52,6 +60,17 @@ Start the `Generate latest.json (prod)` workflow by hand. The desktop app reads 
 ```sh <!-- id:s4pnUPRT -->
 gh workflow run "Generate latest.json (prod)"
 ```
+
+# 6. Post the release to the blog
+
+Each release gets a document on the [Seed blog](https://seedteamtalks.hyper.media/hm/z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS/blog), at `/blog/release-<version without dots>`: `/blog/release-202673` for `2026.7.3`. It holds a Download button, one opening paragraph, and the release notes. Publish it from the notes of the GitHub release, with the key that the check in step 1 found:
+
+```sh
+gh release view 2026.7.3 --json body -q .body > notes.md
+node .agents/skills/run-release/scripts/release-blog.mjs publish 2026.7.3 --key <name> --notes notes.md --summary "<one sentence about the release>"
+```
+
+The summary is the text of the post's card on the blog, and the opening paragraph unless you pass `--intro`. Add `--dry-run` to print the document without publishing it. The blog page lists its children with a [Query block](../block/query.md), so the new post appears there without an edit.
 
 # See also
 

@@ -1154,40 +1154,53 @@ describe('CLI Full Integration Tests', () => {
     )
 
     test(
-      'document create --site-url sets site URL',
+      "account profile set --site-url names the space's site and rejects empty addresses",
       async () => {
-        const slug = `meta-siteurl-${Date.now()}`
-        const hmId = `hm://${writeAccount.accountId}/${slug}`
-        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-test-'))
-        const mdFile = join(tmpDir, 'content.md')
-        writeFileSync(mdFile, 'Content')
-        try {
-          const result = await runCli(
+        const siteUrlOf = async () => {
+          const getResult = await runCli(['account', 'get', writeAccount.accountId, '--json'], {
+            server: ctx.webServerUrl,
+          })
+          expect(getResult.exitCode).toBe(0)
+          return JSON.parse(getResult.stdout).metadata?.siteUrl
+        }
+        const waitFor = async (expected: string | undefined) => {
+          const deadline = Date.now() + 15000
+          let current = await siteUrlOf()
+          while (current !== expected && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 500))
+            current = await siteUrlOf()
+          }
+          return current
+        }
+        const setSiteUrl = (value: string) =>
+          runCli(
             [
-              'document',
-              'create',
-              '--path',
-              slug,
+              'account',
+              'profile',
+              'set',
               '--name',
               'SiteUrl Test',
               '--site-url',
-              'https://example.com',
-              '-f',
-              mdFile,
+              value,
               '--key',
               TEST_KEY_NAME,
+              '--json',
             ],
             {server: ctx.webServerUrl},
           )
-          expect(result.exitCode).toBe(0)
-          await new Promise((r) => setTimeout(r, 2000))
-          const getResult = await runCli(['document', 'get', hmId, '--json'], {server: ctx.webServerUrl})
-          expect(getResult.exitCode).toBe(0)
-          const data = JSON.parse(getResult.stdout)
-          expect(data.document.metadata.siteUrl).toBe('https://example.com')
-        } finally {
-          rmSync(tmpDir, {recursive: true, force: true})
-        }
+
+        // The fixture's own site, so the daemon resolves nothing outside the test.
+        const siteUrl = new URL(ctx.webServerUrl).origin
+        const set = await setSiteUrl(siteUrl)
+        expect(set.exitCode).toBe(0)
+        expect(JSON.parse(set.stdout).profile.siteUrl).toBe(siteUrl)
+        expect(await waitFor(siteUrl)).toBe(siteUrl)
+
+        expect((await setSiteUrl('')).exitCode).not.toBe(0)
+        expect(await siteUrlOf()).toBe(siteUrl)
+
+        const invalid = await setSiteUrl('ftp://example.com')
+        expect(invalid.exitCode).not.toBe(0)
       },
       TEST_TIMEOUT,
     )

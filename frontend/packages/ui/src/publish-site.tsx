@@ -178,15 +178,24 @@ function PublishOptionButton({
 /** Choose the public address type before selecting the hosting service. */
 export function PublishDomainChoice({
   hostDomain,
+  isPrivate,
   onFreeDomain,
   onCustomDomain,
 }: {
   hostDomain: string
+  isPrivate?: boolean
   onFreeDomain: () => void
   onCustomDomain: () => void
 }) {
   return (
-    <PublishStep title="Publish to the Web" description="Where should this space be available?">
+    <PublishStep
+      title={isPrivate ? 'Set up a server' : 'Publish to the Web'}
+      description={
+        isPrivate
+          ? 'Members will sign in at this address. Choose a server you trust. It can read your documents, but your space stays private.'
+          : 'Where should this space be available?'
+      }
+    >
       <div className="flex flex-col gap-2">
         <PublishOptionButton
           icon={SeedHost}
@@ -357,7 +366,8 @@ export const setupGuideRoute: DocumentRoute = {
 /** Platform adapters keep networking and authentication outside the common publishing workflow. */
 export type PublishSiteFlowProps = {
   hostDomain: string
-  documentTitle: string
+  documentTitle?: string
+  isPrivate?: boolean
   initialStep?: 'seed-host-custom-domain' | 'seed-host-subdomain'
   onClose: () => void
   onOpenSetupGuide: () => void
@@ -370,6 +380,7 @@ export type PublishSiteFlowProps = {
 export function PublishSiteFlow({
   hostDomain,
   documentTitle,
+  isPrivate,
   initialStep,
   onClose,
   onOpenSetupGuide,
@@ -453,7 +464,15 @@ export function PublishSiteFlow({
   if (mode === 'setup-url')
     return (
       <PublishStep
-        title={`Publish "${documentTitle}"`}
+        title={
+          isPrivate
+            ? documentTitle
+              ? `Set up a server for “${documentTitle}”`
+              : 'Set up a server'
+            : documentTitle
+              ? `Publish "${documentTitle}"`
+              : 'Publish to the Web'
+        }
         onBack={goBack}
         backDisabled={busy}
         description={
@@ -492,7 +511,7 @@ export function PublishSiteFlow({
           <DialogFooter>
             <Button variant="default" type="submit" disabled={busy || !setupUrl.trim()} loading={busy}>
               <UploadCloud className="size-4" />
-              Publish Space
+              {isPrivate ? 'Connect server' : 'Publish Space'}
             </Button>
           </DialogFooter>
         </form>
@@ -510,6 +529,7 @@ export function PublishSiteFlow({
   return (
     <PublishDomainChoice
       hostDomain={hostDomain}
+      isPrivate={isPrivate}
       onFreeDomain={() => setMode('seed-free')}
       onCustomDomain={() => setMode('hosting')}
     />

@@ -28,7 +28,7 @@ Together, these let a reader who holds a version's CIDs check three things, with
 
 **A peer is not an account.** A peer proves it holds an account only when it wants [private](./privacy.md) data. It signs a short-lived capability that must be less than one minute old. Public data needs no trust in the peer, because anyone can check a public blob by itself. <!-- id:K1wjcasf -->
 
-**Trust in a site is trust in DNS and HTTPS.** The peer that `https://<siteUrl>/hm/api/config` reports receives the space's private blobs, because the [home document](./spaces.md) says that host is the site. Whoever controls the domain and its certificate controls that trust. A space owner who points `siteUrl` at a hostile host gives that host their private content. <!-- id:lZ4F8fRe -->
+**Trust in a site is trust in DNS and HTTPS.** The peer that `https://<siteUrl>/hm/api/config` reports receives the space's private blobs, because the space's [profile](../profile.md) says that host is the site. Whoever controls the domain and its certificate controls that trust. A space owner who points `siteUrl` at a hostile host gives that host their private content. <!-- id:lZ4F8fRe -->
 
 **The daemon trusts any program that can reach its API.** By default only programs on the same computer can. Such a program can sign with your keys, so keep the API ports private. <!-- id:GCxyZk8- -->
 

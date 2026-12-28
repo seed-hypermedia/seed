@@ -10,7 +10,7 @@ import {useUniversalAppContext} from '@shm/shared/routing'
 import {getProfileName} from '@shm/shared/content'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import type {UniversalClient} from '@shm/shared/universal-client'
-import {useAccount, useResource} from '@shm/shared/models/entity'
+import {useAccount} from '@shm/shared/models/entity'
 import {useNavigate} from '@shm/shared/utils/navigation'
 import {useStream} from '@shm/shared/use-stream'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
@@ -80,7 +80,7 @@ export function structValue(fields: StructField[], values: Record<string, string
 
 /**
  * The server an app runs on: the app's own `appEnvironmentUrl`, else the app environment the space's
- * site advertises (its home document's `siteUrl`, whose `/hm/api/config` names it).
+ * site advertises (its account's `siteUrl`, whose `/hm/api/config` names it).
  *
  * `standalone` is for a tool in no app or agent. Such a tool names no server: it runs on the
  * viewer's own app environment (see {@link useOwnAppServerUrl}).
@@ -98,16 +98,13 @@ export function useAppServerUrl(appId: UnpackedHypermediaId, app: HMDocument, st
 }
 
 /**
- * The app environment a space's own site advertises (its home document's `siteUrl`, whose
+ * The app environment a space's own site advertises (its account's `siteUrl`, whose
  * `/hm/api/config` names it), or '' when the space has no site or the site names none. A null
  * `spaceUid` asks nothing.
  */
 export function useSpaceAppServerUrl(spaceUid: string | null) {
-  const home = useResource(spaceUid ? hmId(spaceUid) : null)
-  const siteUrl =
-    home.data?.type === 'document' && typeof home.data.document.metadata.siteUrl === 'string'
-      ? home.data.document.metadata.siteUrl
-      : ''
+  const account = useAccount(spaceUid)
+  const siteUrl = account.data?.metadata?.siteUrl || ''
   const site = useQuery({
     queryKey: ['app-site-environment', siteUrl],
     enabled: !!spaceUid && !!siteUrl,
@@ -118,7 +115,7 @@ export function useSpaceAppServerUrl(spaceUid: string | null) {
   return {
     serverUrl: site.data || '',
     siteUrl,
-    isLoading: !!spaceUid && (home.isInitialLoading || site.isInitialLoading),
+    isLoading: !!spaceUid && (account.isInitialLoading || site.isInitialLoading),
   }
 }
 
@@ -149,11 +146,8 @@ export async function resolveAppServerUrl(
 ): Promise<string> {
   const own = hostServerUrl(app)
   if (own) return own
-  const home = await client.request('Resource', hmId(appId.uid)).catch(() => null)
-  const siteUrl =
-    home?.type === 'document' && typeof home.document.metadata.siteUrl === 'string'
-      ? home.document.metadata.siteUrl
-      : ''
+  const account = await client.request('Account', appId.uid).catch(() => null)
+  const siteUrl = account?.type === 'account' ? account.metadata?.siteUrl || '' : ''
   return siteUrl ? siteAppEnvironment(siteUrl).catch(() => '') : ''
 }
 

@@ -12,16 +12,17 @@ import {
   HMMetadata,
   HMQueryBlockInput,
   HMQueryTableConfig,
-  HMRawCitation,
   HMResource,
+  HMSpaceTheme,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
   createInspectNavRoute,
+  deriveDocumentType,
   DocumentPanelRoute,
   extractRefs,
   findContentBlock,
-  getBlockText,
+  getCollectionQueryBlockFromContent,
   getSpaceName,
   hmId,
   NavRoute,
@@ -29,11 +30,8 @@ import {
   ProfileTab,
   replaceRouteDocumentId,
   routeToHref,
-  UNKNOWN_PROFILE_NAME,
   unpackHmId,
   useUniversalAppContext,
-  deriveDocumentType,
-  getCollectionQueryBlockFromContent,
 } from '@shm/shared'
 import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
 import {
@@ -74,7 +72,6 @@ import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
 import {queryDocumentComments, queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
-import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
 import {
   documentMachine,
@@ -109,9 +106,11 @@ import {
 } from '@shm/shared/models/use-document-machine'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-block-drafts-context'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
+import {getSpaceThemeCssVars} from '@shm/shared/space-theme'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
 import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {
@@ -119,10 +118,8 @@ import {
   activitySlugToFilter,
   getCommentTargetId,
   getVersionHeads,
-  hmIdToURL,
   latestId,
   parseFragment,
-  routeToUrl,
 } from '@shm/shared/utils/entity-id-url'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
@@ -153,7 +150,7 @@ import {
   Trash,
   Users,
 } from 'lucide-react'
-import {lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
+import {CSSProperties, lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {ErrorBoundary} from 'react-error-boundary'
 import {AccountPage} from './account-page'
@@ -170,6 +167,7 @@ import {ToolDocumentView} from './apps/tool-view'
 import {TriggerDocumentView} from './apps/trigger-view'
 import {Button} from './button'
 import {ChildDeletionPublishDialog} from './child-deletion-publish-dialog'
+import {useCitationSourceNavigation} from './citation-sources'
 import {CollaboratorsPage, getRenderedCollaboratorsCount} from './collaborators-page'
 import {
   AlertDialog,
@@ -184,7 +182,7 @@ import {
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
 import {Input} from './components/input'
 import {Label} from './components/label'
-import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
+import {Popover, PopoverContent, PopoverTrigger} from './components/popover'
 import {ScrollArea} from './components/scroll-area'
 import {Switch} from './components/switch'
 import {ConnectionsPanel} from './connections-panel'
@@ -204,7 +202,6 @@ import {ExplorePage} from './explore-page'
 import {Feed, type DraftVersionEntry} from './feed'
 import {FeedFilters} from './feed-filters'
 import {HMEntityField, HMEntityLink} from './hm-entity-field'
-import {HMIcon} from './hm-icon'
 import {
   AVATAR_IMAGE_POLICY,
   CONTENT_IMAGE_POLICY,
@@ -228,7 +225,6 @@ import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-mess
 import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
-import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
@@ -253,6 +249,7 @@ import {
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {SiteFileBrowserLayout} from './site-file-browser-layout'
 import {EditNavPanePlacementContext, SiteHeader} from './site-header'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {useSpaceHome, useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText, Text} from './text'
@@ -342,211 +339,9 @@ export function getDraftBreadcrumbEntry({
   }
 }
 
-/** Creates a right-panel route showing citations to one block. */
-export function getBlockCitationsPanelRoute(
-  docId: UnpackedHypermediaId,
-  targetBlockId: string,
-): Extract<DocumentPanelRoute, {key: 'activity'}> {
-  return {
-    key: 'activity',
-    id: docId,
-    filterEventType: activitySlugToFilter('citations'),
-    targetBlockId,
-  }
-}
-
 const LazyDocumentMachineDebugDrawer = lazy(() =>
   import('@shm/shared/models/document-machine-debug-drawer').then((m) => ({default: m.DocumentMachineDebugDrawer})),
 )
-
-function sourceTypeKind(sourceType?: string): CitationFragmentHighlight['sourceType'] {
-  const normalized = sourceType?.toLowerCase() ?? ''
-  if (normalized.startsWith('doc/') || normalized === 'ref') return 'document'
-  if (normalized.startsWith('comment/') || normalized === 'comment') return 'comment'
-  return 'unknown'
-}
-
-function sourceCommentId(source?: string): string | null {
-  if (!source) return null
-  if (source.startsWith('hm://')) return source.slice('hm://'.length)
-  const unpacked = unpackHmId(source)
-  if (!unpacked) return source || null
-  return [unpacked.uid, ...(unpacked.path ?? [])].join('/')
-}
-
-function normalizeCitationFragmentHighlights(citations: HMRawCitation[] | undefined): CitationFragmentHighlight[] {
-  return (citations ?? []).flatMap((citation, index) => {
-    const fragment = parseFragment(citation.targetFragment ?? null)
-    if (!fragment?.blockId || fragment.start == null || fragment.end == null || fragment.end <= fragment.start) {
-      return []
-    }
-
-    const kind = sourceTypeKind(citation.sourceType)
-    const sourceId = unpackHmId(citation.source) ?? null
-    const sourceDocumentId =
-      kind === 'comment' ? unpackHmId(citation.sourceDocument || citation.source) ?? sourceId : sourceId
-    const sourceBlockId = citation.sourceContext?.trim() || null
-
-    return [
-      {
-        id: `${citation.source || 'unknown'}:${citation.targetFragment || ''}:${citation.sourceContext || ''}:${index}`,
-        targetBlockId: fragment.blockId,
-        targetRange: {start: fragment.start, end: fragment.end},
-        sourceType: kind,
-        sourceId:
-          kind === 'document' && sourceId
-            ? {
-                ...sourceId,
-                version: sourceId.version,
-                blockRef: sourceBlockId,
-                blockRange: sourceBlockId ? {expanded: true} : null,
-              }
-            : sourceId,
-        sourceDocumentId,
-        sourceBlockId,
-        sourceCommentId: kind === 'comment' ? sourceCommentId(citation.source) : null,
-        sourceAuthorUid: citation.sourceBlob?.author || sourceId?.uid || null,
-        targetBlockRevision: citation.targetBlockRevision || null,
-        raw: citation,
-      },
-    ]
-  })
-}
-
-function blockNodeText(node: HMBlockNode): string {
-  const ownText = node.block ? getBlockText(node.block) : ''
-  const childText = (node.children ?? []).map(blockNodeText).join(' ')
-  return `${ownText} ${childText}`.trim()
-}
-
-function commentPreviewText(comment: HMComment | undefined): string {
-  if (!comment) return 'Loading comment…'
-  const text = comment.content.map(blockNodeText).join(' ').replace(/\s+/g, ' ').trim()
-  if (!text) return 'Comment'
-  if (text.length <= 50) return text
-  return `${text.slice(0, 50).trimEnd()}…`
-}
-
-function documentCitationTitle(citation: CitationFragmentHighlight, resource?: ReturnType<typeof useResource>['data']) {
-  if (resource?.type === 'document')
-    return resource.document?.metadata?.name || citation.sourceId?.path?.join('/') || 'Untitled document'
-  return citation.sourceId?.path?.join('/') || citation.sourceId?.uid || 'Document citation'
-}
-
-function CitationFragmentPopover({
-  click,
-  onClose,
-  onCitationSelect,
-}: {
-  click: CitationFragmentClick
-  onClose: () => void
-  onCitationSelect: (citation: CitationFragmentHighlight) => void
-}) {
-  const {universalClient} = useUniversalAppContext()
-  const documentCitations = click.citations.filter(
-    (citation) => citation.sourceType === 'document' && citation.sourceId,
-  )
-  const documentResources = useResources(
-    documentCitations.map((citation) => citation.sourceId),
-    {enabled: documentCitations.length > 0},
-  )
-  const sourceDocumentIds = Array.from(
-    new Map(
-      click.citations
-        .filter((citation) => citation.sourceType === 'comment' && citation.sourceDocumentId)
-        .map((citation) => [citation.sourceDocumentId!.id, citation.sourceDocumentId!]),
-    ).values(),
-  )
-  const commentsQuery = useQuery({
-    queryKey: ['citation-fragment-comment-previews', sourceDocumentIds.map((id) => id.id).join('|')],
-    queryFn: async () => {
-      const entries = await Promise.all(
-        sourceDocumentIds.map(async (id) => {
-          const result = await universalClient.request('ListComments', {targetId: id})
-          return [id.id, result] as const
-        }),
-      )
-      return Object.fromEntries(entries)
-    },
-    enabled: sourceDocumentIds.length > 0,
-  })
-  const accountMetadata = useAccountsMetadata(
-    Array.from(
-      new Set(click.citations.map((citation) => citation.sourceAuthorUid).filter((uid): uid is string => !!uid)),
-    ),
-  )
-  const documentResourceByCitation = new Map(
-    documentCitations.map((citation, index) => [citation.id, documentResources[index]?.data]),
-  )
-
-  return (
-    <Popover open onOpenChange={(open) => !open && onClose()}>
-      <PopoverAnchor asChild>
-        <span
-          className="pointer-events-none fixed z-50 size-px"
-          style={{left: click.clientX, top: click.clientY}}
-          aria-hidden="true"
-        />
-      </PopoverAnchor>
-      <PopoverContent align="start" side="bottom" className="w-80 p-2">
-        <div className="flex flex-col gap-1">
-          <div className="text-muted-foreground px-2 py-1 text-xs font-medium">
-            Cited {click.citations.length === 1 ? 'here' : `${click.citations.length} times here`}
-          </div>
-          {click.citations.map((citation) => {
-            const commentData = citation.sourceDocumentId
-              ? commentsQuery.data?.[citation.sourceDocumentId.id]
-              : undefined
-            const comment = commentData?.comments?.find((item: HMComment) => item.id === citation.sourceCommentId)
-            const authorUid = comment?.author || citation.sourceAuthorUid || undefined
-            const author = authorUid ? commentData?.authors?.[authorUid] || accountMetadata.data[authorUid] : null
-            return (
-              <button
-                key={citation.id}
-                type="button"
-                className="hover:bg-accent flex w-full items-start gap-2 rounded-md px-2 py-2 text-left"
-                onClick={() => onCitationSelect(citation)}
-              >
-                {citation.sourceType === 'comment' ? (
-                  <>
-                    {authorUid ? (
-                      <HMIcon
-                        id={hmId(authorUid)}
-                        name={author?.metadata?.name}
-                        icon={author?.metadata?.icon}
-                        size={24}
-                      />
-                    ) : (
-                      <div className="bg-muted size-6 shrink-0 rounded-full" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-muted-foreground truncate text-xs">
-                        {author?.metadata?.name || authorUid || UNKNOWN_PROFILE_NAME}
-                      </div>
-                      <div className="line-clamp-2 text-sm">{commentPreviewText(comment)}</div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Quote className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">
-                        {documentCitationTitle(citation, documentResourceByCitation.get(citation.id))}
-                      </div>
-                      {citation.sourceBlockId ? (
-                        <div className="text-muted-foreground truncate text-xs">Block {citation.sourceBlockId}</div>
-                      ) : null}
-                    </div>
-                  </>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
 
 /** Document tabs remain available as panels while the page owns the main view. */
 export function getDocumentPagePanelMenuItems(
@@ -684,13 +479,17 @@ export function getOldVersionEditBlockedToastOptions(docId: UnpackedHypermediaId
 export function getLatestRouteForCurrentDocumentRoute(route: NavRoute): NavRoute {
   if (!('id' in route) || typeof route.id !== 'object' || route.id === null) return route
 
+  const latestRouteId = {...route.id, version: null, latest: true}
+  // A panel opened on this document carries its own copy of the id. Leaving it
+  // pinned would keep the panel, and a comment written in it, on the old version
+  // while the page shows the latest one.
+  const panel = 'panel' in route ? route.panel : null
+  const panelFollowsDocument = !!panel && 'id' in panel && !!panel.id && panel.id.id === route.id.id
+
   return {
     ...route,
-    id: {
-      ...route.id,
-      version: null,
-      latest: true,
-    },
+    id: latestRouteId,
+    ...(panelFollowsDocument ? {panel: {...panel, id: {...panel.id, version: null, latest: true}}} : {}),
   } as NavRoute
 }
 
@@ -706,7 +505,13 @@ export type ActiveView =
   | 'metadata'
   | 'schema'
 
-/** Returns the document and focused comment rendered by a comments panel. */
+/**
+ * Returns the document and focused comment rendered by a comments panel.
+ *
+ * A panel on the document the page shows always takes that document's version:
+ * a comment pins the version of its target, so the panel must never target a
+ * version other than the one on screen.
+ */
 export function getCommentsPanelTarget(
   docId: UnpackedHypermediaId,
   panelRoute: DocumentPanelRoute | null,
@@ -715,10 +520,7 @@ export function getCommentsPanelTarget(
 
   const panelDocId = panelRoute.id ?? docId
   return {
-    docId:
-      panelDocId.id === docId.id && !panelDocId.version && docId.version
-        ? {...panelDocId, version: docId.version}
-        : panelDocId,
+    docId: panelDocId.id === docId.id ? {...panelDocId, version: docId.version, latest: docId.latest} : panelDocId,
     openComment: panelRoute.openComment,
   }
 }
@@ -1317,6 +1119,7 @@ function ResourcePageContent({
   const isLatest = useIsLatest(resourceFetchId, resource)
 
   const siteHomeDocument = siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document : null
+  const siteUrl = useAccount(docId.uid).data?.metadata?.siteUrl
 
   // Compute header data
   const headerData = computeHeaderData(siteHomeDocument)
@@ -1603,7 +1406,8 @@ function ResourcePageContent({
             openComment={comment.id}
             existingDraft={false}
             CommentEditor={CommentEditor}
-            siteUrl={siteHomeDocument?.metadata?.siteUrl}
+            siteUrl={siteUrl}
+            spaceTheme={siteHomeDocument?.metadata?.theme}
             pageFooter={pageFooter}
             DocumentContentComponent={DocumentContentComponent}
             ssrContentHTML={ssrContentHTML}
@@ -1733,7 +1537,8 @@ function ResourcePageContent({
             activeView={getActiveView(route.key)}
             isLatest={isLatest}
             latestVersion={latestDocumentVersion}
-            siteUrl={siteHomeDocument?.metadata?.siteUrl}
+            siteUrl={siteUrl}
+            spaceTheme={siteHomeDocument?.metadata?.theme}
             CommentEditor={CommentEditor}
             optionsMenuItems={optionsMenuItems}
             onExtendSchema={onExtendSchema}
@@ -1825,6 +1630,12 @@ export function computeHeaderData(siteHomeDocument: HMDocument | null): HeaderDa
     isCenterLayout: isCenterHeaderLayout(siteHomeDocument?.metadata),
     siteHomeDocument,
   }
+}
+
+/** The inline style carrying a space's theme variables, or none for a space without a theme. */
+function spaceThemeStyle(theme: HMSpaceTheme | null | undefined): CSSProperties | undefined {
+  const vars = getSpaceThemeCssVars(theme)
+  return Object.keys(vars).length ? (vars as CSSProperties) : undefined
 }
 
 /** Whether a space's home metadata asks for the centred layout. */
@@ -2129,6 +1940,7 @@ function DocumentBody({
   isLatest = true,
   latestVersion,
   siteUrl,
+  spaceTheme,
   CommentEditor: CommentEditorProp,
   optionsMenuItems,
   extraMenuItems,
@@ -2178,6 +1990,8 @@ function DocumentBody({
   isLatest?: boolean
   latestVersion?: string | null
   siteUrl?: string
+  /** The space's theme, from its home document. */
+  spaceTheme?: HMSpaceTheme | null
   CommentEditor?: React.ComponentType<CommentEditorProps>
   optionsMenuItems?: MenuItemType[]
   /** Platform handler for "Extend Schema" (see {@link ResourcePageProps.onExtendSchema}). */
@@ -2553,7 +2367,11 @@ function DocumentBody({
         : undefined,
     [routeBlockRef, documentIsPlaceholderData, shouldUseDraftOverlay, draftResolution, sourceBlocks],
   )
-  const {scrollToBlock} = useBlockScroll(routeBlockRef, {navigationKey: route, blockExists})
+  const {scrollToBlock} = useBlockScroll(routeBlockRef, {
+    navigationKey: route,
+    blockExists,
+    blockRange: route.key === 'document' ? route.id.blockRange : null,
+  })
 
   // On mount, sync URL hash (#blockId) into route if not already present
   useEffect(() => {
@@ -2871,89 +2689,22 @@ function DocumentBody({
   }, [])
 
   // Block tools handlers
-  const blockCitations = useMemo(() => interactionSummary.data?.blocks || null, [interactionSummary.data?.blocks])
   const copyHmLink = useCopyHmLink()
-  // Current origin for gateway-format links (web: site's own URL; desktop: the
-  // configured gateway). Used as a fallback when the document has no site URL.
-  const {origin: appOrigin, originHomeId, experiments, openRouteNewWindow, openUrl} = useUniversalAppContext()
+  const {origin: appOrigin, experiments} = useUniversalAppContext()
   const [showCitationFragments, setShowCitationFragments] = useState(true)
-  const [citationFragmentClick, setCitationFragmentClick] = useState<CitationFragmentClick | null>(null)
-  const citationFragmentHighlights = useMemo(
-    () => (showCitationFragments ? normalizeCitationFragmentHighlights(citations.data?.citations) : []),
-    [showCitationFragments, citations.data?.citations],
-  )
-
-  const handleCitationFragmentSelect = useCallback(
-    (citation: CitationFragmentHighlight) => {
-      setCitationFragmentClick(null)
-      if (citation.sourceType === 'comment' && citation.sourceDocumentId && citation.sourceCommentId) {
-        if (route.key !== 'document' && route.key !== 'feed') return
-        navigate({
-          ...route,
-          panel: {
-            key: 'comments',
-            id: citation.sourceDocumentId,
-            openComment: citation.sourceCommentId,
-          } as any,
-        })
-        return
-      }
-
-      if (citation.sourceType === 'document' && citation.sourceId) {
-        const sourceRoute: NavRoute = {
-          key: 'document',
-          id: {
-            ...citation.sourceId,
-            blockRef: citation.sourceBlockId,
-            blockRange: citation.sourceBlockId ? {expanded: true} : null,
-          },
-        }
-        if (openRouteNewWindow) {
-          openRouteNewWindow(sourceRoute)
-        } else {
-          const href = routeToUrl(sourceRoute, {hostname: appOrigin, originHomeId}) || hmIdToURL(sourceRoute.id)
-          openUrl(href, true)
-        }
-      }
-    },
-    [appOrigin, navigate, openRouteNewWindow, openUrl, originHomeId, route],
-  )
-
-  const handleCitationFragmentClick = useCallback(
-    (click: CitationFragmentClick) => {
-      const [singleCitation] = click.citations
-      if (singleCitation && click.citations.length === 1) {
-        handleCitationFragmentSelect(singleCitation)
-        return
-      }
-      setCitationFragmentClick(click)
-    },
-    [handleCitationFragmentSelect],
-  )
-  const handleBlockCitationClick = useCallback(
-    (blockId?: string | null) => {
-      if (route.key !== 'document' && route.key !== 'feed') return
-      navigate({
-        ...route,
-        id: {
-          ...route.id,
-          blockRef: blockId || null,
-          // Mark the block as expanded so the editor highlight plugin focuses
-          // and highlights the whole block (not just a text range).
-          blockRange: blockId ? {expanded: true} : null,
-        },
-        panel: blockId ? getBlockCitationsPanelRoute(route.id, blockId) : undefined,
-      })
-      if (blockId) scrollToBlock(blockId)
-    },
-    [route, navigate, scrollToBlock],
-  )
+  const citationNavigation = useCitationSourceNavigation(citations.data?.citations)
+  const {
+    blockCitations,
+    onBlockCitationClick: handleBlockCitationClick,
+    onCitationClick: handleCitationFragmentClick,
+  } = citationNavigation
+  const citationFragmentHighlights = showCitationFragments ? citationNavigation.fragmentHighlights : []
 
   const commentDraftReferences = useCommentDraftReferences()
   const commentQueryClient = useQueryClient()
   const commentClient = useUniversalClient()
   const handleBlockCommentClick = useCallback(
-    async (blockId?: string | null, blockRangeInput?: BlockRange | undefined, _startCommentingNow?: boolean) => {
+    async (blockId?: string | null, blockRangeInput?: BlockRange | undefined) => {
       if (route.key !== 'document' && route.key !== 'feed') return
       if (!blockId) return
       try {
@@ -3039,7 +2790,9 @@ function DocumentBody({
       }
       // Always scroll + navigate so the URL updates and the target block gets
       // visually focused/highlighted — even on copy clicks.
-      scrollToBlock(blockId)
+      // Fragment scrolling waits for the editor to resolve and render the range
+      // after navigation. A manual whole-block scroll would suppress that effect.
+      if (!blockRange || !('start' in blockRange)) scrollToBlock(blockId)
       navigate(blockRoute)
     },
     [
@@ -3122,10 +2875,10 @@ function DocumentBody({
       icon: <Quote className="size-4" />,
       onClick: () => {
         setShowCitationFragments((value) => !value)
-        setCitationFragmentClick(null)
+        citationNavigation.close()
       },
     }),
-    [showCitationFragments],
+    [showCitationFragments, citationNavigation.close],
   )
 
   const convertToDocumentMenuItem = useMemo<MenuItemType | null>(() => {
@@ -3435,6 +3188,8 @@ function DocumentBody({
             ? 'min-h-[calc(100dvh-var(--site-header-live-h,var(--site-header-default-h,60px))-var(--hm-host-banner-h,0px))]'
             : 'min-h-full',
       )}
+      // The space's fonts reach this document's title and content; agent and app views keep the interface's.
+      style={isAgentView ? undefined : spaceThemeStyle(spaceTheme)}
     >
       {documentConversionDialog}
       {!isAgentDocument && !appKind && (
@@ -3681,13 +3436,7 @@ function DocumentBody({
             ) : null}
           </>
         )}
-        {citationFragmentClick ? (
-          <CitationFragmentPopover
-            click={citationFragmentClick}
-            onClose={() => setCitationFragmentClick(null)}
-            onCitationSelect={handleCitationFragmentSelect}
-          />
-        ) : null}
+        {citationNavigation.popover}
       </div>
       {pageFooter ? <div className="mt-auto">{pageFooter}</div> : null}
     </div>

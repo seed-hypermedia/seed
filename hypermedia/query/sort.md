@@ -2,7 +2,7 @@
 name: Query Sort
 summary: One sort term for query results, optionally reversed; the app writes lowercase terms and normalizes the older capitalized spellings on read.
 ---
-A **query sort** is one sort term of a [query](../query.md). It says which field orders the results. This schema lists the capitalized spellings `Path`, `Title`, `CreateTime`, `UpdateTime`, `DisplayTime` and `ActivityTime`, which some stored [documents](../protocol/documents.md) use. The [Seed app](../software/desktop.md) writes the unified form `{term, reverse}`. Its `term` is `title`, `path`, `created`, `updated`, `displayTime` or `activity`, and `reverse` means descending. Readers turn the capitalized spellings into the unified ones. The capitalized time terms sort newest first by default, so readers flip their `reverse` flag on the way in. <!-- id:cM9JrMZu -->
+A **query sort** is one sort term of a [query](../query.md). It says which field orders the results. Some stored [documents](../protocol/documents.md) use the capitalized spellings `Path`, `Title`, `CreateTime`, `UpdateTime`, `DisplayTime` and `ActivityTime`. The [Seed app](../software/desktop.md) writes the unified form `{term, reverse}`. The `term` names a field such as `title`, `path`, `created`, `updated`, `displayTime`, `activity` or a custom column such as `metadata:status`. Set `reverse` to true for descending order. Readers turn the capitalized spellings into the unified ones. The capitalized time terms sort newest first by default, so readers flip their `reverse` flag on the way in. <!-- id:cM9JrMZu -->
 
 # See also <!-- id:CUT8i_ty -->
 

@@ -5,14 +5,15 @@ import (
 
 	"bytes"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/ipld/go-ipld-prime/datamodel"
 
+	"seed/backend/blob"
+	"seed/backend/blob/keylinesqlite"
 	"seed/backend/config"
+	"seed/backend/core"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -30,27 +31,56 @@ import (
 
 // newBlobsCmd creates the blobs command group.
 func newBlobsCmd(cfg *config.Config) *cli.Command {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	typ := lsFlags.String("type", "", "Only list structural blobs of this type, such as Change, Ref, Comment, Capability")
-	limit := lsFlags.Int("limit", 50, "Maximum number of blobs to list, 0 for all")
-
-	showFlags := flag.NewFlagSet("show", flag.ContinueOnError)
-	format := showFlags.String("f", formatJSON, "Output format: json (links as $link, bytes as $bytes, like atproto), dag-json, or raw (the blob bytes as stored)")
+	var (
+		typ, format, reason               string
+		limit, missingLimit, stashedLimit int
+	)
 
 	return newInspectGroup(cfg, "blobs", "Inspect blobs (read-only)",
 		inspectCmd{
-			name: "ls", help: "List the most recently stored blobs", flags: lsFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "ls", help: "List the most recently stored blobs",
+			flags: []cli.Flag{
+				&cli.StringFlag{Name: "type", Usage: "Only list structural blobs of this type, such as Change, Ref, Comment, Capability", Destination: &typ},
+				&cli.IntFlag{Name: "limit", Usage: "Maximum number of blobs to list, 0 for all", Value: 50, Destination: &limit},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("blobs ls", args); err != nil {
 					return err
 				}
 
-				return inspectBlobs(conn, out, *typ, *limit)
+				return inspectBlobs(conn, out, typ, limit)
 			},
 		},
 		inspectCmd{
-			name: "info", argsUsage: "CID", help: "Show what the database knows about a blob: metadata, index state, placements, and links. CID can be a unique prefix.",
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "missing", help: "List the blobs the node knows of but has no data for, with how many blobs link to each and how many stashed blobs wait for it",
+			flags: []cli.Flag{
+				&cli.IntFlag{Name: "limit", Usage: "Maximum number of blobs to list, 0 for all", Value: 50, Destination: &missingLimit},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				if err := noArgs("blobs missing", args); err != nil {
+					return err
+				}
+
+				return inspectMissing(conn, out, missingLimit)
+			},
+		},
+		inspectCmd{
+			name: "stashed", help: "List the blobs waiting to be indexed: why, what each waits for, and how many other stashed blobs wait for it",
+			flags: []cli.Flag{
+				&cli.StringFlag{Name: "reason", Usage: "Only list blobs stashed for this reason: FailedPrecondition, PermissionDenied, or BadData", Destination: &reason},
+				&cli.IntFlag{Name: "limit", Usage: "Maximum number of blobs to list, 0 for all", Value: 50, Destination: &stashedLimit},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				if err := noArgs("blobs stashed", args); err != nil {
+					return err
+				}
+
+				return inspectStashed(conn, out, reason, stashedLimit)
+			},
+		},
+		inspectCmd{
+			name: "info", argsUsage: "CID", help: "Show what the database knows about a blob: metadata, index state, what it waits for and what waits for it, placements, and links. CID can be a unique prefix.",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				c, err := cidArg(conn, "blobs info", args)
 				if err != nil {
 					return err
@@ -60,20 +90,55 @@ func newBlobsCmd(cfg *config.Config) *cli.Command {
 			},
 		},
 		inspectCmd{
-			name: "show", argsUsage: "CID", help: "Show the content of a blob as JSON, DAG-JSON, or raw bytes. CID can be a unique prefix", flags: showFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "show", argsUsage: "CID", help: "Show the content of a blob as JSON, DAG-JSON, or raw bytes. CID can be a unique prefix",
+			flags: []cli.Flag{
+				&cli.StringFlag{
+					Name: "format", Aliases: []string{"f"}, Value: formatJSON, Destination: &format,
+					Usage: "Output format: json (links as $link, bytes as $bytes, like atproto), dag-json, or raw (the blob bytes as stored)",
+				},
+			},
+			run: func(conn *sqlite.Conn, out, errOut io.Writer, args []string) error {
 				c, err := cidArg(conn, "blobs show", args)
 				if err != nil {
 					return err
 				}
 
-				// Like git show, name the full CID the argument resolved to. On stderr, so the JSON still pipes into jq.
-				fmt.Fprintf(os.Stderr, "blob %s\n", c)
+				if err := inspectBlobShow(conn, out, c, format); err != nil {
+					return err
+				}
 
-				return inspectBlobShow(conn, out, c, *format)
+				// Name the full CID the argument resolved to. On stderr, so the JSON still pipes into jq,
+				// and after the content, so it's still on screen after a long blob.
+				_, err = fmt.Fprintf(errOut, "blob %s\n", c)
+
+				return err
 			},
 		},
 	)
+}
+
+// explainLive says why a placed blob is, or isn't, live in an area: a live blob there links to it along a
+// visibility rule, or else it's a claim applied there or a copy of one.
+func explainLive(conn *sqlite.Conn, blobID, area int64, live bool) (string, error) {
+	why := "nothing live here links to it along a visibility rule"
+	if live {
+		why = "a claim applied here, or a copy of one"
+	}
+
+	err := sqlitex.Exec(conn, qInspectLiveSource(), func(stmt *sqlite.Stmt) error {
+		source := shortCID(columnCID(stmt, 0, 1)) + " by " + stmt.ColumnText(2)
+
+		// The indexer marks a blob live when this link exists, so a blob that isn't live despite it is an
+		// indexing bug worth showing.
+		why = "linked from " + source
+		if !live {
+			why = "not marked live, though " + source + " links to it from a live blob"
+		}
+
+		return nil
+	}, blobID, area)
+
+	return why, err
 }
 
 // cidArg resolves the single CID argument of cmd, which can be a unique prefix of a CID.
@@ -140,22 +205,44 @@ var qInspectBlobStash = dqb.Str(`
 `)
 
 var qInspectBlobPlacements = dqb.Str(`
-	SELECT a.node, p.live, p.origin, p.peer, p.ts
+	SELECT a.node, p.live, p.origin, p.peer, p.ts, pk.principal, a.kind, a.id
 	FROM blob_placements p
 	JOIN areas a ON a.id = p.area
+	JOIN public_keys pk ON pk.id = a.space
 	WHERE p.blob = ?
 	ORDER BY a.node
 `)
 
+// qInspectLiveSource finds a live blob in area ?2 that links to blob ?1 along a visibility rule, which is what makes
+// a blob that isn't a claim live there. See blob.qHasLiveSource.
+var qInspectLiveSource = dqb.Str(`
+	SELECT b.multihash, b.codec, bl.link_type
+	FROM blob_links_with_types bl
+	JOIN blob_visibility_rules bvr
+		ON (bvr.source_type = bl.source_type OR bvr.source_type = '*')
+		AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
+		AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
+	JOIN blob_placements sp ON sp.blob = bl.source AND sp.area = ?2 AND sp.live
+	JOIN blobs b ON b.id = bl.source
+	WHERE bl.target = ?1
+	LIMIT 1
+`)
+
+// qInspectBlobLinks lists a blob's links both ways, with the size of the other end, which is negative when the node
+// has no data for it, and the resource of the other end, if it has one.
 var qInspectBlobLinks = dqb.Str(`
-	SELECT 'out', bl.type, b.multihash, b.codec
+	SELECT 'out', bl.type, b.multihash, b.codec, b.size, r.iri
 	FROM blob_links bl
 	JOIN blobs b ON b.id = bl.target
+	LEFT JOIN structural_blobs sb ON sb.id = b.id
+	LEFT JOIN resources r ON r.id = sb.resource
 	WHERE bl.source = ?1
 	UNION ALL
-	SELECT 'in', bl.type, b.multihash, b.codec
+	SELECT 'in', bl.type, b.multihash, b.codec, b.size, r.iri
 	FROM blob_links bl
 	JOIN blobs b ON b.id = bl.source
+	LEFT JOIN structural_blobs sb ON sb.id = b.id
+	LEFT JOIN resources r ON r.id = sb.resource
 	WHERE bl.target = ?1
 `)
 
@@ -216,7 +303,10 @@ func loadBlob(conn *sqlite.Conn, c cid.Cid) (codec multicodec.Code, content []by
 
 // inspectBlobInfo shows what the database knows about a blob.
 func inspectBlobInfo(conn *sqlite.Conn, out io.Writer, c cid.Cid) error {
-	var id int64
+	var (
+		id        int64
+		storedCID cid.Cid
+	)
 
 	details := newTable(out)
 	details.SetTitle("Blob")
@@ -224,10 +314,11 @@ func inspectBlobInfo(conn *sqlite.Conn, out io.Writer, c cid.Cid) error {
 	if err := lookupBlob(conn, c, func(stmt *sqlite.Stmt) error {
 		id = stmt.ColumnInt64(0)
 		codec := multicodec.Code(stmt.ColumnInt64(1)) //nolint:gosec // Codecs are stored from uint64.
+		storedCID = cid.NewCidV1(uint64(codec), c.Hash())
 
 		details.AppendRows([]table.Row{
 			{"CID", c},
-			{"Stored CID", cid.NewCidV1(uint64(codec), c.Hash())},
+			{"Stored CID", storedCID},
 			{"Local ID", id},
 			{"Codec", codec.String()},
 			{"Size", stmt.ColumnInt64(2)},
@@ -252,18 +343,44 @@ func inspectBlobInfo(conn *sqlite.Conn, out io.Writer, c cid.Cid) error {
 		return err
 	}
 
+	blocked, err := inspectBlobStashState(conn, out, details, id, storedCID)
+	if err != nil {
+		return err
+	}
+
 	details.Render()
 
-	placements := newTable(out, "Area", "Live", "Origin", "Peer", "Placed")
+	if blocked.Length() > 0 {
+		blocked.Render()
+	}
+
+	placements := newTable(out, "Area", "Live", "Why", "Open", "Origin", "Peer", "Placed")
 	placements.SetTitle("Placements")
 
-	if err := sqlitex.Exec(conn, qInspectBlobPlacements(), func(stmt *sqlite.Stmt) error {
-		placements.AppendRow(table.Row{
-			stmt.ColumnText(0), yesNo(stmt.ColumnInt64(1) != 0), stmt.ColumnText(2), orDash(stmt.ColumnText(3)), formatUnixMilli(stmt, 4),
-		})
+	// Keyline reads only inside a transaction.
+	if err := withKeyline(conn, func(keylinesqlite.Tx) error {
+		return sqlitex.Exec(conn, qInspectBlobPlacements(), func(stmt *sqlite.Stmt) error {
+			live := stmt.ColumnInt64(1) != 0
+			area := blob.Area{Space: core.Principal(stmt.ColumnBytes(5)), Kind: blob.AreaKind(stmt.ColumnText(6))}
 
-		return nil
-	}, id); err != nil {
+			why, err := explainLive(conn, id, stmt.ColumnInt64(7), live)
+			if err != nil {
+				return err
+			}
+
+			// The node gives out a live blob from an open area to anyone, and from a closed one only to its readers.
+			open, err := blob.CanReadInDB(conn, area)
+			if err != nil {
+				return err
+			}
+
+			placements.AppendRow(table.Row{
+				describeNode(stmt.ColumnText(0)), yesNo(live), why, yesNo(open), stmt.ColumnText(2), orDash(stmt.ColumnText(3)), formatUnixMilli(stmt, 4),
+			})
+
+			return nil
+		}, id)
+	}); err != nil {
 		return err
 	}
 
@@ -271,11 +388,13 @@ func inspectBlobInfo(conn *sqlite.Conn, out io.Writer, c cid.Cid) error {
 		placements.Render()
 	}
 
-	links := newTable(out, "Direction", "Type", "CID")
+	links := newTable(out, "Direction", "Type", "CID", "Data", "Resource")
 	links.SetTitle("Links")
 
 	if err := sqlitex.Exec(conn, qInspectBlobLinks(), func(stmt *sqlite.Stmt) error {
-		links.AppendRow(table.Row{stmt.ColumnText(0), stmt.ColumnText(1), columnCID(stmt, 2, 3)})
+		links.AppendRow(table.Row{
+			stmt.ColumnText(0), stmt.ColumnText(1), columnCID(stmt, 2, 3), yesNo(stmt.ColumnInt64(4) >= 0), orDash(stmt.ColumnText(5)),
+		})
 		return nil
 	}, id); err != nil {
 		return err

@@ -4048,6 +4048,7 @@ func TestPrepareChangeRefusesPrivateRedirectTargetOnServerModeNode(t *testing.T)
 		"/bait",
 		blob.RedirectTarget{Space: alice.me.Account.Principal(), Path: "/private", Republish: true},
 		time.Now().Round(blob.ClockPrecision),
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.Put(ctx, redirect))

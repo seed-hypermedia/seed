@@ -111,6 +111,46 @@ function opsFor(doc: HMDocument, markdown: string) {
   return {ops, change: describeContentChange(oldNodes, tree, ops)}
 }
 
+it('resolves a limited Query and preserves the original block', async () => {
+  const doc = richDocument()
+  doc.content = [
+    node({
+      id: 'assets01',
+      type: 'Query',
+      attributes: {
+        style: 'List',
+        columnCount: 2,
+        banner: false,
+        query: {
+          includes: [{space: 'site', path: 'embedded', mode: 'Children'}],
+          limit: 1,
+          sort: [{term: 'created', reverse: true}],
+        },
+      },
+    }),
+  ]
+  client.request.mockClear()
+  client.request.mockResolvedValueOnce({
+    results: [
+      {id: {id: 'hm://site/found', uid: 'site', path: ['found']}, metadata: {name: 'Found'}},
+      {id: {id: 'hm://site/excess', uid: 'site', path: ['excess']}, metadata: {name: 'Excess'}},
+    ],
+  })
+  const markdown = await documentToResolvedMarkdown(doc, {client})
+  expect(markdown).toContain('Found')
+  expect(markdown).not.toContain('Excess')
+  expect(client.request).toHaveBeenCalledTimes(1)
+  expect(client.request).toHaveBeenCalledWith(
+    'Query',
+    expect.objectContaining({
+      includes: [{space: 'site', path: 'embedded', mode: 'Children'}],
+      sort: [{term: 'created', reverse: true}],
+      limit: 1,
+    }),
+  )
+  expect(opsFor(doc, markdown).ops).toEqual([])
+})
+
 describe('a markdown body written back', () => {
   it('shows what embeds, queries and mentions point at', async () => {
     const markdown = await documentToResolvedMarkdown(richDocument(), {client, ipfsGateway: false})
