@@ -365,7 +365,7 @@ export function EditableDocumentMetadataFields({
           aria-describedby={isHomeDocument ? titleCounterId : undefined}
           maxLength={isHomeDocument ? HOME_INTRO_MAX_LENGTH : undefined}
           className={cn(
-            'w-full resize-none border-none border-transparent bg-transparent text-2xl font-bold shadow-none ring-0 ring-transparent outline-none focus:ring-0 max-md:leading-tight md:text-4xl',
+            'hm-document-title w-full resize-none border-none border-transparent bg-transparent text-2xl font-bold shadow-none ring-0 ring-transparent outline-none focus:ring-0 max-md:leading-tight md:text-4xl',
             isHomeDocument && 'text-3xl md:text-5xl lg:text-6xl',
             titleClassName,
           )}

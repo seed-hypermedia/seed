@@ -141,6 +141,103 @@ describe('SpaceSettingsNavigation', () => {
     expect(savedMetadata()).toMatchObject({showOutline: false})
   })
 
+  describe('fonts', () => {
+    const fontGroup = (label: string) => container.querySelector(`[role="radiogroup"][aria-label="${label}"]`)!
+    function pickFont(label: string, font: string) {
+      const option = Array.from(fontGroup(label).querySelectorAll<HTMLButtonElement>('[role="radio"]')).find(
+        (el) => el.textContent === font,
+      )!
+      act(() => option.click())
+    }
+    const fontShown = (label: string) => fontGroup(label).querySelector('[aria-checked="true"]')!.textContent
+
+    it('shows the default fonts for a space that never picked any', () => {
+      renderTab(homeWithLinks([]))
+      expect(fontShown('Heading font')).toBe('Sans')
+      expect(fontShown('Body font')).toBe('Serif')
+    })
+
+    it('shows the fonts the space picked', () => {
+      renderTab({...homeWithLinks([]), metadata: {name: 'Space', theme: {fonts: {heading: 'serif', body: 'sans'}}}})
+      expect(fontShown('Heading font')).toBe('Serif')
+      expect(fontShown('Body font')).toBe('Sans')
+    })
+
+    it('saves only the font that was picked, keeping the rest of the theme', async () => {
+      const published = {name: 'Space', theme: {headerLayout: 'Center' as const, primaryColor: {light: '#237A66'}}}
+      renderTab({...homeWithLinks([]), metadata: published})
+      pickFont('Heading font', 'Serif')
+      expect(fontShown('Heading font')).toBe('Serif')
+      await act(async () => button('Save').click())
+
+      expect(savedMetadata(published).theme).toEqual({
+        headerLayout: 'Center',
+        primaryColor: {light: '#237A66'},
+        fonts: {heading: 'serif'},
+      })
+    })
+
+    it('writes no fonts when the owner saves other changes', async () => {
+      renderTab(homeWithLinks([navLink('a')]))
+      act(() => button('Remove Link a').click())
+      await act(async () => button('Save').click())
+      expect(savedMetadata().theme).not.toHaveProperty('fonts')
+    })
+
+    it('has nothing to save once the picked font is back to the current one', () => {
+      renderTab(homeWithLinks([]))
+      pickFont('Body font', 'Sans')
+      expect(button('Save').disabled).toBe(false)
+      pickFont('Body font', 'Serif')
+      expect(button('Save').disabled).toBe(true)
+    })
+  })
+
+  describe('content width', () => {
+    const widths = ['Small', 'Medium', 'Large']
+    const widthTrigger = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>('[role="combobox"]')).find((el) =>
+        widths.includes(el.textContent ?? ''),
+      )!
+    async function pickWidth(label: string) {
+      act(() => {
+        widthTrigger().focus()
+        widthTrigger().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+      })
+      const option = await vi.waitFor(() => {
+        const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+          (el) => el.textContent === label,
+        )
+        if (!found) throw new Error(`no ${label} option`)
+        return found
+      })
+      act(() => option.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})))
+    }
+
+    it("shows the space's theme width over the older top-level one", () => {
+      renderTab({...homeWithLinks([]), metadata: {name: 'Space', contentWidth: 'S', theme: {contentWidth: 'L'}}})
+      expect(widthTrigger().textContent).toBe('Large')
+    })
+
+    it('shows the older top-level width while the theme has none', () => {
+      renderTab({...homeWithLinks([]), metadata: {name: 'Space', contentWidth: 'S'}})
+      expect(widthTrigger().textContent).toBe('Small')
+    })
+
+    it('saves a picked width into the theme and removes the older top-level key', async () => {
+      const published = {name: 'Space', contentWidth: 'S' as const, theme: {headerLayout: '' as const}}
+      renderTab({...homeWithLinks([]), metadata: published})
+      await pickWidth('Large')
+      expect(widthTrigger().textContent).toBe('Large')
+      await act(async () => button('Save').click())
+
+      const metadata = savedMetadata(published)
+      expect(metadata.theme).toEqual({headerLayout: '', contentWidth: 'L'})
+      // Present but undefined, so the save publishes the key's removal.
+      expect(metadata).toHaveProperty('contentWidth', undefined)
+    })
+  })
+
   it('moves a link onto the row a finger drags it to', async () => {
     renderTab(homeWithLinks([navLink('a'), navLink('b'), navLink('c')]))
     const rowC = container.querySelector('[data-nav-item-id="c"]')!

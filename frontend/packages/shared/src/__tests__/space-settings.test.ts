@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
-import {readSpaceSettings, resolveDocumentDisplay} from '../space-settings'
+import {HMDocumentMetadataSchema} from '@seed-hypermedia/client/hm-types'
+import {readSpaceContentWidth, readSpaceSettings, resolveDocumentDisplay} from '../space-settings'
 
 describe('readSpaceSettings', () => {
   it('treats every absent key as on, so spaces published before the keys existed are unchanged', () => {
@@ -26,6 +27,20 @@ describe('resolveDocumentDisplay', () => {
     )
     expect(display.contentWidth).toBe('L')
     expect(display.showOutline).toBe(true)
+  })
+
+  it("reads the space's width from its theme first, then from the older top-level key", () => {
+    const home = {theme: {contentWidth: 'L' as const}, contentWidth: 'S' as const}
+    expect(readSpaceContentWidth(home)).toBe('L')
+    expect(resolveDocumentDisplay({contentWidth: 'S'}, home).contentWidth).toBe('L')
+    expect(readSpaceContentWidth({contentWidth: 'S'})).toBe('S')
+    expect(readSpaceContentWidth({theme: {headerLayout: ''}})).toBeUndefined()
+    expect(readSpaceContentWidth(undefined)).toBeUndefined()
+  })
+
+  it('reads an unknown theme width as unset, so the older key still applies', () => {
+    const home = HMDocumentMetadataSchema.parse({theme: {contentWidth: 'XL'}, contentWidth: 'S'})
+    expect(readSpaceContentWidth(home)).toBe('S')
   })
 
   it("keeps a document's own values where the space never set any", () => {

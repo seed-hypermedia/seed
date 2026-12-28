@@ -40,8 +40,10 @@
 }
 
 /* ---------- Base ---------- */
+/* Body text follows the space theme's --font-body; the fallback is the
+ * default serif stack. */
 .hm-prose {
-  font-family: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+  font-family: var(--font-body, ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif);
   font-size: var(--hm-prose-size, 1.125rem);
   line-height: 1.7;
   color: var(--foreground, inherit);
@@ -52,10 +54,13 @@
   --hm-breakout: 60px;
 }
 
-/* Comment typography stops at independent nested prose roots. */
+/* Comment typography stops at independent nested prose roots. Comments are
+ * interface, not document content, so they drop the space theme's fonts. */
 @scope (.hm-prose) to (.hm-prose:not(.ssr-content-placeholder)) {
   :scope.is-comment,
   :scope .is-comment {
+    --font-heading: initial;
+    --font-body: initial;
     font-family:
       ui-sans-serif,
       system-ui,
@@ -132,14 +137,16 @@
   transform: none;
 }
 
-/* Headings ride the UI sans stack so they read as structure, not prose. */
+/* Headings ride the UI sans stack so they read as structure, not prose,
+ * unless the space theme sets --font-heading. */
 .hm-prose h1,
 .hm-prose h2,
 .hm-prose h3,
 .hm-prose h4,
 .hm-prose h5,
 .hm-prose h6 {
-  font-family:
+  font-family: var(
+    --font-heading,
     ui-sans-serif,
     system-ui,
     -apple-system,
@@ -148,7 +155,8 @@
     Roboto,
     'Helvetica Neue',
     Arial,
-    sans-serif;
+    sans-serif
+  );
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -814,4 +822,10 @@
   :root {
     --doc-gtsm-bonus: 44px;
   }
+}
+
+/* The document title follows the space theme's heading font; without one it
+ * keeps the font it inherits from the page. */
+.hm-document-title {
+  font-family: var(--font-heading, inherit);
 }

@@ -1349,7 +1349,7 @@ export type HMMetadata = {
   showDocumentBrowser?: boolean
   /** Whether collections offer readers search, filter, sort and view controls. Set on a space home document; absent means they do. */
   showCollectionControls?: boolean
-  /** Width of the content column: `S`, `M` or `L`. */
+  /** Width of the content column: `S`, `M` or `L`. Older place for a space's width: read only when the home document's `theme.contentWidth` is absent. */
   contentWidth?: 'S' | 'M' | 'L'
   /** Layout of the document's root-level blocks, a block children type. */
   childrenType?: string
@@ -1357,6 +1357,15 @@ export type HMMetadata = {
   theme?: {
     /** Space header layout: `Center` or empty for the default. */
     headerLayout?: 'Center' | ''
+    /** Fonts of the space's document content. */
+    fonts?: {
+      /** Font of the space's document titles and headings: `sans` or `serif`. Absent means `sans`. */
+      heading?: 'sans' | 'serif'
+      /** Font of the space's document body text: `sans` or `serif`. Absent means `serif`. */
+      body?: 'sans' | 'serif'
+    }
+    /** Width of the content column of the space's documents: `S`, `M` or `L`. Absent means the top-level `contentWidth`, then `M`. */
+    contentWidth?: 'S' | 'M' | 'L'
   }
   /** Comma-separated categories kept from an external import (e.g. WordPress). */
   importCategories?: string
