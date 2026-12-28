@@ -168,6 +168,69 @@ func TestIndexesCarryAuthority(t *testing.T) {
 	}
 }
 
+func TestAgentWritesRequireOpenArea(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile bool
+		private bool
+	}{
+		{name: "legacy"},
+		{name: "public", profile: true},
+		{name: "private", profile: true, private: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := storage.MakeTestDB(t)
+			idx, err := blob.OpenIndex(ctx, db, zap.NewNop())
+			require.NoError(t, err)
+			clock := cclock.New()
+			alice := coretest.NewTester("alice")
+			space := alice.Account.Principal()
+			grant, err := blob.NewCapability(alice.Account, alice.Device.Principal(), space, "", blob.RoleAgent, "", clock.MustNow())
+			require.NoError(t, err)
+			change, err := blob.NewChange(alice.Device, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+			require.NoError(t, err)
+			ref, err := blob.NewRef(alice.Device, 0, change.CID, space, "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+			require.NoError(t, err)
+			comment, err := blob.NewComment(alice.Device, "", space, space, "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+				[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
+			require.NoError(t, err)
+
+			batch := []blocks.Block{grant, change, ref, comment}
+			if tc.profile {
+				// Force the Profile into a later transaction if the send is
+				// chunked before identities are ordered.
+				for len(batch) < 100 {
+					batch = append(batch, change)
+				}
+
+				profile, err := blob.NewProfile(alice.Account, "Alice", "", "", blob.ProfileSettings{Private: tc.private}, clock.MustNow())
+				require.NoError(t, err)
+				batch = append(batch, profile)
+			}
+
+			require.NoError(t, idx.PlaceLocal(ctx, batch...))
+			area := blob.Area{Space: space, Kind: blob.AreaDefault}
+			check := func() {
+				t.Helper()
+				docs := indexCIDs(t, db, area, blob.IndexDoc, "/doc")
+
+				comments := indexCIDs(t, db, area, blob.IndexComment, "/doc")
+				if tc.private {
+					require.Empty(t, docs)
+					require.Empty(t, comments)
+				} else {
+					require.Contains(t, docs, ref.CID)
+					require.Contains(t, comments, comment.CID)
+				}
+			}
+			check()
+			require.NoError(t, idx.Reindex(ctx))
+			check()
+		})
+	}
+}
+
 // A comment is filed under the document it's on, in that document's space,
 // even when another account's session key signed it.
 func TestCommentIndexedUnderTarget(t *testing.T) {

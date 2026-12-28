@@ -119,7 +119,6 @@ import {DelayedSpinner, SessionModelBadge} from './header'
 import {PanelHeader} from '../panel-header'
 import {SessionSummaryBanner} from './session-children'
 import {NewSessionComposer} from './new-session-composer'
-import {AdoptFailuresNotice} from './adopt-failures-notice'
 import {AgentSessionsFeed, type AgentSessionsFeedProblem} from './sessions-feed'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 
@@ -138,7 +137,7 @@ function isTriggeredSession(session: SessionInfo): boolean {
  * an agent is a document, made from the New menu of a space's home document.
  *
  * Shared between desktop and web: on both it lives in the side panel beside the page, which it
- * shares with Activity (on desktop also Bookmarks), toggled from the space or site header.
+ * shares with Activity, toggled from the space or site header.
  * Everything host-specific — signing, navigation, the account, the rich editor — comes through the
  * agents platform seam.
  */
@@ -187,9 +186,6 @@ export function AssistantPanel({
 
   const spaceAgents = useMountedSiteAgents(accountUid)
   const currentSpaceUid = useSiteUidInView()
-  // Agents from before agents were documents are moved into the account's own space in the
-  // background (see adopt-agents.ts). Nothing shows for that unless one could not be moved.
-  const adoptFailures = <AdoptFailuresNotice />
 
   // The account-wide lists never include a public agent's chats — the space's agents reach a
   // visitor through GetAgent instead, which carries them along. Merge both, so "All agents" lists a
@@ -228,8 +224,8 @@ export function AssistantPanel({
     () =>
       orderAssistantAgents(
         spaceAgents.agents,
-        // An agent of the account's own that has no document yet is not listed: it is being moved
-        // into the account's space (see adopt-agents.ts), and shows up there once it is.
+        // An agent of the account's own that has no document is not listed: it is from before
+        // agents were documents, and is dormant.
         listedOwnAgents(
           (serverUrls.data || []).flatMap((serverUrl, index) =>
             (agentQueries[index]?.data || []).map((agent) => ({serverUrl, agent})),
@@ -582,7 +578,6 @@ export function AssistantPanel({
         </>
       ) : agents.length ? (
         <>
-          {adoptFailures}
           <div ref={listScrollRef} className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
             <AgentSessionsFeed
               compact
@@ -653,16 +648,15 @@ export function AssistantPanel({
       ) : (
         // Nothing to talk to yet — neither agents of the user's own on any server nor agents the
         // space publishes. The sidebar's whole purpose is blocked, so say so prominently and point
-        // at the one place agents are made: the New menu of a space's home document.
+        // at the creation menu beside Home in the file browser.
         <>
-          {adoptFailures}
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
             <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
               <Bot className="size-6" />
             </div>
             <SizableText weight="bold">No agents yet</SizableText>
             <SizableText size="sm" color="muted">
-              Create one from the New menu on your home document: pick Agent, then choose its name and model.
+              Use the plus button beside Home in the file browser: pick Agent, then choose its name and model.
             </SizableText>
           </div>
         </>

@@ -84,7 +84,7 @@ function DropdownMenuSeparator({className, ...props}: React.ComponentProps<typeo
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      className={cn('bg-border -mx-1 my-1 h-px', className)}
+      className={cn('bg-border dark:bg-foreground/15 -mx-1 my-1 h-px', className)}
       {...props}
     />
   )
@@ -97,10 +97,12 @@ function DropdownMenuSub({...props}: React.ComponentProps<typeof DropdownMenuPri
 function DropdownMenuSubTrigger({
   className,
   inset,
+  hideChevron = false,
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean
+  hideChevron?: boolean
 }) {
   return (
     <DropdownMenuPrimitive.SubTrigger
@@ -113,7 +115,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-4" />
+      {hideChevron ? null : <ChevronRightIcon className="ml-auto size-4" />}
     </DropdownMenuPrimitive.SubTrigger>
   )
 }

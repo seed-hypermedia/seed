@@ -1,7 +1,7 @@
 import {resolveHypermediaRoute, useClickNavigate, useOpenUrl} from './navigation'
 import {getAgentsPlatform} from './platform'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount} from '@shm/shared/models/entity'
 import {hmId, routeToUrl} from '@shm/shared/utils/entity-id-url'
 import {hypermediaUrlToRoute} from '@shm/shared/utils/url-to-route'
 import {ImageOff, Loader2} from 'lucide-react'
@@ -378,8 +378,7 @@ function MarkdownLink({href, children}: React.ComponentProps<'a'> & ExtraProps) 
     () => (href && isHypermediaLink ? resolveHypermediaRoute(href) : null),
     [href, isHypermediaLink],
   )
-  const siteHome = useResource(resolvedLink ? hmId(resolvedLink.id.uid) : null)
-  const siteUrl = siteHome.data?.type === 'document' ? siteHome.data.document.metadata?.siteUrl : null
+  const siteUrl = useAccount(resolvedLink?.id.uid).data?.metadata?.siteUrl
   const renderedHref = React.useMemo(() => {
     if (href?.startsWith('ipfs://')) {
       const source = resolveMarkdownImageSource(href, gatewayUrl)

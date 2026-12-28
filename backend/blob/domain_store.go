@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,7 +27,7 @@ type DomainEntry struct {
 	LastError   string
 }
 
-// DomainStore manages a persistent cache of domain configurations in SQLite.
+// DomainStore caches configurations in SQLite by full site URL, including scheme and port.
 // It periodically polls /hm/api/config for tracked domains.
 type DomainStore struct {
 	db       *sqlitex.Pool
@@ -95,7 +96,7 @@ func (ds *DomainStore) Close() error {
 func (ds *DomainStore) PutDomain(ctx context.Context, domain string) error {
 	return ds.db.WithTx(ctx, func(conn *sqlite.Conn) error {
 		return sqlitex.Exec(conn,
-			"INSERT OR IGNORE INTO domains (domain) VALUES (?)",
+			"INSERT OR IGNORE INTO site_configs (site_url) VALUES (?)",
 			nil, domain)
 	})
 }
@@ -104,7 +105,7 @@ func (ds *DomainStore) PutDomain(ctx context.Context, domain string) error {
 func (ds *DomainStore) RemoveDomain(ctx context.Context, domain string) error {
 	return ds.db.WithTx(ctx, func(conn *sqlite.Conn) error {
 		return sqlitex.Exec(conn,
-			"DELETE FROM domains WHERE domain = ?",
+			"DELETE FROM site_configs WHERE site_url = ?",
 			nil, domain)
 	})
 }
@@ -115,7 +116,7 @@ func (ds *DomainStore) GetDomain(ctx context.Context, domain string) (DomainEntr
 	var found bool
 	if err := ds.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		return sqlitex.Exec(conn,
-			"SELECT domain, last_check, last_status, last_success, last_config, last_error FROM domains WHERE domain = ?",
+			"SELECT site_url, last_check, last_status, last_success, last_config, last_error FROM site_configs WHERE site_url = ?",
 			func(stmt *sqlite.Stmt) error {
 				found = true
 				entry = scanDomainEntry(stmt)
@@ -130,12 +131,12 @@ func (ds *DomainStore) GetDomain(ctx context.Context, domain string) (DomainEntr
 	return entry, nil
 }
 
-// ListDomains returns all tracked domains.
+// ListDomains returns all tracked sites.
 func (ds *DomainStore) ListDomains(ctx context.Context) ([]DomainEntry, error) {
 	var entries []DomainEntry
 	if err := ds.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		return sqlitex.Exec(conn,
-			"SELECT domain, last_check, last_status, last_success, last_config, last_error FROM domains ORDER BY domain",
+			"SELECT site_url, last_check, last_status, last_success, last_config, last_error FROM site_configs ORDER BY site_url",
 			func(stmt *sqlite.Stmt) error {
 				entries = append(entries, scanDomainEntry(stmt))
 				return nil
@@ -149,10 +150,9 @@ func (ds *DomainStore) ListDomains(ctx context.Context) ([]DomainEntry, error) {
 // CheckDomain fetches the /hm/api/config endpoint for the given domain
 // and updates the cached entry. The domain is added if not already tracked.
 func (ds *DomainStore) CheckDomain(ctx context.Context, domain string) (DomainEntry, error) {
-	siteURL := "https://" + domain
 	now := time.Now()
 
-	config, err := ds.resolver.fetchConfig(ctx, siteURL)
+	config, err := ds.resolver.fetchConfig(ctx, domain)
 
 	var entry DomainEntry
 	entry.Domain = domain
@@ -248,7 +248,7 @@ func (ds *DomainStore) Start(ctx context.Context) error {
 // LookupCachedConfig returns the cached config for a domain, if available.
 // This is used as a fallback when the network is unavailable.
 func (ds *DomainStore) LookupCachedConfig(ctx context.Context, siteURL string) (SiteConfigResponse, bool) {
-	domain, err := extractDomain(siteURL)
+	domain, err := ParseSiteURL(siteURL)
 	if err != nil {
 		return SiteConfigResponse{}, false
 	}
@@ -261,7 +261,7 @@ func (ds *DomainStore) LookupCachedConfig(ctx context.Context, siteURL string) (
 	return *entry.LastConfig, true
 }
 
-// TrackSiteURL extracts the domain from a site URL and schedules a background check.
+// TrackSiteURL schedules a background check of the site's configuration.
 // It is fully non-blocking: all DB and network work happens in a background goroutine,
 // so the caller (e.g. GetSiteURL) is never delayed by domain store operations.
 func (ds *DomainStore) TrackSiteURL(_ context.Context, siteURL string) {
@@ -269,7 +269,7 @@ func (ds *DomainStore) TrackSiteURL(_ context.Context, siteURL string) {
 		return
 	}
 
-	domain, err := extractDomain(siteURL)
+	domain, err := ParseSiteURL(siteURL)
 	if err != nil {
 		return
 	}
@@ -323,9 +323,9 @@ func (ds *DomainStore) updateDomainSuccess(ctx context.Context, entry DomainEntr
 	}
 
 	return ds.db.WithTx(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Exec(conn, `INSERT INTO domains (domain, last_check, last_status, last_success, last_config, last_error)
+		return sqlitex.Exec(conn, `INSERT INTO site_configs (site_url, last_check, last_status, last_success, last_config, last_error)
 VALUES (?, ?, 'success', ?, ?, NULL)
-ON CONFLICT(domain) DO UPDATE SET
+ON CONFLICT(site_url) DO UPDATE SET
 last_check = excluded.last_check,
 last_status = 'success',
 last_success = excluded.last_success,
@@ -341,9 +341,9 @@ last_error = NULL`, nil,
 
 func (ds *DomainStore) updateDomainFailure(ctx context.Context, entry DomainEntry) error {
 	return ds.db.WithTx(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Exec(conn, `INSERT INTO domains (domain, last_check, last_status, last_error)
+		return sqlitex.Exec(conn, `INSERT INTO site_configs (site_url, last_check, last_status, last_error)
 VALUES (?, ?, ?, ?)
-ON CONFLICT(domain) DO UPDATE SET
+ON CONFLICT(site_url) DO UPDATE SET
 last_check = excluded.last_check,
 last_status = excluded.last_status,
 last_error = excluded.last_error`, nil,
@@ -379,14 +379,21 @@ func scanDomainEntry(stmt *sqlite.Stmt) DomainEntry {
 	return entry
 }
 
-func extractDomain(siteURL string) (string, error) {
+// ParseSiteURL validates a site base URL before appending /hm/api/config.
+func ParseSiteURL(siteURL string) (string, error) {
 	u, err := url.Parse(siteURL)
 	if err != nil {
 		return "", err
 	}
-	host := u.Hostname()
-	if host == "" {
-		return "", fmt.Errorf("no hostname in URL: %s", siteURL)
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", errors.New("invalid site URL")
 	}
-	return host, nil
+	// Match the desktop URL parser, which omits default ports.
+	u.Host = strings.ToLower(u.Host)
+	if u.Scheme == "https" {
+		u.Host = strings.TrimSuffix(u.Host, ":443")
+	} else {
+		u.Host = strings.TrimSuffix(u.Host, ":80")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }

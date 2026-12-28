@@ -303,6 +303,13 @@ export class DiscoverEntityRequest extends Message<DiscoverEntityRequest> {
    */
   recursive = false;
 
+  /**
+   * Restart this discovery after a change in access. Set only on the first poll.
+   *
+   * @generated from field: bool refresh = 6;
+   */
+  refresh = false;
+
   constructor(data?: PartialMessage<DiscoverEntityRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -316,6 +323,7 @@ export class DiscoverEntityRequest extends Message<DiscoverEntityRequest> {
     { no: 2, name: "path", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "recursive", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 6, name: "refresh", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DiscoverEntityRequest {

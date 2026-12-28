@@ -100,6 +100,82 @@ describe('useBlockScroll', () => {
     expect(scrollCalls[1]?.top).toBe(784)
   })
 
+  function addFragment(start: number, end: number, top: number) {
+    block.dataset.blockRange = `${start}:${end}`
+    const fragment = document.createElement('span')
+    fragment.dataset.rangeFocus = 'true'
+    stubRect(fragment, top)
+    block.appendChild(fragment)
+    return fragment
+  }
+
+  it('scrolls to the selected fragment inside a tall block, ignoring citation highlights', async () => {
+    const citation = document.createElement('span')
+    citation.className = 'bn-range-highlight-focus bn-citation-fragment-highlight'
+    block.appendChild(citation)
+    addFragment(500, 520, 2000)
+    function Harness() {
+      useBlockScroll('block-1', {blockRange: {start: 500, end: 520}})
+      return null
+    }
+    act(() => root.render(<Harness />))
+    await vi.waitFor(() => expect(scrollCalls).toEqual([{top: 2884, behavior: 'smooth'}]))
+  })
+
+  it('ignores a highlighted quoted copy nested inside the source block', async () => {
+    const fragment = addFragment(500, 520, 2000)
+    const embed = document.createElement('div')
+    embed.dataset.contentType = 'embed'
+    const copy = fragment.cloneNode() as HTMLElement
+    stubRect(copy, 700)
+    embed.appendChild(copy)
+    block.prepend(embed)
+    function Harness() {
+      useBlockScroll('block-1', {blockRange: {start: 500, end: 520}})
+      return null
+    }
+    act(() => root.render(<Harness />))
+    await vi.waitFor(() => expect(scrollCalls).toEqual([{top: 2884, behavior: 'smooth'}]))
+  })
+
+  it('waits for the requested range to render instead of scrolling to an old range', async () => {
+    const oldFragment = addFragment(10, 20, 600)
+    function Harness() {
+      useBlockScroll('block-1', {blockRange: {start: 500, end: 520}})
+      return null
+    }
+    act(() => root.render(<Harness />))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(scrollCalls).toEqual([])
+    oldFragment.remove()
+    addFragment(500, 520, 2000)
+    await vi.waitFor(() => expect(scrollCalls).toEqual([{top: 2884, behavior: 'smooth'}]))
+  })
+
+  it('scrolls when only the fragment range changes within the same block', async () => {
+    const fragment = addFragment(10, 20, 600)
+    function Harness({start, end}: {start: number; end: number}) {
+      useBlockScroll('block-1', {blockRange: {start, end}})
+      return null
+    }
+    act(() => root.render(<Harness start={10} end={20} />))
+    await vi.waitFor(() => expect(scrollCalls).toHaveLength(1))
+    fragment.remove()
+    addFragment(500, 520, 2000)
+    act(() => root.render(<Harness start={500} end={520} />))
+    await vi.waitFor(() => expect(scrollCalls[1]).toEqual({top: 2884, behavior: 'smooth'}))
+  })
+
+  it('falls back to the source block when the rendered range contains no text', async () => {
+    block.dataset.blockRange = '500:520'
+    function Harness() {
+      useBlockScroll('block-1', {blockRange: {start: 500, end: 520}})
+      return null
+    }
+    act(() => root.render(<Harness />))
+    await vi.waitFor(() => expect(scrollCalls).toEqual([{top: 1284, behavior: 'smooth'}]))
+  })
+
   it('waits for the source block to mount after navigation', async () => {
     block.remove()
     function Harness() {

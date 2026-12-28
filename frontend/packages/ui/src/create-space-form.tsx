@@ -1,4 +1,6 @@
+import type {HMThemeFont} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
+import {SPACE_THEME_DEFAULTS, THEME_FONT_OPTIONS} from '@shm/shared/space-theme'
 import {ArrowLeft, Globe, Lock, Plus, Settings} from 'lucide-react'
 import {useEffect, useState, type ReactNode} from 'react'
 import {Button} from './button'
@@ -6,6 +8,7 @@ import {Badge} from './components/badge'
 import {Input} from './components/input'
 import {Label} from './components/label'
 import {ScrollArea} from './components/scroll-area'
+import {SegmentedControl} from './components/segmented-control'
 import {Switch} from './components/switch'
 import {ImageForm} from './image-form'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
@@ -37,6 +40,8 @@ export type CreateSpaceFormState = {
   showOutline: boolean
   showDocumentBrowser: boolean
   showCollectionControls: boolean
+  headingFont: HMThemeFont
+  bodyFont: HMThemeFont
   // Who reads the space. A private space stays private for good.
   access: 'public' | 'private'
 }
@@ -53,6 +58,8 @@ export const defaultCreateSpaceFormState: CreateSpaceFormState = {
   showOutline: true,
   showDocumentBrowser: true,
   showCollectionControls: true,
+  headingFont: SPACE_THEME_DEFAULTS.fonts.heading,
+  bodyFont: SPACE_THEME_DEFAULTS.fonts.body,
   access: 'public',
 }
 
@@ -571,6 +578,46 @@ function CollaborationDisplayStep({state, update}: StepProps) {
           onCheckedChange={(showCollectionControls) => update({showCollectionControls})}
         />
       </div>
+      <div className="flex flex-col gap-2">
+        <SectionLabel>Fonts</SectionLabel>
+        <FormFontChoice
+          label="Heading font"
+          description="Titles and headings of the space's documents"
+          value={state.headingFont}
+          onChange={(headingFont) => update({headingFont})}
+        />
+        <FormFontChoice
+          label="Body font"
+          description="Text of the space's documents"
+          value={state.bodyFont}
+          onChange={(bodyFont) => update({bodyFont})}
+        />
+      </div>
     </>
+  )
+}
+
+/** A Sans | Serif choice for one of the space's fonts. */
+function FormFontChoice({
+  label,
+  description,
+  value,
+  onChange,
+}: {
+  label: string
+  description: string
+  value: HMThemeFont
+  onChange: (value: HMThemeFont) => void
+}) {
+  return (
+    <div className="bg-muted flex items-center justify-between gap-4 rounded-lg p-3">
+      <div className="flex flex-col gap-0.5">
+        <Label>{label}</Label>
+        <SizableText size="xs" className="text-muted-foreground">
+          {description}
+        </SizableText>
+      </div>
+      <SegmentedControl aria-label={label} value={value} onChange={onChange} options={[...THEME_FONT_OPTIONS]} />
+    </div>
   )
 }

@@ -494,6 +494,11 @@ func (fm *FileManager) PutBlob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := fm.place(r.Context(), area, []blocks.Block{blk}); err != nil {
+		if errors.Is(err, blob.ErrAreaDenied) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+
 		http.Error(w, fmt.Sprintf("Failed to store block: %v", err), http.StatusInternalServerError)
 		return
 	}

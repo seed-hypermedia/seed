@@ -23,25 +23,11 @@ import (
 // fakeDiscoverer captures the args passed to TouchHotTask for assertion in
 // handler tests, without exercising the real syncing service.
 type fakeDiscoverer struct {
-	calls []fakeDiscoverCall
+	calls []syncing.DiscoveryKey
 }
 
-type fakeDiscoverCall struct {
-	IRI       blob.IRI
-	Version   blob.Version
-	Recursive bool
-	DepthOne  bool
-	BlobTypes []string
-}
-
-func (f *fakeDiscoverer) TouchHotTask(iri blob.IRI, version blob.Version, recursive bool, depthOne bool, blobTypes []string) syncing.TaskInfo {
-	f.calls = append(f.calls, fakeDiscoverCall{
-		IRI:       iri,
-		Version:   version,
-		Recursive: recursive,
-		DepthOne:  depthOne,
-		BlobTypes: blobTypes,
-	})
+func (f *fakeDiscoverer) TouchHotTask(key syncing.DiscoveryKey, refresh bool) syncing.TaskInfo {
+	f.calls = append(f.calls, key)
 	return syncing.TaskInfo{}
 }
 
@@ -246,7 +232,7 @@ func TestDiscoverEntity_RequestShapes(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, fd.calls, 1)
 		require.Equal(t, blob.IRI("hm://"+aliceID), fd.calls[0].IRI)
-		require.Equal(t, []string{"Profile", "Ref", "Change"}, fd.calls[0].BlobTypes)
+		require.Equal(t, syncing.BlobTypesString([]string{"Profile", "Ref", "Change"}), fd.calls[0].BlobTypes)
 		require.False(t, fd.calls[0].Recursive)
 		require.False(t, fd.calls[0].DepthOne)
 	})
@@ -285,7 +271,7 @@ func TestDiscoverEntity_RequestShapes(t *testing.T) {
 		require.Len(t, fd.calls, 1)
 		require.Equal(t, blob.IRI("hm://"+aliceID+"/notes/foo"), fd.calls[0].IRI)
 		require.True(t, fd.calls[0].Recursive)
-		require.Nil(t, fd.calls[0].BlobTypes)
+		require.Empty(t, fd.calls[0].BlobTypes)
 	})
 
 	t.Run("id rejects mixing with account", func(t *testing.T) {

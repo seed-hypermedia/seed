@@ -18,6 +18,7 @@ import (
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
+	"seed/backend/util/syncperf"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -145,6 +146,10 @@ type requester struct {
 	site    string
 	log     *zap.Logger
 
+	// Public identity is a prerequisite. Don't skip an advertised block just
+	// because another peer has started fetching it but hasn't committed it.
+	checkingIdentity bool
+
 	// done holds the ranges reconciled in this sync, so follow-ups skip them.
 	done map[string]bool
 
@@ -158,6 +163,10 @@ type requester struct {
 	// Writes that arrive during the sync can close an area or change its
 	// server, so every round asks again before sending anything about it.
 	mayPull func(context.Context, blob.Area) (bool, error)
+
+	// perf describes this sync for a performance capture. It is nil unless
+	// one is being taken.
+	perf *syncperf.PeerSync
 }
 
 // allowedRanges keeps the ranges in areas this node still pulls from the peer.
@@ -208,6 +217,10 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 			return fmt.Errorf("too many rounds of reconciliation")
 		}
 
+		if rq.perf != nil {
+			rq.perf.Rounds++
+		}
+
 		var err error
 
 		pending, err = rq.allowedRanges(ctx, pending)
@@ -237,7 +250,8 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 
 				// A range we hold nothing in comes whole, once. It's checked
 				// next round, in case the server stopped at its limit.
-				if sum.count == 0 && !rq.fetchedWhole[r.id()] {
+				// Compare identity first: legacy spaces often have no Profile.
+				if !rq.checkingIdentity && sum.count == 0 && !rq.fetchedWhole[r.id()] {
 					rq.fetchedWhole[r.id()] = true
 					node := string(r.area.Node())
 					whole[node] = append(whole[node], r.toProto())
@@ -274,6 +288,9 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 
 			for i, sum := range resp.Summaries {
 				r := checked[i]
+				if rq.checkingIdentity && sum.Status == p2p.Summary_DENIED {
+					return fmt.Errorf("peer denied public identity for %s", r.area)
+				}
 
 				more, lacks, err := rq.compare(ctx, r, sum)
 				if err != nil {
@@ -407,25 +424,33 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 	}
 
 	if len(known) > 0 {
-		var wg sync.WaitGroup
+		var wg persistResult
 
 		rq.pf.submit(&wg, rq.pid, a, rq.site, known)
 		wg.Wait()
-	}
 
-	// Skip blocks another sync is fetching for the area right now.
-	claimed := wants[:0]
-	for _, w := range wants {
-		if _, dup := rq.s.inflight.LoadOrStore(claimKey(w, a), struct{}{}); !dup {
-			claimed = append(claimed, w)
+		if wg.err != nil {
+			return wg.err
 		}
 	}
 
-	defer func() {
-		for _, w := range claimed {
-			rq.s.inflight.Delete(claimKey(w, a))
+	// A concurrent fetch isn't proof that a Profile has committed. Only
+	// deduplicate across peers once we start pulling content.
+	claimed := wants
+	if !rq.checkingIdentity {
+		claimed = wants[:0]
+		for _, w := range wants {
+			if _, dup := rq.s.inflight.LoadOrStore(claimKey(w, a), struct{}{}); !dup {
+				claimed = append(claimed, w)
+			}
 		}
-	}()
+
+		defer func() {
+			for _, w := range claimed {
+				rq.s.inflight.Delete(claimKey(w, a))
+			}
+		}()
+	}
 
 	rq.wants += len(claimed)
 	rq.prog.BlobsDiscovered.Add(int32(len(claimed))) //nolint:gosec
@@ -435,14 +460,8 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 	// serve.
 	rest := claimed
 	for len(rest) > 0 {
-		before := rq.prog.BlobsDownloaded.Load()
-
 		if err := rq.fetch(ctx, a, rest[:min(len(rest), maxFetchBlocks)], nil, nil); err != nil {
 			return err
-		}
-
-		if rq.prog.BlobsDownloaded.Load() == before {
-			return nil
 		}
 
 		var next []cid.Cid
@@ -458,6 +477,16 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 			}
 		}
 
+		// Downloads by other peers count toward shared progress, but only
+		// placements in this area can satisfy this request.
+		if len(next) == len(rest) {
+			if rq.checkingIdentity {
+				return fmt.Errorf("missing advertised identity blocks for %s", a)
+			}
+
+			return nil
+		}
+
 		rest = next
 	}
 
@@ -471,7 +500,7 @@ const persistBatchSize = 100
 // fetch takes blocks of one area from the peer and places them there. Every
 // block must match its CID. When only CIDs are asked for, every block must be
 // one of them.
-func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ranges []*p2p.Range, files []*p2p.FileCut) error {
+func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ranges []*p2p.Range, files []*p2p.FileCut) (err error) {
 	if len(cids) == 0 && len(ranges) == 0 && len(files) == 0 {
 		return nil
 	}
@@ -490,11 +519,17 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 	}
 
 	var (
-		wg    sync.WaitGroup
+		wg    persistResult
 		batch []blocks.Block
 	)
 
-	defer wg.Wait()
+	defer func() {
+		wg.Wait()
+
+		if err == nil {
+			err = wg.err
+		}
+	}()
 
 	flush := func() {
 		if len(batch) == 0 {
@@ -534,8 +569,10 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 		}
 
 		// Another peer of this sync already got the block for the area.
-		if _, dup := rq.claimed.LoadOrStore(claimKey(c, a), struct{}{}); dup {
-			continue
+		if !rq.checkingIdentity {
+			if _, dup := rq.claimed.LoadOrStore(claimKey(c, a), struct{}{}); dup {
+				continue
+			}
 		}
 
 		blk, err := blocks.NewBlockWithCid(msg.Data, c)
@@ -629,13 +666,14 @@ func (m *rangeMemo) setFiles(r syncRange, sum itemSum, complete bool) {
 func indexesSum(conn *sqlite.Conn, area int64, r syncRange) (itemSum, error) {
 	var out itemSum
 
-	err := sqlitex.Exec(conn, qIndexes(), func(stmt *sqlite.Stmt) error {
+	q, args := indexesQuery(area, r.start, r.end)
+	err := sqlitex.Exec(conn, q, func(stmt *sqlite.Stmt) error {
 		s := itemSum{count: stmt.ColumnInt64(3)}
 		copy(s.sum[:], stmt.ColumnBytes(2))
 		out.add(s)
 
 		return nil
-	}, area, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end))
+	}, args...)
 
 	return out, err
 }
@@ -788,50 +826,86 @@ type fileWant struct {
 // maxFileWants bounds the file blocks one sync looks for in an area.
 const maxFileWants = 10_000
 
-// fileWants lists the file blocks this node lacks under the roots that the
-// writes synced in the area link to.
-func (rq *requester) fileWants(ctx context.Context, a blob.Area, synced []syncRange) ([]fileWant, error) {
-	var out []fileWant
+// areaWants is the file blocks this node lacks in an area.
+type areaWants struct {
+	area  blob.Area
+	wants []fileWant
+}
 
-	err := rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		id, err := areaID(conn, a)
-		if err != nil || id == 0 {
-			return err
+// fileWants lists, for each area, the file blocks this node lacks under the
+// roots that the writes synced there link to. Areas that lack none are left
+// out. A sync covers an area for every account that signed something in the
+// space, so it looks in all of them in one read.
+func (rq *requester) fileWants(ctx context.Context, synced []syncRange) ([]areaWants, error) {
+	var (
+		areas  []blob.Area
+		ranges = make(map[string][]syncRange)
+	)
+
+	for _, r := range synced {
+		node := string(r.area.Node())
+		if _, ok := ranges[node]; !ok {
+			areas = append(areas, r.area)
 		}
 
-		for _, r := range synced {
-			if !r.area.Equal(a) {
-				continue
-			}
+		ranges[node] = append(ranges[node], r)
+	}
 
-			sum, err := indexesSum(conn, id, r)
+	var out []areaWants
+
+	err := rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		for _, a := range areas {
+			wants, err := rq.areaFileWants(conn, a, ranges[string(a.Node())])
 			if err != nil {
 				return err
 			}
 
-			if rq.s.memo.lacksNoFiles(r, sum) {
-				continue
+			if len(wants) > 0 {
+				out = append(out, areaWants{area: a, wants: wants})
 			}
-
-			before := len(out)
-
-			if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
-				out = append(out, fileWant{
-					root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
-					block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
-				})
-				return nil
-			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
-				return err
-			}
-
-			rq.s.memo.setFiles(r, sum, len(out) == before)
 		}
 
 		return nil
 	})
 
 	return out, err
+}
+
+// areaFileWants is fileWants for the ranges synced in one area.
+func (rq *requester) areaFileWants(conn *sqlite.Conn, a blob.Area, synced []syncRange) ([]fileWant, error) {
+	id, err := areaID(conn, a)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+
+	var out []fileWant
+
+	for _, r := range synced {
+		sum, err := indexesSum(conn, id, r)
+		if err != nil {
+			return nil, err
+		}
+
+		if rq.s.memo.lacksNoFiles(r, sum) {
+			continue
+		}
+
+		before := len(out)
+
+		if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
+			out = append(out, fileWant{
+				root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
+				block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
+			})
+			return nil
+		}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
+			return nil, err
+		}
+
+		rq.s.memo.setFiles(r, sum, len(out) == before)
+	}
+
+	return out, nil
 }
 
 // The file roots (Raw or DagPB) that writes in the indexes of the area ?1 from
@@ -872,16 +946,11 @@ var qFileWants = dqb.Str(`
 	LIMIT ?4
 `)
 
-// fetchFiles fetches the file blocks this node lacks under the roots synced
-// writes link to, by how the writes show them: covers, icons and avatars
-// first, then inline images, then the rest. The rest waits when bulk is
-// false, or when another sync holds the bulk media slot.
-func (rq *requester) fetchFiles(ctx context.Context, a blob.Area, synced []syncRange, bulk bool) error {
-	wants, err := rq.fileWants(ctx, a, synced)
-	if err != nil || len(wants) == 0 {
-		return err
-	}
-
+// fetchFiles fetches the file blocks fileWants found missing in an area, by
+// how the writes show them: covers, icons and avatars first, then inline
+// images, then the rest. The rest waits when bulk is false, or when another
+// sync holds the bulk media slot.
+func (rq *requester) fetchFiles(ctx context.Context, a blob.Area, wants []fileWant, bulk bool) error {
 	roots := make([]cid.Cid, 0, len(wants))
 	for _, w := range wants {
 		roots = append(roots, w.root)
@@ -958,6 +1027,25 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	defer func() {
 		MSyncOutcomeTotal.WithLabelValues(classifySyncOutcome(lastPhase, err)).Inc()
 	}()
+
+	// Only while a performance capture is being taken. Otherwise this one
+	// check is all that it costs.
+	var perf *syncperf.PeerSync
+
+	if sqlitex.PerfDebugActive() {
+		perf = &syncperf.PeerSync{
+			Start:   time.Now(),
+			Peer:    pid.String(),
+			Space:   commonSpace(eids),
+			Trigger: syncTrigger(ctx),
+			Scopes:  len(eids),
+		}
+
+		defer func() {
+			perf.Phase, perf.Total, perf.Failed = lastPhase, time.Since(perf.Start), err != nil
+			syncperf.RecordPeerSync(*perf)
+		}()
+	}
 
 	// Can't sync with self.
 	if s.host.Network().LocalPeer() == pid {
@@ -1048,12 +1136,24 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	// Our fingerprints describe what we hold, so a closed area goes only to
 	// peers that read it.
 	mayPull := func(ctx context.Context, a blob.Area) (bool, error) {
-		open, pull, err := s.shouldPull(ctx, a, auth)
+		open, pull, err := s.shouldPull(ctx, pid, a, auth)
 		if err != nil || !pull || open {
 			return pull, err
 		}
 
 		return s.index.PeerCanRead(ctx, pid, a)
+	}
+
+	if perf != nil {
+		ask := mayPull
+		mayPull = func(ctx context.Context, a blob.Area) (bool, error) {
+			start := time.Now()
+			ok, err := ask(ctx, a)
+			perf.AccessChecks++
+			perf.AccessTime += time.Since(start)
+
+			return ok, err
+		}
 	}
 
 	pullable := func(a blob.Area) (bool, error) {
@@ -1075,6 +1175,56 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		return pull, nil
 	}
 
+	rq := &requester{
+		s:       s,
+		pid:     pid,
+		c:       c,
+		pf:      pf,
+		prog:    prog,
+		claimed: claimedBlocks,
+		site:    commonSpace(eids),
+		log:     s.log.With(zap.String("peer", pid.String())),
+		done:    make(map[string]bool),
+		mayPull: mayPull,
+		perf:    perf,
+
+		fetchedWhole: make(map[string]bool),
+	}
+
+	var identities, located []syncRange
+
+	for _, ss := range spaces {
+		identities = append(identities, identityRanges(blob.Area{Space: ss.space, Kind: blob.AreaPublic}, false)...)
+	}
+
+	// A comment's ID names neither its document nor its space, so the peer's
+	// read model points at the ranges that hold it.
+	if len(comments) > 0 {
+		lastPhase = "resolve"
+
+		found, err := rq.locate(ctx, comments)
+		if err != nil {
+			return err
+		}
+
+		located = found
+		for _, r := range located {
+			identities = append(identities, identityRanges(blob.Area{Space: r.area.Space, Kind: blob.AreaPublic}, false)...)
+		}
+	}
+
+	lastPhase = "reconcile_rpc"
+	reconcileStart := time.Now()
+
+	// A space's Profile decides whether its default area is open. Finish
+	// the public identity ranges before even computing content fingerprints.
+	rq.checkingIdentity = true
+	if err := rq.reconcile(ctx, identities); err != nil {
+		return err
+	}
+
+	rq.checkingIdentity = false
+
 	var ranges []syncRange
 
 	for _, ss := range spaces {
@@ -1091,52 +1241,25 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			}
 
 			ranges = append(ranges, identityRanges(a, contacts)...)
-
 			for _, p := range ss.prefixes {
 				ranges = append(ranges, syncRange{area: a, start: p, end: prefixEnd(p)})
 			}
 		}
 	}
-
-	rq := &requester{
-		s:       s,
-		pid:     pid,
-		c:       c,
-		pf:      pf,
-		prog:    prog,
-		claimed: claimedBlocks,
-		site:    commonSpace(eids),
-		log:     s.log.With(zap.String("peer", pid.String())),
-		done:    make(map[string]bool),
-		mayPull: mayPull,
-
-		fetchedWhole: make(map[string]bool),
-	}
-
-	// A comment's ID names neither its document nor its space, so the peer's
-	// read model points at the ranges that hold it.
-	if len(comments) > 0 {
-		lastPhase = "resolve"
-
-		found, err := rq.locate(ctx, comments)
+	for _, r := range located {
+		ok, err := pullable(r.area)
 		if err != nil {
 			return err
 		}
 
-		for _, r := range found {
-			ok, err := pullable(r.area)
-			if err != nil {
-				return err
-			}
-
-			if ok {
-				ranges = append(ranges, r)
-			}
+		if ok {
+			ranges = append(ranges, r)
 		}
 	}
 
-	lastPhase = "reconcile_rpc"
-	reconcileStart := time.Now()
+	if perf != nil {
+		perf.Areas, perf.Ranges = len(areas), len(ranges)
+	}
 
 	synced := ranges
 	if err := rq.reconcile(ctx, ranges); err != nil {
@@ -1208,14 +1331,18 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	lastPhase = "file_fetch"
 	fileStart := time.Now()
 
-	fileAreas := make(map[string]blob.Area)
-	for _, r := range synced {
-		fileAreas[string(r.area.Node())] = r.area
+	if perf != nil {
+		perf.FileLookups++
 	}
 
-	for _, a := range fileAreas {
+	lacking, err := rq.fileWants(ctx, synced)
+	if err != nil {
+		return err
+	}
+
+	for _, l := range lacking {
 		// Asking for a file says a claim here links it.
-		ok, err := mayPull(ctx, a)
+		ok, err := mayPull(ctx, l.area)
 		if err != nil {
 			return err
 		}
@@ -1224,9 +1351,13 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			continue
 		}
 
-		if err := rq.fetchFiles(ctx, a, synced, !skipBulk); err != nil {
+		if err := rq.fetchFiles(ctx, l.area, l.wants, !skipBulk); err != nil {
 			return err
 		}
+	}
+
+	if perf != nil {
+		perf.FileTime, perf.Missing = time.Since(fileStart), rq.wants
 	}
 
 	MSyncPeerPhaseSeconds.WithLabelValues("file_fetch").Observe(time.Since(fileStart).Seconds())
@@ -1236,18 +1367,20 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	return nil
 }
 
-// memberKeys returns the keys this node holds of private members of the
-// spaces.
-func (s *Service) memberKeys(ctx context.Context, spaces map[core.PrincipalUnsafeString]core.Principal) ([]*core.KeyPair, error) {
-	if s.keyStore == nil {
-		return nil, nil
+// syncTrigger names the kind of discovery ctx belongs to.
+func syncTrigger(ctx context.Context) string {
+	switch {
+	case isExhaustiveWave(ctx):
+		return "exhaustive"
+	case isHotDiscovery(ctx):
+		return "on screen"
+	default:
+		return "background"
 	}
+}
 
-	keys, err := s.keyStore.ListKeyPairs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+// memberKeys selects each local key that belongs to at least one requested space.
+func (s *Service) memberKeys(ctx context.Context, keys []core.NamedKeyPair, spaces ...core.Principal) ([]*core.KeyPair, error) {
 	var out []*core.KeyPair
 
 	for _, kp := range keys {

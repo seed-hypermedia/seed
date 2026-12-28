@@ -12,6 +12,7 @@ import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {defaultProps} from './blocknote/core/extensions/Blocks/api/defaultBlocks'
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
+import {MediaLightboxMorphTrigger} from './media-lightbox'
 import {MediaContainer} from './media-container'
 import {consumeUploaded, DisplayComponentProps, FALLBACK_EDITOR_WIDTH, MediaRender, MediaType} from './media-render'
 import {HMBlockSchema} from './schema'
@@ -265,6 +266,55 @@ function VideoOptions({
   )
 }
 
+/** Inline video element, paused while its lightbox representation is open. */
+function InlineVideo({
+  videoSrc,
+  name,
+  autoplay,
+  loop,
+  muted,
+  morphRef,
+  pausePlayback,
+}: {
+  videoSrc: string
+  name?: string
+  autoplay: boolean
+  loop: boolean
+  muted: boolean
+  morphRef?: (node: HTMLElement | null) => void
+  pausePlayback?: boolean
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+
+  useEffect(() => {
+    if (pausePlayback) videoRef.current?.pause()
+  }, [pausePlayback])
+
+  return (
+    <video
+      ref={(node) => {
+        videoRef.current = node
+        morphRef?.(node)
+      }}
+      contentEditable={false}
+      playsInline
+      controls
+      preload="metadata"
+      autoPlay={autoplay}
+      loop={loop}
+      muted={muted}
+      className="absolute top-0 left-0 h-full w-full"
+    >
+      <source
+        src={videoSrc}
+        // @ts-ignore
+        type={getSourceType(name || '')}
+      />
+      <p className="font-sans">Error with the video file.</p>
+    </video>
+  )
+}
+
 const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const getFileUrl = useFileProxyUrl()
   const {canEdit} = useEditorGate()
@@ -456,6 +506,22 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
     editor.setTextCursorPosition(block.id, 'start')
   }
 
+  const isDirectVideo = !!(block.props.displaySrc || isIpfsUrl(block.props.url || ''))
+  const supportsVideoLightbox =
+    isDirectVideo && !!videoSrc && (editor.renderType === 'viewer' || editor.renderType === 'document')
+  const renderVideo = (morphRef?: (node: HTMLElement | null) => void, lightboxOpen = false) => (
+    <InlineVideo
+      key={videoSrc}
+      videoSrc={videoSrc}
+      name={block.props.name}
+      autoplay={!editor.isEditable && autoplay}
+      loop={!editor.isEditable && loop}
+      muted={!editor.isEditable && muted}
+      morphRef={morphRef}
+      pausePlayback={lightboxOpen}
+    />
+  )
+
   return (
     <MediaContainer
       editor={editor}
@@ -500,25 +566,14 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             <ResizeHandle style={{right: 4}} onMouseDown={rightResizeHandleMouseDownHandler} />
           </>
         )}
-        {block.props.displaySrc || isIpfsUrl(block.props.url || '') ? (
-          <video
-            key={videoSrc}
-            contentEditable={false}
-            playsInline
-            controls
-            preload="metadata"
-            autoPlay={!editor.isEditable && autoplay}
-            loop={!editor.isEditable && loop}
-            muted={!editor.isEditable && muted}
-            className="absolute top-0 left-0 h-full w-full"
-          >
-            <source
-              src={videoSrc}
-              // @ts-ignore
-              type={getSourceType(block.props.name)}
-            />
-            <p className="font-sans">Error with the video file.</p>
-          </video>
+        {isDirectVideo ? (
+          supportsVideoLightbox ? (
+            <MediaLightboxMorphTrigger editor={editor} itemId={block.id} className="absolute inset-0">
+              {({morphRef, open, active}) => renderVideo(morphRef, open || active)}
+            </MediaLightboxMorphTrigger>
+          ) : (
+            renderVideo()
+          )
         ) : block.props.url ? (
           <iframe
             contentEditable={false}

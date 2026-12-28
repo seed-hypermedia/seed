@@ -135,9 +135,12 @@ export {
   createAutoLinkOps,
   documentContainsLinkToChild,
   documentHasSelfQuery,
+  parentPlacementBlobs,
+  parentPlacementStatus,
+  planParentPlacement,
   shouldAutoLinkParent,
 } from './auto-link'
-export type {AutoLinkChildToParentOptions} from './auto-link'
+export type {AutoLinkChildToParentOptions, ParentPlacementPlan, ParentPlacementStatus} from './auto-link'
 export {
   clientBuiltDocumentUpdateBlobs,
   DEFAULT_MAX_PREPARED_CHANGE_BYTES,

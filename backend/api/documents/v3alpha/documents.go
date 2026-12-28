@@ -15,6 +15,7 @@ import (
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/storage"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/attrkey"
 	"seed/backend/util/cclock"
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/invopop/validation"
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"go.uber.org/zap"
@@ -59,7 +61,7 @@ var serverModeListVisibilityFilter = `NOT ` + blob.SQLDocumentClosed("dg.resourc
 
 var authenticatedListVisibilityFilter = `(
 	NOT ` + blob.SQLDocumentClosed("dg.resource") + `
-	OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
+	OR ` + blob.SQLCanReadPrivateByOwnerID("r.owner") + `
 )`
 
 // Server implements Documents API v3.
@@ -1093,6 +1095,10 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	iris := make([]blob.IRI, len(in.Requests))
 	{
 		for i, req := range in.Requests {
+			if req == nil {
+				return nil, status.Errorf(codes.InvalidArgument, "missing document info request at index %d", i)
+			}
+
 			ns, err := core.DecodePrincipal(req.Account)
 			if err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "failed to decode account %s: %v", req.Account, err)
@@ -1111,13 +1117,26 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	}
 
 	out := &documents.BatchGetDocumentInfoResponse{
-		Documents: make([]*documents.DocumentInfo, len(in.Requests)),
+		Documents: make([]*documents.DocumentInfo, 0, len(in.Requests)),
 	}
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		lookup := blob.NewLookupCache(conn)
 		for i, iri := range iris {
 			info, err := getDocumentOrMoveInfo(conn, lookup, iri)
 			if err != nil {
+				if in.SkipUnavailable && status.Code(err) == codes.NotFound {
+					deleted, err := isPlainDeletedDocument(conn, iri)
+					if err != nil {
+						return err
+					}
+
+					if deleted {
+						out.Tombstones = append(out.Tombstones, in.Requests[i])
+					}
+
+					continue
+				}
+
 				return fmt.Errorf("failed to get document info for %s: %w", iri, err)
 			}
 
@@ -1133,10 +1152,14 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 				}
 
 				if err := srv.denyPrivateDocumentConn(ctx, conn, acc); err != nil {
+					if in.SkipUnavailable && status.Code(err) == codes.PermissionDenied {
+						continue
+					}
+
 					return err
 				}
 			}
-			out.Documents[i] = info
+			out.Documents = append(out.Documents, info)
 		}
 		return nil
 	}); err != nil {
@@ -1607,6 +1630,7 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 
 	lookup := blob.NewLookupCache(conn)
 
+	var iris []blob.IRI
 	var count int32
 	rows, discard, check := sqlitex.Query(conn, query, args...).All()
 	defer discard(&err)
@@ -1617,12 +1641,15 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 		}
 		count++
 
-		item, err := srv.accountFromRow(row, lookup)
+		item, err := srv.accountFromRow(ctx, conn, row, lookup)
 		if err != nil {
 			return nil, err
 		}
 
 		out.Accounts = append(out.Accounts, item.Proto)
+		if !item.profileOnly {
+			iris = append(iris, blob.IRI("hm://"+item.SpaceID))
+		}
 
 		cursor.ActivityTime = item.LastActivityTime
 		cursor.ID = item.SpaceID
@@ -1633,11 +1660,6 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 
 	// Every account's home document, in one query rather than one per account.
 	{
-		iris := make([]blob.IRI, len(out.Accounts))
-		for i, acc := range out.Accounts {
-			iris[i] = blob.IRI("hm://" + acc.Id)
-		}
-
 		infos, err := getRootDocumentInfos(conn, lookup, iris)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load home document info: %w", err)
@@ -1646,8 +1668,8 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 		// Accounts with no home document simply aren't in the map, which leaves
 		// HomeDocumentInfo nil — the same result the per-account lookup produced
 		// when it returned NotFound.
-		for i, acc := range out.Accounts {
-			acc.HomeDocumentInfo = infos[iris[i]]
+		for _, acc := range out.Accounts {
+			acc.HomeDocumentInfo = infos[blob.IRI("hm://"+acc.Id)]
 		}
 	}
 
@@ -1716,7 +1738,7 @@ func (srv *Server) GetAccount(ctx context.Context, in *documents.GetAccountReque
 
 	return sqlitex.Read(ctx, srv.db, func(conn *sqlite.Conn) (*documents.Account, error) {
 		lookup := blob.NewLookupCache(conn)
-		return srv.getAccountByID(conn, lookup, in.Id)
+		return srv.getAccountByID(ctx, conn, lookup, in.Id)
 	})
 }
 
@@ -1746,7 +1768,7 @@ func (srv *Server) BatchGetAccounts(ctx context.Context, in *documents.BatchGetA
 	in.Ids = slices.Compact(in.Ids)
 
 	for _, id := range in.Ids {
-		acc, err := srv.getAccountByID(conn, lookup, id)
+		acc, err := srv.getAccountByID(ctx, conn, lookup, id)
 		if err != nil {
 			if out.Errors == nil {
 				out.Errors = make(map[string][]byte, len(in.Ids))
@@ -1772,7 +1794,8 @@ func (srv *Server) BatchGetAccounts(ctx context.Context, in *documents.BatchGetA
 }
 
 type dbAccount struct {
-	Proto *documents.Account
+	Proto       *documents.Account
+	profileOnly bool
 
 	// Data for pagination.
 	SpaceID          string
@@ -1809,12 +1832,14 @@ func (srv *Server) baseAccountQuery() *dqb.SelectQuery {
 	ORDER BY sb.ts DESC, sb.id DESC
 	LIMIT 1
 ) AS profile`,
+			"spaces.private",
+			blob.SiteURLSQL,
 		).
 		From("spaces").
 		LeftJoin("(SELECT DISTINCT substr(iri, 6, 48) AS id FROM subscriptions) subs", "spaces.id = subs.id")
 }
 
-func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, id string) (out *documents.Account, err error) {
+func (srv *Server) getAccountByID(ctx context.Context, conn *sqlite.Conn, lookup *blob.LookupCache, id string) (out *documents.Account, err error) {
 	acc, err := core.DecodePrincipal(id)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode account %s: %v", id, err)
@@ -1826,11 +1851,14 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 	rows, discard, check := sqlitex.Query(conn, qb.String(), id).All()
 	defer discard(&err)
 	for row := range rows {
-		item, err := srv.accountFromRow(row, lookup)
+		item, err := srv.accountFromRow(ctx, conn, row, lookup)
 		if err != nil {
 			return nil, err
 		}
 		out = item.Proto
+		if item.profileOnly {
+			return out, nil
+		}
 		break
 	}
 	if err := check(); err != nil {
@@ -1840,13 +1868,6 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 	if out == nil {
 		return nil, status.Errorf(codes.NotFound, "account %s is not found", id)
 	}
-
-	private, err := sqlitex.QueryOne[int](conn, qSpaceIsPrivate(), id)
-	if err != nil {
-		return nil, err
-	}
-
-	out.IsPrivate = private != 0
 
 	iri, err := blob.NewIRI(acc, "")
 	if err != nil {
@@ -1867,7 +1888,7 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 	return out, nil
 }
 
-func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*dbAccount, error) {
+func (srv *Server) accountFromRow(ctx context.Context, conn *sqlite.Conn, row *sqlite.Stmt, lookup *blob.LookupCache) (*dbAccount, error) {
 	seq := sqlite.NewIncrementor(0)
 	var (
 		spaceID          = row.ColumnText(seq())
@@ -1880,22 +1901,45 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		isUnread         = row.ColumnInt64(seq()) > 0
 		metadataJSON     = row.ColumnBytesUnsafe(seq())
 		profileRaw       = row.ColumnBytesUnsafe(seq())
+		private          = row.ColumnInt(seq()) != 0
+		siteURL          = row.ColumnText(seq())
 	)
 
+	// An invitee needs the public Profile and its site, not the private home
+	// document or the space's comment activity.
+	profileOnly := false
+	if private && srv.cfg.ServerMode {
+		space, err := core.DecodePrincipal(spaceID)
+		if err != nil {
+			return nil, err
+		}
+		allowed, err := srv.canReadPrivateConn(ctx, conn, space)
+		if err != nil {
+			return nil, err
+		}
+		profileOnly = !allowed
+	}
+
 	var attrs blob.DocIndexedAttrs
-	if len(metadataJSON) > 0 {
+	if !profileOnly && len(metadataJSON) > 0 {
 		if err := json.Unmarshal(metadataJSON, &attrs); err != nil {
 			srv.log.Warn("Unmarshal error", zap.Any("metadataJSON", metadataJSON), zap.Error(err))
 		}
 	}
 
+	// siteURL comes from blob.SiteURLSQL, which already falls back to the home
+	// document's siteUrl where a space may, so that's the only one to report.
 	metadata := attrs.PublicMap()
+	delete(metadata, "siteUrl")
+	if siteURL != "" {
+		metadata["siteUrl"] = siteURL
+	}
 
 	var (
 		latestCommentID   string
 		latestCommentTime *timestamppb.Timestamp
 	)
-	if lastCommentID != 0 {
+	if !profileOnly && lastCommentID != 0 {
 		lc, err := lookup.CID(lastCommentID)
 		if err != nil {
 			return nil, fmt.Errorf("accountFromRow: %w", err)
@@ -1916,8 +1960,9 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 	}
 
 	item := &documents.Account{
-		Id:       spaceID,
-		Metadata: metastruct,
+		Id:        spaceID,
+		IsPrivate: private,
+		Metadata:  metastruct,
 		ActivitySummary: &documents.ActivitySummary{
 			CommentCount:      int32(commentCount), //nolint:gosec
 			LatestCommentId:   latestCommentID,
@@ -1928,6 +1973,9 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		IsSubscribed: isSubscribed,
 	}
 
+	if profileOnly {
+		item.ActivitySummary = nil
+	}
 	if len(profileRaw) > 0 {
 		var p dbProfile
 
@@ -1960,6 +2008,7 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 
 	return &dbAccount{
 		Proto:            item,
+		profileOnly:      profileOnly,
 		SpaceID:          spaceID,
 		LastActivityTime: lastActivityTime,
 	}, nil
@@ -2314,6 +2363,26 @@ func getDocumentOrMoveInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob
 	}
 
 	return nil, moveErr
+}
+
+// isPlainDeletedDocument is called only after both live and move-redirect info
+// returned NotFound. Read the latest indexed generation in the same batch DB
+// transaction: a confirmed deletion is distinct from an absent Card target.
+func isPlainDeletedDocument(conn *sqlite.Conn, iri blob.IRI) (deleted bool, err error) {
+	rows, discard, check := sqlitex.Query(conn, `
+        SELECT dg.is_deleted FROM resources r
+        JOIN document_generations dg ON dg.resource = r.id
+        WHERE r.iri = ? ORDER BY dg.generation DESC LIMIT 1`, iri).All()
+	defer discard(&err)
+	for row := range rows {
+		return row.ColumnInt(0) != 0, nil
+	}
+
+	if err := check(); err != nil {
+		return false, err
+	}
+
+	return false, nil
 }
 
 // listedDocumentInfoFromRow decodes a list row like [documentInfoFromRow] and then makes a
@@ -2906,7 +2975,7 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			Republish: rt.Redirect.Republish,
 		}
 
-		refBlob, err = blob.NewRefRedirect(kp, in.Generation, genesis, ns, in.Path, target, ts)
+		refBlob, err = blob.NewRefRedirect(kp, in.Generation, genesis, ns, in.Path, target, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
@@ -2914,11 +2983,21 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, fmt.Errorf("BUG: unhandled ref target type %T", rt)
 	}
 
-	if err := srv.idx.PlaceLocal(ctx, refBlob); err != nil {
+	if err := srv.publishClaim(ctx, refBlob); err != nil {
 		return nil, err
 	}
 
 	return refToProto(refBlob.CID, refBlob.Decoded)
+}
+
+// Use the same area and history checks as an upload of an already signed claim.
+func (srv *Server) publishClaim(ctx context.Context, claim blocks.Block) error {
+	err := srv.idx.PlaceLocal(srv.blobReadContext(ctx), claim)
+	if errors.Is(err, blob.ErrAreaDenied) {
+		return status.Error(codes.PermissionDenied, err.Error())
+	}
+
+	return err
 }
 
 // latestRefAtPath returns the timestamp of the newest Ref this node has indexed for the resource,
@@ -2962,15 +3041,13 @@ func (srv *Server) GetRef(ctx context.Context, in *documents.GetRefRequest) (*do
 		return nil, status.Errorf(codes.InvalidArgument, "failed to parse Ref ID: %v", err)
 	}
 
-	ref, err := srv.getRef(ctx, c)
-	if err != nil {
-		return nil, err
+	ref, err := srv.getRef(srv.blobReadContext(ctx), c)
+	if blob.IsServerModeDenied(err) {
+		return nil, status.Error(codes.PermissionDenied, "access to private documents is not allowed")
 	}
 
-	if ref.Value.Visibility == blob.VisibilityPrivate {
-		if err := srv.denyPrivateDocument(ctx, ref.Value.Space(), ref.Value.Path); err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 
 	return refToProto(ref.CID, ref.Value)
@@ -2994,7 +3071,12 @@ func (srv *Server) ListRefs(ctx context.Context, in *documents.ListRefsRequest) 
 
 	var refCIDs []cid.Cid
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) (err error) {
-		rows, discard, check := sqlitex.Query(conn, qListRefsForDocument(), iri).All()
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return err
+		}
+
+		rows, discard, check := sqlitex.Query(conn, qListRefsForDocument(), iri, areas).All()
 		defer discard(&err)
 
 		for row := range rows {
@@ -3019,12 +3101,6 @@ func (srv *Server) ListRefs(ctx context.Context, in *documents.ListRefsRequest) 
 			return nil, err
 		}
 
-		if ref.Value.Visibility == blob.VisibilityPrivate {
-			if err := srv.denyPrivateDocument(ctx, ref.Value.Space(), ref.Value.Path); err != nil {
-				continue
-			}
-		}
-
 		pb, err := refToProto(ref.CID, ref.Value)
 		if err != nil {
 			return nil, err
@@ -3043,6 +3119,7 @@ var qListRefsForDocument = dqb.Str(`
 	JOIN blobs b ON b.id = sb.id
 	WHERE sb.type = 'Ref'
 	AND r.iri = ?
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY CAST(COALESCE(sb.extra_attrs->>'generation', '0') AS INTEGER) DESC, sb.ts DESC, sb.id DESC
 `)
 
@@ -3335,6 +3412,15 @@ func (srv *Server) applyListVisibilityFilter(ctx context.Context, qb *dqb.Select
 	qb.Having(serverModeListVisibilityFilter)
 }
 
+// Direct RPC calls don't pass through the HTTP server-mode middleware.
+func (srv *Server) blobReadContext(ctx context.Context) context.Context {
+	if srv.cfg.ServerMode {
+		return blob.WithServerMode(ctx)
+	}
+
+	return ctx
+}
+
 func (srv *Server) canReadPrivate(ctx context.Context, account core.Principal, path string) (bool, error) {
 	if !srv.cfg.ServerMode {
 		return true, nil
@@ -3345,7 +3431,7 @@ func (srv *Server) canReadPrivate(ctx context.Context, account core.Principal, p
 		return false, nil
 	}
 
-	return srv.idx.IsValidWriter(ctx, account, "", caller)
+	return srv.idx.CanRead(ctx, blob.Area{Space: account, Kind: blob.AreaPrivate}, blob.KeyNode(caller))
 }
 
 // canReadPrivateConn is canReadPrivate on a connection the caller already holds.
@@ -3362,16 +3448,7 @@ func (srv *Server) canReadPrivateConn(ctx context.Context, conn *sqlite.Conn, ac
 		return false, nil
 	}
 
-	if account.Equal(caller) {
-		return true, nil
-	}
-
-	iri, err := blob.NewIRI(account, "")
-	if err != nil {
-		return false, err
-	}
-
-	return blob.IsValidWriterInDB(conn, iri, caller)
+	return blob.CanReadInDB(conn, blob.Area{Space: account, Kind: blob.AreaPrivate}, blob.KeyNode(caller))
 }
 
 func (srv *Server) shouldFilterPrivate(ctx context.Context, account core.Principal, path string) (bool, error) {
@@ -3410,33 +3487,6 @@ func (srv *Server) denyPrivateDocumentConn(ctx context.Context, conn *sqlite.Con
 
 	if filterPrivate {
 		return status.Errorf(codes.PermissionDenied, "access to private documents is not allowed")
-	}
-
-	return nil
-}
-
-func (srv *Server) denyPrivateComment(ctx context.Context, account core.Principal, path string) error {
-	filterPrivate, err := srv.shouldFilterPrivate(ctx, account, path)
-	if err != nil {
-		return err
-	}
-
-	if filterPrivate {
-		return status.Errorf(codes.PermissionDenied, "access to private comments is not allowed")
-	}
-	return nil
-}
-
-// denyPrivateCommentConn rejects reading a private comment in account's space
-// unless the caller may read it, on a connection the caller already holds.
-func (srv *Server) denyPrivateCommentConn(ctx context.Context, conn *sqlite.Conn, account core.Principal) error {
-	filterPrivate, err := srv.shouldFilterPrivateConn(ctx, conn, account)
-	if err != nil {
-		return err
-	}
-
-	if filterPrivate {
-		return status.Errorf(codes.PermissionDenied, "access to private comments is not allowed")
 	}
 
 	return nil
@@ -3484,5 +3534,3 @@ func DocumentToListItem(doc *documents.Document) *documents.DocumentInfo {
 var qDocumentInfoClosed = dqb.Q(func() string {
 	return `SELECT ` + blob.SQLDocumentClosed(`(SELECT id FROM resources WHERE iri = 'hm://' || ?1 || ?2)`)
 })
-
-var qSpaceIsPrivate = dqb.Str(`SELECT COALESCE((SELECT private FROM spaces WHERE id = ?1), 0)`)

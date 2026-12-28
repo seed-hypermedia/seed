@@ -210,7 +210,7 @@ describe('domain-based HM embeds', () => {
         ),
       )
       expect(request).toHaveBeenCalledTimes(1)
-      expect(request).toHaveBeenCalledWith('GetDomain', {domain: 'hyper.media'})
+      expect(request).toHaveBeenCalledWith('GetDomain', {domain: 'hyper.media'}, {signal: expect.any(AbortSignal)})
       expect(subscribeEntity).not.toHaveBeenCalled()
       await act(async () => resolveDomain({registeredAccountUid: 'docs-account', isGateway: true}))
       await waitForCondition(() => resource?.data?.type === 'document')

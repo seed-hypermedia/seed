@@ -28,7 +28,7 @@ The daemon has no account object. An account is the public key, and so is the [s
 | site | a space published at a web domain <!-- id:Yj32Fhpp --> |
 | device key | the libp2p peer identity of one daemon; it never signs content <!-- id:BE4hAXuJ --> |
 
-A web domain and a key are bound in two places. The site reports the key as `registeredAccountUid`, and the key's home document names the site in `siteUrl`. See [Sites](./sites.md).
+A web domain and a key are bound in two places. The site reports the key as `registeredAccountUid`, and the key's profile names the site in `siteUrl`. See [Sites](./sites.md).
 
 ## Principals <!-- id:eMVLfT0z -->
 

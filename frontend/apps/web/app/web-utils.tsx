@@ -71,7 +71,6 @@ import {
   Grid3X3,
   History,
   Import as ImportIcon,
-  Layers,
   LayoutList,
   KeyRound,
   ListChecks,
@@ -140,12 +139,6 @@ export function useWebMenuItems(docId: UnpackedHypermediaId, options?: {includeI
             panel: createDocumentVersionsPanelRoute(docId),
           })
         },
-      },
-      {
-        key: 'directory',
-        label: 'Sub documents',
-        icon: <Layers className="size-4" />,
-        onClick: () => navigate({key: 'directory', id: docId}),
       },
       {
         key: 'all-documents',
@@ -409,7 +402,6 @@ function WebActorCreateButton({
     parentIsCollection,
     canEditParent,
   })
-  const createAgent = useWebCreateAgentAtLocation(destination, signingAccountId, !locationId.path?.length)
   const actor = useActorRef(documentCreationMachine, {
     input: {
       currentId: locationId,
@@ -485,13 +477,11 @@ function WebActorCreateButton({
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
-        onCreateAgent={createAgent.open}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type === 'import') inputRef.current?.click()
         }}
       />
-      {createAgent.content}
       <input
         ref={inputRef}
         type="file"

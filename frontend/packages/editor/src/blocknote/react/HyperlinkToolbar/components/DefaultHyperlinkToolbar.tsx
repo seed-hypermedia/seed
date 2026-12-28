@@ -1,16 +1,13 @@
 import {useRef, useState} from 'react'
 import {RiExternalLinkFill, RiLinkUnlink} from 'react-icons/ri'
+import type {BlockSchema} from '../../../core'
 import {HyperlinkToolbarProps} from './HyperlinkToolbarPositioner'
 
 import {Toolbar} from '../../SharedComponents/Toolbar/components/Toolbar'
 import {ToolbarButton} from '../../SharedComponents/Toolbar/components/ToolbarButton'
 import {EditHyperlinkMenu} from '../EditHyperlinkMenu/components/EditHyperlinkMenu'
 
-export const DefaultHyperlinkToolbar = (
-  props: HyperlinkToolbarProps & {
-    openUrl: (url?: string | undefined, newWindow?: boolean | undefined) => void
-  },
-) => {
+export const DefaultHyperlinkToolbar = <BSchema extends BlockSchema>(props: HyperlinkToolbarProps<BSchema>) => {
   const [isEditing, setIsEditing] = useState<boolean>(false)
   const editMenuRef = useRef<HTMLDivElement | null>(null)
 

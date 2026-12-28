@@ -11,6 +11,7 @@ import {ArrowLeft, Link, MoreHorizontal, Trash2, Upload} from 'lucide-react'
 import {KeyboardEvent, ReactNode, useState} from 'react'
 
 export type MediaSelectionMenuProps = {
+  ariaLabel: string
   /** Open the file picker for replacing the media with local upload */
   onReplaceFile: () => void
   /** Submit an external URL action */
@@ -39,6 +40,7 @@ function displayableUrl(url: string): string {
 }
 
 export function MediaSelectionMenu({
+  ariaLabel,
   onReplaceFile,
   onSubmitUrl,
   onDelete,
@@ -100,6 +102,7 @@ export function MediaSelectionMenu({
             type="button"
             size="icon"
             variant="ghost"
+            aria-label={ariaLabel}
             data-testid={testId('more')}
             className="hover:bg-black/10 dark:hover:bg-white/10"
           >

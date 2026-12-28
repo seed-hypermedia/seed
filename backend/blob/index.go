@@ -10,6 +10,7 @@ import (
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/ipfs"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/dqb"
 	"seed/backend/util/maybe"
 	"seed/backend/util/must"
@@ -972,13 +973,8 @@ func changesFromHeadIDsConn(conn *sqlite.Conn, bs *blockStore, headIDs []int64, 
 	return out, nil
 }
 
-// IsValidAgent checks whether a key is allowed to act as an agent for a given space.
-// For convenience this function returns true if both principals are the same.
+// IsValidAgent checks whether a key is allowed to act for an account.
 func (idx *Index) IsValidAgent(ctx context.Context, space, agent core.Principal) (valid bool, err error) {
-	if space.Equal(agent) {
-		return true, nil
-	}
-
 	conn, release, err := idx.db.ReadConn(ctx)
 	if err != nil {
 		return false, err
@@ -986,6 +982,10 @@ func (idx *Index) IsValidAgent(ctx context.Context, space, agent core.Principal)
 	defer release()
 
 	defer sqlitex.Save(conn)(&err)
+
+	if ok, err := isUnplacedOwner(conn, space, agent); ok || err != nil {
+		return ok, err
+	}
 
 	spaceID, err := DbPublicKeysLookupID(conn, space)
 	if err != nil {
@@ -1002,32 +1002,15 @@ func (idx *Index) IsValidAgent(ctx context.Context, space, agent core.Principal)
 }
 
 // IsValidWriter checks whether a key is allowed to write into a given space and path.
-func (idx *Index) IsValidWriter(ctx context.Context, space core.Principal, path string, writer core.Principal) (valid bool, err error) {
-	if space.Equal(writer) {
-		return true, nil
-	}
-
-	conn, release, err := idx.db.ReadConn(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer release()
-
-	defer sqlitex.Save(conn)(&err)
-
-	writerID, err := DbPublicKeysLookupID(conn, writer)
-	if err != nil {
-		return false, err
-	}
-
+func (idx *Index) IsValidWriter(ctx context.Context, space core.Principal, path string, writer core.Principal) (bool, error) {
 	iri, err := NewIRI(space, path)
 	if err != nil {
 		return false, err
 	}
 
-	// Standalone read path (no indexing transaction in flight): no cache.
-	valid, err = isValidWriter(conn, writerID, iri, nil)
-	return valid, err
+	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
+		return IsValidWriterInDB(conn, iri, writer)
+	})
 }
 
 func (idx *Index) resolveHeads(conn *sqlite.Conn, heads []int64) (out []int64, err error) {
@@ -1087,11 +1070,8 @@ func cidsToDBIDs(conn *sqlite.Conn, cids []cid.Cid) ([]int64, error) {
 	return out, nil
 }
 
-// writerCacheKey builds the memoized writer-validity key from the exact inputs
-// that determine an isValidWriter result: the owner and writer DB ids and the
-// resource breadcrumbs JSON.
-func writerCacheKey(ownerID, writerID int64, parentsJSON string) string {
-	return strconv.FormatInt(ownerID, 10) + "|" + strconv.FormatInt(writerID, 10) + "|" + parentsJSON
+func writerCacheKey(writerID int64, resource IRI) string {
+	return strconv.FormatInt(writerID, 10) + "|" + string(resource)
 }
 
 func (b *indexBatch) get(key string) (valid bool, ok bool) {
@@ -1110,35 +1090,19 @@ func (b *indexBatch) put(key string, valid bool) {
 }
 
 func isValidWriter(conn *sqlite.Conn, writerID int64, resource IRI, wc *indexBatch) (valid bool, err error) {
-	owner, _, err := resource.SpacePath()
-	if err != nil {
-		return false, err
-	}
-
-	ownerID, err := DbPublicKeysLookupID(conn, owner)
-	if err != nil {
-		return false, err
-	}
-
 	if writerID == 0 {
 		return false, nil
 	}
 
-	if ownerID == writerID {
-		return true, nil
-	}
-
-	parentsJSON := authorityScopesJSON(resource)
-
 	// The cache never crosses a transaction or a capability-indexing boundary.
-	cacheKey := writerCacheKey(ownerID, writerID, parentsJSON)
+	cacheKey := writerCacheKey(writerID, resource)
 	if v, ok := wc.get(cacheKey); ok {
 		return v, nil
 	}
 
 	// Keyline's stored edges answer this in the same transaction that indexes
 	// the grants. Scopes also cover preflight checks for not-yet-created paths.
-	valid, err = capabilityRowExists(conn, qAuthorityCanWrite(), writerID, parentsJSON)
+	valid, err = capabilityRowExists(conn, qAuthorityCanWrite(), writerID, authorityScopesJSON(resource))
 	if err != nil {
 		return false, err
 	}
@@ -1173,64 +1137,23 @@ func CanWriteRootInDB(conn *sqlite.Conn, space core.Principal, writer core.Princ
 	return IsValidWriterInDB(conn, iri, writer)
 }
 
-// canWriteRootByIDInDB checks whether writer can write to the root of ownerID's space.
-func canWriteRootByIDInDB(conn *sqlite.Conn, ownerID int64, writer core.Principal) (bool, error) {
-	writerID, err := DbPublicKeysLookupID(conn, writer)
+// IsValidWriterInDB checks whether writer is allowed to write into resource using an existing database connection.
+func IsValidWriterInDB(conn *sqlite.Conn, resource IRI, writer core.Principal) (bool, error) {
+	space, err := authoritySpace(resource)
 	if err != nil {
 		return false, err
 	}
 
-	var valid bool
-	rows, discard, check := sqlitex.Query(conn, qCanWriteRootByID(), ownerID, writerID).All()
-	defer discard(&err)
-	for range rows {
-		valid = true
-		break
+	if ok, err := isUnplacedOwner(conn, space, writer); ok || err != nil {
+		return ok, err
 	}
 
-	err = errors.Join(err, check())
-	return valid, err
-}
-
-// IsValidWriterInDB checks whether writer is allowed to write into resource using an existing database connection.
-func IsValidWriterInDB(conn *sqlite.Conn, resource IRI, writer core.Principal) (bool, error) {
 	writerID, err := DbPublicKeysLookupID(conn, writer)
 	if err != nil {
 		return false, err
 	}
 	return isValidWriter(conn, writerID, resource, nil)
 }
-
-// SQLCanWriteRootByOwnerID returns a SQL EXISTS expression that checks root write access.
-func SQLCanWriteRootByOwnerID(ownerIDExpr string) string {
-	return fmt.Sprintf(sqlCanWriteRootByOwnerID, ownerIDExpr)
-}
-
-var sqlCanWriteRootByOwnerID = `EXISTS (
-	SELECT 1
-	FROM public_keys caller
-	WHERE caller.principal = ?
-	AND (
-		%[1]s = caller.id
-		OR EXISTS (
-			SELECT 1
-			FROM public_keys owner
-			WHERE owner.id = %[1]s
-			AND ` + sqlAuthorityCanWrite(sqlKeyNode("owner.principal")+", "+sqlSpaceNode("owner.principal"), sqlKeyNode("caller.principal")) + `
-		)
-	)
-)`
-
-var qCanWriteRootByID = dqb.Str(`
-	SELECT 1
-	WHERE (?1 != 0 AND ?1 = ?2)
-	OR EXISTS (
-		SELECT 1
-		FROM public_keys owner, public_keys caller
-		WHERE owner.id = ?1 AND caller.id = ?2
-		AND ` + sqlAuthorityCanWrite(sqlKeyNode("owner.principal")+", "+sqlSpaceNode("owner.principal"), sqlKeyNode("caller.principal")) + `
-	)
-`)
 
 var qAuthorityCanWrite = dqb.Str(`
 	SELECT 1 AS valid
@@ -1251,13 +1174,13 @@ func isValidAgentKey(conn *sqlite.Conn, parentID int64, delegateID int64) (valid
 	return valid, err
 }
 
-// qIsValidAgentKey checks that delegate holds Write over issuer's key, which an
+// qIsValidAgentKey checks that delegate holds Write over issuer's account, which an
 // AGENT capability chain in either direction grants.
 var qIsValidAgentKey = dqb.Str(`
 	SELECT 1
 	FROM public_keys issuer, public_keys delegate
 	WHERE issuer.id = :issuer AND delegate.id = :delegate
-	AND ` + sqlAuthorityCanWrite(sqlKeyNode("issuer.principal"), sqlKeyNode("delegate.principal")) + `
+	AND ` + sqlAuthorityCanWrite(sqlAccountNode("issuer.principal"), sqlKeyNode("delegate.principal")) + `
 	LIMIT 1
 `)
 
@@ -1274,43 +1197,7 @@ type generation struct {
 
 // WalkCapabilities walks through capabilities for a specific resource.
 func (idx *Index) WalkCapabilities(ctx context.Context, resource IRI, author core.Principal, fn func(cid.Cid, *Capability) error) error {
-	conn, release, err := idx.db.ReadConn(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	buf := make([]byte, 0, 1024*1024) // preallocating 1MB for decompression.
-	if err := sqlitex.Exec(conn, qWalkCapabilities(), func(stmt *sqlite.Stmt) error {
-		var (
-			codec = stmt.ColumnInt64(0)
-			hash  = stmt.ColumnBytesUnsafe(1)
-			data  = stmt.ColumnBytesUnsafe(2)
-		)
-
-		buf, err = idx.bs.decoder.DecodeAll(data, buf)
-		if err != nil {
-			return err
-		}
-
-		chcid := cid.NewCidV1(uint64(codec), hash)
-		cpb := &Capability{}
-		if err := cbornode.DecodeInto(buf, cpb); err != nil {
-			return fmt.Errorf("WalkChanges: failed to decode change %s for entity %s: %w", chcid, resource, err)
-		}
-
-		if err := fn(chcid, cpb); err != nil {
-			return err
-		}
-
-		buf = buf[:0] // reset the slice reusing the backing array
-
-		return nil
-	}, resource, author); err != nil {
-		return err
-	}
-
-	return nil
+	return idx.walkCapabilities(ctx, fn, qWalkCapabilities(), resource, author)
 }
 
 var qWalkCapabilities = dqb.Str(`
@@ -1323,90 +1210,45 @@ var qWalkCapabilities = dqb.Str(`
 	WHERE sb.type = 'Capability'
 	AND sb.resource IN (SELECT id FROM resources WHERE :iri BETWEEN iri AND iri || '~~~~~~')
 	AND sb.author = (SELECT id FROM public_keys WHERE principal = :author)
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY sb.ts
 `)
 
 // WalkCapabilitiesForDelegate walks through capabilities for a specific delegate.
 func (idx *Index) WalkCapabilitiesForDelegate(ctx context.Context, delegate core.Principal, fn func(cid.Cid, *Capability) error) error {
-	conn, release, err := idx.db.ReadConn(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	buf := make([]byte, 0, 1024*1024) // preallocating 1MB for decompression.
-	if err := sqlitex.Exec(conn, qWalkCapabilitiesForDelegate(), func(stmt *sqlite.Stmt) error {
-		var (
-			codec = stmt.ColumnInt64(0)
-			hash  = stmt.ColumnBytesUnsafe(1)
-			data  = stmt.ColumnBytesUnsafe(2)
-		)
-
-		buf, err = idx.bs.decoder.DecodeAll(data, buf)
-		if err != nil {
-			return err
-		}
-
-		chcid := cid.NewCidV1(uint64(codec), hash)
-		cpb := &Capability{}
-		if err := cbornode.DecodeInto(buf, cpb); err != nil {
-			return err
-		}
-
-		if err := fn(chcid, cpb); err != nil {
-			return err
-		}
-
-		buf = buf[:0] // reset the slice reusing the backing array
-
-		return nil
-	}, delegate); err != nil {
-		return err
-	}
-
-	return nil
+	return idx.walkCapabilities(ctx, fn, qWalkCapabilitiesForDelegate(), delegate)
 }
 
 // WalkAllAccountCapabilities walks through all capabilities for a given account across all document paths.
 // This is used when the caller wants to list site-wide collaborators.
 func (idx *Index) WalkAllAccountCapabilities(ctx context.Context, accountIRI IRI, author core.Principal, fn func(cid.Cid, *Capability) error) error {
-	conn, release, err := idx.db.ReadConn(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
+	return idx.walkCapabilities(ctx, fn, qWalkAllAccountCapabilities(), accountIRI, string(accountIRI)+"~~~~~~", author)
+}
 
-	buf := make([]byte, 0, 1024*1024) // preallocating 1MB for decompression.
-	if err := sqlitex.Exec(conn, qWalkAllAccountCapabilities(), func(stmt *sqlite.Stmt) error {
-		var (
-			codec = stmt.ColumnInt64(0)
-			hash  = stmt.ColumnBytesUnsafe(1)
-			data  = stmt.ColumnBytesUnsafe(2)
-		)
-
-		buf, err = idx.bs.decoder.DecodeAll(data, buf)
+func (idx *Index) walkCapabilities(ctx context.Context, fn func(cid.Cid, *Capability) error, query string, args ...any) error {
+	return idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err := ReadableAreas(ctx, conn, IsServerMode(ctx))
 		if err != nil {
 			return err
 		}
+		var buf []byte
 
-		chcid := cid.NewCidV1(uint64(codec), hash)
-		cpb := &Capability{}
-		if err := cbornode.DecodeInto(buf, cpb); err != nil {
-			return fmt.Errorf("WalkAllAccountCapabilities: failed to decode capability %s for account %s: %w", chcid, accountIRI, err)
-		}
+		return sqlitex.Exec(conn, query, func(stmt *sqlite.Stmt) error {
+			c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytesUnsafe(1))
 
-		if err := fn(chcid, cpb); err != nil {
-			return err
-		}
+			buf, err = idx.bs.decoder.DecodeAll(stmt.ColumnBytesUnsafe(2), buf[:0])
+			if err != nil {
+				return err
+			}
 
-		buf = buf[:0] // reset the slice reusing the backing array
+			cpb := &Capability{}
+			if err := cbornode.DecodeInto(buf, cpb); err != nil {
+				return fmt.Errorf("failed to decode capability %s: %w", c, err)
+			}
 
-		return nil
-	}, accountIRI, string(accountIRI)+"~~~~~~", author); err != nil {
-		return err
-	}
-
-	return nil
+			return fn(c, cpb)
+		}, append(args, areas)...)
+	})
 }
 
 // Reversed BETWEEN compared to qWalkCapabilities: finds capabilities at the account root and all descendant paths.
@@ -1420,6 +1262,7 @@ var qWalkAllAccountCapabilities = dqb.Str(`
 	WHERE sb.type = 'Capability'
 	AND sb.resource IN (SELECT id FROM resources WHERE iri BETWEEN :iri AND :iri_end)
 	AND sb.author = (SELECT id FROM public_keys WHERE principal = :author)
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY sb.ts
 `)
 
@@ -1432,6 +1275,7 @@ var qWalkCapabilitiesForDelegate = dqb.Str(`
 	JOIN blobs b ON b.id = sb.id
 	WHERE sb.type = 'Capability'
 	AND sb.extra_attrs->>'del' = (SELECT id FROM public_keys WHERE principal = :delegate)
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY sb.ts
 `)
 
@@ -2304,8 +2148,7 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 		return "", err
 	}
 
-	homeIRI := "hm://" + space.String()
-	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), homeIRI, space.String())
+	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), space.String())
 	release() // Release before TrackSiteURL to avoid nested pool acquisition deadlock.
 	if err != nil {
 		return "", err
@@ -2319,22 +2162,29 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 	return siteURL, nil
 }
 
-// Once any Profile of the space names a siteUrl, only Profiles count. Until
-// then, the home document's siteUrl does.
-var qGetSiteURL = dqb.Str(`
-	SELECT COALESCE((SELECT site_url FROM spaces WHERE id = ?2 AND site_url IS NOT NULL), (SELECT site_url
-	FROM (
-		SELECT
-			COALESCE((SELECT value FROM document_attributes da WHERE da.resource = dg.resource AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl') AND da.kind = 's'), '') AS site_url,
-			dg.is_deleted AS is_deleted
-		FROM document_generations dg
-		JOIN resources r ON r.id = dg.resource
-		WHERE r.iri = ?1
-		ORDER BY dg.generation DESC
-		LIMIT 1
-	)
-	WHERE is_deleted = 0), '')
-`)
+var qGetSiteURL = dqb.Str(`SELECT COALESCE((SELECT ` + SiteURLSQL + ` FROM spaces WHERE spaces.id = ?1), '')`)
+
+// SiteURLSQL is the SQL expression for the siteUrl of the space in the
+// current row of the spaces table, or the empty string when it has none.
+//
+// Profiles decide: the newest Profile that names a siteUrl sets the column.
+// Until any Profile names one, a public space falls back to the siteUrl of its home document,
+// which apps wrote before Profiles carried it. A private space never does:
+// its home document is closed, so readers outside the space couldn't see
+// that value, and every node must agree on the space's site.
+const SiteURLSQL = `COALESCE(
+	spaces.site_url,
+	CASE WHEN spaces.private = 0 THEN (
+		SELECT da.value
+		FROM resources r
+		JOIN document_attributes da ON da.resource = r.id
+		WHERE r.iri = 'hm://' || spaces.id
+		AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl')
+		AND da.kind = 's'
+		AND (SELECT dg.is_deleted FROM document_generations dg WHERE dg.resource = r.id ORDER BY dg.generation DESC LIMIT 1) = 0
+	) END,
+	''
+)`
 
 // GetDocumentVisibility reports whether a document is private on this node.
 // It's VisibilityPrivate once any applied Ref of the document sits in a

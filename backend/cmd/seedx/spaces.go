@@ -1,7 +1,7 @@
 package main
 
 import (
-	"flag"
+	"fmt"
 	"io"
 
 	"seed/backend/config"
@@ -15,18 +15,73 @@ import (
 
 // newSpacesCmd creates the spaces command group.
 func newSpacesCmd(cfg *config.Config) *cli.Command {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	limit := lsFlags.Int("limit", 100, "Maximum number of spaces to list, 0 for all")
+	var limit int
 
 	return newInspectGroup(cfg, "spaces", "Inspect spaces (read-only)",
 		inspectCmd{
-			name: "ls", help: "List spaces with their document, comment, and capability counts, most recently active first", flags: lsFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "ls", help: "List spaces with their document, comment, and capability counts, most recently active first",
+			flags: []cli.Flag{
+				&cli.IntFlag{Name: "limit", Usage: "Maximum number of spaces to list, 0 for all", Value: 100, Destination: &limit},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("spaces ls", args); err != nil {
 					return err
 				}
 
-				return inspectSpaces(conn, out, *limit)
+				return inspectSpaces(conn, out, limit)
+			},
+		},
+		inspectCmd{
+			name: "info", argsUsage: "SPACE",
+			help: "Show how the node understands a space: privacy, server, latest Profile, who reads each area, and its members. SPACE is an account or a unique prefix of one",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				if len(args) != 1 {
+					return fmt.Errorf("spaces info: expected one SPACE argument, got %q", args)
+				}
+
+				space, err := spaceArg(conn, "spaces info", args[0])
+				if err != nil {
+					return err
+				}
+
+				return inspectSpaceInfo(conn, out, space)
+			},
+		},
+		inspectCmd{
+			name: "profiles", argsUsage: "SPACE",
+			help: "List every Profile of a space, newest first, marking the latest, and its Profiles that wait in the stash",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				if len(args) != 1 {
+					return fmt.Errorf("spaces profiles: expected one SPACE argument, got %q", args)
+				}
+
+				space, err := spaceArg(conn, "spaces profiles", args[0])
+				if err != nil {
+					return err
+				}
+
+				return inspectSpaceProfiles(conn, out, space)
+			},
+		},
+		inspectCmd{
+			name: "access", argsUsage: "SPACE WHO",
+			help: "Explain whether WHO reads each area of a space, with the Keyline path and the delegations behind it. WHO is an account or a unique prefix of one, anyone, or domain:<host> for a server",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				if len(args) != 2 {
+					return fmt.Errorf("spaces access: expected SPACE and WHO arguments, got %q", args)
+				}
+
+				space, err := spaceArg(conn, "spaces access", args[0])
+				if err != nil {
+					return err
+				}
+
+				who, err := principalNode(conn, args[1])
+				if err != nil {
+					return fmt.Errorf("spaces access: %w", err)
+				}
+
+				return inspectSpaceAccess(conn, out, space, who)
 			},
 		},
 	)

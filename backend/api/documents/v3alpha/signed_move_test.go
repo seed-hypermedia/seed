@@ -58,7 +58,7 @@ func TestCommitSignedMove(t *testing.T) {
 				ts := time.Now().Add(time.Second).Round(blob.ClockPrecision)
 				live, err := blob.NewRef(signer, generation, genesis, space, "/dest/moved"+suffix, heads, ts, blob.VisibilityDefault)
 				require.NoError(t, err)
-				redirect, err := blob.NewRefRedirect(signer, generation+1, genesis, space, "/source"+suffix, blob.RedirectTarget{Space: space, Path: "/dest/moved" + suffix}, ts)
+				redirect, err := blob.NewRefRedirect(signer, generation+1, genesis, space, "/source"+suffix, blob.RedirectTarget{Space: space, Path: "/dest/moved" + suffix}, ts, blob.VisibilityDefault)
 				require.NoError(t, err)
 				entries = append(entries, blob.SignedMoveEntry{Live: live.Data, Redirect: redirect.Data})
 				signedCIDs = append(signedCIDs, live.CID, redirect.CID)

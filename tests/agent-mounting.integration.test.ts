@@ -49,7 +49,7 @@ beforeAll(async () => {
     daemonGrpcPort: 59412,
     daemonP2pPort: 59413,
     skipBuild: process.env.SKIP_BUILD === 'true',
-    // The web app's default app environment, which the New menu's Create Agent dialog targets.
+    // The web app's default app environment, which the sidebar's Create Agent dialog targets.
     agentServerUrl: localServerUrl,
   })
   agentDataDir = mkdtempSync(path.join(tmpdir(), 'seed-agent-mount-'))
@@ -146,7 +146,7 @@ afterAll(async () => {
 })
 
 describe('agent mounting', () => {
-  it('gives an agent without a document a document in its owner space, unasked, and serves document/session URLs', async () => {
+  it('leaves an agent without a document dormant until its owner mounts it, and serves document/session URLs', async () => {
     const page = await browser!.newPage({viewport: {width: 1440, height: 1000}})
     const errors: string[] = []
     page.on('pageerror', (error) => {
@@ -216,13 +216,23 @@ describe('agent mounting', () => {
     await page.getByRole('alert').filter({hasText: 'No agent is registered at this document.'}).waitFor()
     expect(await page.getByRole('link', {name: 'Sessions', exact: true}).count()).toBe(0)
     await page.unroute(`${localServerUrl}/api/message`)
-    // The owner signed in and opened the site. Nothing else is asked of them: the app publishes a
-    // document for the agent in their own space, at a path made from its name, and mounts it there.
+    // The owner signed in and opened the site. The apps leave an agent without a document alone:
+    // it stays dormant under its old id, and nobody can start a chat with it.
+    expect(await send({_: 'GetAgent', agentId: legacyId})).toMatchObject({agent: {id: legacyId}})
+    await expect(send({_: 'CreateSession', agentId: legacyId})).rejects.toThrow()
+    // Its owner can still give it a document, through the signed API.
     const id = `hm://${FIXTURE_ACCOUNT.accountId}/mount-test-agent`
-    await vi.waitFor(async () => expect(await send({_: 'GetAgent', agentId: legacyId})).toMatchObject({agent: {id}}), {
-      timeout: 60_000,
-      interval: 500,
-    })
+    await createDocumentUpdate(env!.web.baseUrl, FIXTURE_ACCOUNT, '/mount-test-agent', [
+      {
+        type: 'SetAttributes',
+        attrs: [
+          {key: ['name'], value: 'Mount test agent'},
+          {key: ['type'], value: 'hm://hyper.media/agent'},
+          {key: ['agentServerUrl'], value: serverUrl},
+        ],
+      },
+    ])
+    expect(await send({_: 'MountAgent', agentId: legacyId, documentId: id})).toMatchObject({agent: {id}})
     const dialog = page.getByRole('dialog')
     const docUrl = `${env!.web.baseUrl}/mount-test-agent`
     await page.goto(`${docUrl}/:sessions`)
@@ -299,16 +309,18 @@ describe('agent mounting', () => {
       }),
     ).rejects.toThrow('created as a document')
     await page.setViewportSize({width: 1440, height: 1000})
-    // New agents are created from the home document's New menu, as children of home, at a path
-    // derived from the agent's name. The server sees one CreateAgent action with that document ID.
-    // Under any other document the New menu has no Agent entry.
-    await page.goto(`${env!.web.baseUrl}/team`)
-    await page.getByRole('button', {name: 'Choose what to create', exact: true}).click()
-    expect(await page.getByRole('menuitem', {name: 'Document', exact: true}).count()).toBe(1)
-    expect(await page.getByRole('menuitem', {name: 'Agent', exact: true}).count()).toBe(0)
-    await page.keyboard.press('Escape')
-    await page.goto(env!.web.baseUrl)
-    await page.getByRole('button', {name: 'Choose what to create', exact: true}).click()
+    // The document toolbar offers document creation, with no Agent entry on home or its children.
+    for (const url of [`${env!.web.baseUrl}/team`, env!.web.baseUrl]) {
+      await page.goto(url)
+      await page.getByRole('button', {name: 'New', exact: true}).click()
+      expect(await page.getByRole('menuitem', {name: 'Document', exact: true}).count()).toBe(1)
+      expect(await page.getByRole('menuitem', {name: 'Agent', exact: true}).count()).toBe(0)
+      await page.keyboard.press('Escape')
+    }
+    // The sidebar still creates agents as children of home, at a path derived from their name.
+    // The server sees one CreateAgent action with that document ID.
+    await page.getByRole('button', {name: 'Open sidebar', exact: true}).click()
+    await page.getByRole('button', {name: 'Create root document', exact: true}).click()
     await page.getByRole('menuitem', {name: 'Agent', exact: true}).click()
     await dialog.getByLabel('Name', {exact: true}).fill('New local helper')
     expect(await dialog.getByRole('button', {name: 'Choose location', exact: true}).count()).toBe(0)

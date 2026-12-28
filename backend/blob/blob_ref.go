@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"seed/backend/core"
+	"seed/backend/keyline"
 	"seed/backend/util/attrkey"
 	"seed/backend/util/dqb"
 	"seed/backend/util/must"
@@ -75,12 +76,7 @@ func NewRef(kp *core.KeyPair, generation int64, genesis cid.Cid, space core.Prin
 }
 
 // NewRefRedirect creates a new Ref blob that redirects to another document.
-func NewRefRedirect(kp *core.KeyPair, generation int64, genesis cid.Cid, space core.Principal, path string, rt RedirectTarget, ts time.Time) (eb Encoded[*Ref], err error) {
-	return NewRefRedirectWithVisibility(kp, generation, genesis, space, path, rt, ts, VisibilityDefault)
-}
-
-// NewRefRedirectWithVisibility creates a redirect in the original document's area.
-func NewRefRedirectWithVisibility(kp *core.KeyPair, generation int64, genesis cid.Cid, space core.Principal, path string, rt RedirectTarget, ts time.Time, visibility Visibility) (eb Encoded[*Ref], err error) {
+func NewRefRedirect(kp *core.KeyPair, generation int64, genesis cid.Cid, space core.Principal, path string, rt RedirectTarget, ts time.Time, visibility Visibility) (eb Encoded[*Ref], err error) {
 	// If we redirect within the same space, we don't need to specify the space in the redirect target.
 	if space.Equal(rt.Space) {
 		rt.Space = nil
@@ -301,20 +297,8 @@ func crossLinkRefMaybe(ictx *indexingCtx, v *Ref) error {
 		}
 	}
 
-	// Only private members write the private area. Path writers and agent keys write
-	// the public and default areas only.
-	if ictx.claimArea.Kind == AreaPrivate {
-		member, err := isPrivateMember(conn, v.Space(), v.Signer)
-		if err != nil {
-			return err
-		}
-
-		if !member {
-			return stashError{
-				Reason:   stashReasonPermissionDenied,
-				Metadata: stashMetadata{DeniedSigners: []core.Principal{v.Signer}},
-			}
-		}
+	if err := ictx.claimArea.checkClaimSigner(conn, v.Signer, keyline.Write); err != nil {
+		return err
 	}
 
 	resDB, err := dbResourcesLookupID(conn, string(iri))
@@ -619,15 +603,15 @@ func (b *indexBatch) applyGeneration(conn *sqlite.Conn, bs *blockStore, log *zap
 		return nil, err
 	}
 
-	// Until a Profile names one, the home document's siteUrl names the
-	// space's server, which reads the areas that aren't open.
+	// Until a Profile names a siteUrl, a public space's home document names the
+	// space's server, which reads the areas that aren't open. See SiteURLSQL.
 	if isCurrent && !strings.Contains(strings.TrimPrefix(string(k.IRI), "hm://"), "/") {
 		space, _, err := k.IRI.SpacePath()
 		if err != nil {
 			return nil, err
 		}
 
-		if err := applySpaceReaders(conn, space); err != nil {
+		if err := applySpaceReaders(conn, space, nil); err != nil {
 			return nil, err
 		}
 	}

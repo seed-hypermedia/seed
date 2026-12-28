@@ -37,6 +37,8 @@ export const AGENT_TEXT_PATTERNS = [
 
 /** Packages whose `test` script is not a run-once unit suite; maps package dir → script name. */
 const TEST_SCRIPT_OVERRIDE = {
+  // The CLI's `test` starts a daemon for its fixture suite.
+  'frontend/apps/cli': 'test:unit',
   // desktop's `test` also runs package tests and Playwright e2e; test:unit is vitest run.
   'frontend/apps/desktop': 'test:unit',
 }
@@ -156,8 +158,13 @@ export function planChecks(files, {base = 'origin/main', exists = defaultExists}
     })
   }
 
+  const publicationPolicyChanged = files.some((f) =>
+    /^frontend\/packages\/client\/src\/(document-placement|embed-reference|publication|app-types|__fixtures__\/document-placement)(\.|\/)/.test(
+      f,
+    ),
+  )
   for (const dir of ['apps', 'vault']) {
-    if (!files.some((f) => f.startsWith(`${dir}/`))) continue
+    if (!files.some((f) => f.startsWith(`${dir}/`)) && !(dir === 'apps' && publicationPolicyChanged)) continue
     add({name: `${dir} install`, cwd: dir, cmd: 'bun install --frozen-lockfile', skipIfExists: 'node_modules'})
     add({name: `${dir} typecheck`, cwd: dir, cmd: 'bun run typecheck'})
     add({name: `${dir} test`, cwd: dir, cmd: 'bun test'})
@@ -175,6 +182,10 @@ export function planChecks(files, {base = 'origin/main', exists = defaultExists}
   }
   const globs = workspaceGlobs()
   const pkgs = new Set(files.map((f) => packageDirFor(f, globs)).filter(Boolean))
+  if (publicationPolicyChanged) {
+    for (const dir of ['frontend/packages/shared', 'frontend/apps/desktop', 'frontend/apps/web', 'frontend/apps/cli'])
+      pkgs.add(dir)
+  }
   const needsRootInstall =
     files.some((f) => f.startsWith('hypermedia/') || f.startsWith('scripts/hypermedia/')) || pkgs.size > 0
   if (needsRootInstall) {

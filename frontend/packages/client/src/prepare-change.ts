@@ -129,6 +129,7 @@ export function documentOperationsToChanges(ops: DocumentOperation[]): DocumentC
 function attributeChange(key: string[], value: unknown): DocumentChangeInput {
   const name = Array.isArray(key) ? key.join('.') : String(key)
   if (!Array.isArray(key) || key.length === 0) throw new Error('SetAttributes: an attribute needs a key')
+  if (key[0] === 'siteUrl') throw new Error('Set siteUrl on the space profile instead of the document')
   for (const segment of key) {
     if (typeof segment !== 'string' || !segment || segment.includes('.')) {
       throw new Error(`SetAttributes: key segments must be non-empty strings without dots (in "${name}")`)

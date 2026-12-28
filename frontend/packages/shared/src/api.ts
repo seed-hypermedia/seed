@@ -1,5 +1,5 @@
 import {HMAction, HMGetRequest} from '@seed-hypermedia/client/hm-types'
-import {Account, AccountParams} from './api-account'
+import {Account, AccountParams, StrictAccount} from './api-account'
 import {AccountContacts} from './api-account-contacts'
 import {SubjectContacts} from './api-subject-contacts'
 import {ListEvents} from './api-activity'
@@ -29,7 +29,7 @@ import {Query} from './api-query'
 import {QueryBlock} from './api-query-block'
 import {Resource, ResourceParams} from './api-resource'
 import {ResourceMetadata, ResourceMetadataParams} from './api-resource-metadata'
-import {DocumentInfo, DocumentInfoParams} from './api-document-info'
+import {BatchDocumentInfo, DocumentInfo, DocumentInfoParams} from './api-document-info'
 import {Search} from './api-search'
 import {MentionCandidates} from './api-mention-candidates'
 import {HMRequestImplementation, HMRequestParams} from './api-types'
@@ -39,6 +39,7 @@ export const APIQueries = {
   ResourceMetadata,
   DocumentInfo,
   Account,
+  StrictAccount,
   Comment,
   AccountContacts,
   SubjectContacts,
@@ -69,6 +70,7 @@ export const APIQueries = {
 }
 
 export const APIActions = {
+  BatchDocumentInfo,
   PublishBlobs,
   PrepareDocumentChange,
   QueryDocuments,
@@ -88,6 +90,7 @@ export const APIParams: {
   [K in HMGetRequest['key']]?: HMRequestParams<Extract<HMGetRequest, {key: K}>>
 } = {
   Account: AccountParams,
+  StrictAccount: AccountParams,
   Resource: ResourceParams,
   ResourceMetadata: ResourceMetadataParams,
   DocumentInfo: DocumentInfoParams,

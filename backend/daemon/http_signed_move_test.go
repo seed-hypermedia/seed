@@ -82,7 +82,7 @@ func TestHTTPSignedMove(t *testing.T) {
 			at := time.Now().Add(time.Second).Round(blob.ClockPrecision)
 			live, err := blob.NewRef(key, gen, genesis, space, to+item.suffix, heads, at, blob.VisibilityPublic)
 			require.NoError(t, err)
-			redirect, err := blob.NewRefRedirectWithVisibility(key, gen+1, genesis, space, "/source"+item.suffix, blob.RedirectTarget{Space: space, Path: to + item.suffix}, at, blob.VisibilityPublic)
+			redirect, err := blob.NewRefRedirect(key, gen+1, genesis, space, "/source"+item.suffix, blob.RedirectTarget{Space: space, Path: to + item.suffix}, at, blob.VisibilityPublic)
 			require.NoError(t, err)
 			payload.Entries = append(payload.Entries, blob.SignedMoveEntry{Live: live.Data, Redirect: redirect.Data})
 			cids = append(cids, live.CID, redirect.CID)

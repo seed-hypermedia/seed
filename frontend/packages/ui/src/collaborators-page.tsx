@@ -11,6 +11,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {resolveHypermediaUrl, type DomainResolverFn} from '@seed-hypermedia/client'
 import {useRouteLink} from '@shm/shared'
+import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {useAddCapabilities, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {useInlineMentions} from '@shm/shared/models/inline-mentions'
 import {mentionCandidateSubtitle} from '@shm/shared/models/mention-ranking'
@@ -359,11 +360,26 @@ export function CollaboratorsPage({
   docId: UnpackedHypermediaId
   domainResolver?: DomainResolverFn
 }) {
-  if (docId.path?.length) {
-    return <DocumentCollaborators docId={docId} />
-  } else {
-    return <SiteMembers docId={docId} domainResolver={domainResolver} />
-  }
+  const actions = useDocumentActions()
+  const onSetUpSite = actions.selectedAccountUid === docId.uid ? actions.onSetUpSite : undefined
+  const space = useAccount(onSetUpSite ? docId.uid : undefined, {subscribe: true})
+  return (
+    <>
+      {onSetUpSite && space.data?.isPrivate && !space.data.metadata?.siteUrl && (
+        <div className="bg-muted mx-4 mt-4 flex flex-col items-start gap-2 rounded-lg p-3 text-sm">
+          <p>To share this private space, connect a server where members can sign in.</p>
+          <Button size="sm" variant="outline" onClick={() => onSetUpSite(hmId(docId.uid))}>
+            Set up a server
+          </Button>
+        </div>
+      )}
+      {docId.path?.length ? (
+        <DocumentCollaborators docId={docId} />
+      ) : (
+        <SiteMembers docId={docId} domainResolver={domainResolver} />
+      )}
+    </>
+  )
 }
 
 function SiteMembers({docId, domainResolver}: {docId: UnpackedHypermediaId; domainResolver?: DomainResolverFn}) {

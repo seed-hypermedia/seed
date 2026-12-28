@@ -135,9 +135,9 @@ An agent reads the records with its `read` verb:
 - `read <tool>/:calls` lists a tool's recorded calls, and `read <tool>/:call/<id>` shows one, with input and output.
 - `read <trigger>/:firings` shows a trigger's recent firings.
 
-Both work in apps and agents alike. In the desktop app, the same records are the **Runs** list on a tool and the **Firings** list on a trigger.
+Both work in apps and agents alike. In the desktop app, the same records are the **Calls** list on a tool and the **Firings** list on a trigger.
 
-**Call records are not private.** Each record holds the full input and output of the call. Who can read them depends on the route:
+**Call records are not private.** Each record holds the input and the output of the call. A file is recorded without its bytes, and a long value is shortened: see [Calls are not private](../tool.md#calls-are-not-private). Who can read them depends on the route:
 
 | Route | Check |
 | --- | --- |

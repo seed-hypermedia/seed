@@ -1,8 +1,25 @@
 import {Struct} from '@bufbuild/protobuf'
 import {describe, expect, test} from 'vitest'
 import {accountMetadataFromAccount} from '../account-metadata'
+import {getProfileName, getSpaceName} from '../content'
 
 describe('accountMetadataFromAccount', () => {
+  test('uses the account server even when the home document names an older one', () => {
+    const result = accountMetadataFromAccount({
+      metadata: Struct.fromJson({siteUrl: 'https://new.example.org/'}),
+      homeDocumentInfo: {metadata: Struct.fromJson({siteUrl: 'https://old.example.org/'})},
+    })
+    expect(result.siteUrl).toBe('https://new.example.org/')
+  })
+
+  test('has no site when the account names none, even when the home document still does', () => {
+    const result = accountMetadataFromAccount({
+      metadata: Struct.fromJson({}),
+      homeDocumentInfo: {metadata: Struct.fromJson({siteUrl: 'https://removed.example.org/'})},
+    })
+    expect(result.siteUrl).toBeUndefined()
+  })
+
   test('prefers profile fields over home metadata fields', () => {
     const metadata = Struct.fromJson({
       name: 'Home Name',
@@ -89,7 +106,6 @@ describe('accountMetadataFromAccount', () => {
       icon: 'home-icon',
       summary: 'Home Summary',
       layout: 'Seed/Experimental/Newspaper',
-      siteUrl: 'https://example.com',
     })
 
     const result = accountMetadataFromAccount({
@@ -99,6 +115,30 @@ describe('accountMetadataFromAccount', () => {
 
     expect(result.name).toBe('Profile Name')
     expect(result.layout).toBe('Seed/Experimental/Newspaper')
-    expect(result.siteUrl).toBe('https://example.com')
+  })
+})
+
+describe('placeholder names for legacy accounts/spaces', () => {
+  test('an account with home-document metadata but no profile shows the Empty Profile Name placeholder', () => {
+    const homeMetadata = Struct.fromJson({
+      name: 'Home Name',
+      icon: 'home-icon',
+    })
+
+    const metadata = accountMetadataFromAccount({
+      homeDocumentInfo: {metadata: homeMetadata},
+    })
+
+    // No profile was present, so accountMetadataFromAccount leaves name
+    // undefined; getProfileName must surface the placeholder rather than
+    // the home-document name.
+    expect(metadata.name).toBeUndefined()
+    expect(getProfileName(metadata)).toBe('Empty Profile Name')
+  })
+
+  test('getSpaceName returns the Empty Space Name placeholder for empty metadata', () => {
+    expect(getSpaceName({})).toBe('Empty Space Name')
+    expect(getSpaceName(null)).toBe('Empty Space Name')
+    expect(getSpaceName(undefined)).toBe('Empty Space Name')
   })
 })

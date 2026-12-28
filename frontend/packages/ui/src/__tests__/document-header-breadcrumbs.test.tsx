@@ -373,7 +373,7 @@ describe('DocumentHeader Breadcrumbs', () => {
         showByline={false}
       />,
     )
-    expect(container.textContent).toContain('Unknown Space')
+    expect(container.textContent).toContain('Empty Space Name')
   })
 
   it('renders the home document title and summary with no byline', () => {
@@ -440,7 +440,7 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(onAdd).toHaveBeenCalledOnce()
   })
 
-  it('renders "Unknown Space" for a home document with no name', () => {
+  it('renders "Empty Space Name" for a home document with no name', () => {
     renderWithProvider(
       <DocumentHeader
         docId={hmId('site')}
@@ -451,7 +451,7 @@ describe('DocumentHeader Breadcrumbs', () => {
       />,
     )
 
-    expect(container.textContent).toContain('Unknown Space')
+    expect(container.textContent).toContain('Empty Space Name')
     expect(container.textContent).toContain('No name set')
   })
 })

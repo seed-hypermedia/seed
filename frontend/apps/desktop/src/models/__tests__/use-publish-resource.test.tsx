@@ -24,7 +24,11 @@ const {
   useMyAccountIdsMock,
   useResourceMock,
   prepareHMDocumentMock,
+  enqueueMaintenanceMock,
+  releaseMaintenanceMock,
 } = vi.hoisted(() => ({
+  enqueueMaintenanceMock: vi.fn(),
+  releaseMaintenanceMock: vi.fn(),
   inviteToPublishDomainMock: vi.fn(),
   releaseDomainPublishingInvitationMock: vi.fn(),
   requestResourceMock: vi.fn(),
@@ -74,8 +78,8 @@ vi.mock('@/desktop-universal-client', () => ({
 vi.mock('@/trpc', () => ({
   client: {
     documentCardCleanup: {
-      enqueue: {mutate: vi.fn(async () => ({jobId: 'job'}))},
-      release: {mutate: vi.fn(async () => {})},
+      enqueue: {mutate: enqueueMaintenanceMock},
+      release: {mutate: releaseMaintenanceMock},
     },
     recentSigners: {
       writeRecentSigner: {mutate: writeRecentSignerMock},
@@ -133,6 +137,7 @@ type PublishCall = {
     destinationId: UnpackedHypermediaId
     accountId: string
     pathOverride?: string[]
+    confirmedChildDeletions?: import('@shm/shared/utils/confirmed-child-deletion').ConfirmedChildDeletion[]
   }) => Promise<HMDocument>
 }
 
@@ -198,6 +203,8 @@ async function renderHarness(editId: UnpackedHypermediaId | undefined): Promise<
 
 describe('usePublishResource path resolution', () => {
   beforeEach(() => {
+    enqueueMaintenanceMock.mockReset().mockResolvedValue({jobId: 'job'})
+    releaseMaintenanceMock.mockReset().mockResolvedValue(undefined)
     inviteToPublishDomainMock.mockReset()
     releaseDomainPublishingInvitationMock.mockReset()
     requestResourceMock
@@ -221,6 +228,86 @@ describe('usePublishResource path resolution', () => {
     writeDraftMock.mockResolvedValue(undefined)
     listDocumentChangesMock.mockResolvedValue({changes: []})
   })
+
+  it.each(['add', 'delete-child'])('stops publication when %s intent cannot be saved', async (operation) => {
+    enqueueMaintenanceMock.mockImplementation(async (input) => {
+      if (input.operation === operation) throw new Error('disk full')
+      return {jobId: 'held-add'}
+    })
+    const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
+    const {call, cleanup} = await renderHarness(editId)
+    try {
+      await act(async () => {
+        await expect(
+          call.mutateAsync({
+            draft: makeDraft(),
+            destinationId: editId,
+            accountId: 'acct-1',
+            confirmedChildDeletions:
+              operation === 'delete-child'
+                ? [
+                    {
+                      childId: hmId('acct-1', {path: ['parent', 'my-cool-doc', 'child']}),
+                      documents: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+                    },
+                  ]
+                : [],
+          }),
+        ).rejects.toThrow('disk full')
+      })
+      expect(publishDocumentMock).not.toHaveBeenCalled()
+      expect(releaseMaintenanceMock).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it.each([false, true])(
+    'retains the signed receipt and confirmed deletion proof after release failure=%s',
+    async (fail) => {
+      enqueueMaintenanceMock.mockImplementation(async (input) => ({jobId: input.operation}))
+      if (fail) releaseMaintenanceMock.mockRejectedValue(new Error('storage unavailable'))
+      publishDocumentMock.mockResolvedValue({version: 'signed-version', genesis: 'signed-genesis', generation: 42})
+      getDocumentMock.mockRejectedValue(new Error('index unavailable'))
+      const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
+      const {call, cleanup} = await renderHarness(editId)
+      try {
+        let result: any
+        await act(async () => {
+          result = await call.mutateAsync({
+            draft: makeDraft(),
+            destinationId: editId,
+            accountId: 'acct-1',
+            confirmedChildDeletions: [
+              {
+                childId: hmId('acct-1', {path: ['parent', 'my-cool-doc', 'child']}),
+                documents: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+              },
+            ],
+          })
+        })
+        expect(result.publicationOutcome).toMatchObject({
+          status: 'published',
+          receipt: {version: 'signed-version'},
+          maintenance: {status: fail ? 'needs-attention' : 'pending', jobIds: ['add', 'delete-child']},
+        })
+        expect(releaseMaintenanceMock).toHaveBeenCalledWith({
+          jobId: 'delete-child',
+          authorizingParentVersion: 'signed-version',
+        })
+        expect(enqueueMaintenanceMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            operation: 'delete-child',
+            authorizingParentVersion: 'pending-publication',
+            approvedSubtree: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+          }),
+        )
+        expect(publishDocumentMock).toHaveBeenCalledTimes(1)
+      } finally {
+        cleanup()
+      }
+    },
+  )
 
   it('keeps successful publication successful when the indexed document reload fails', async () => {
     const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
@@ -632,10 +719,14 @@ describe('first space publication invitation', () => {
   }
   beforeEach(() => {
     vi.resetAllMocks()
+    enqueueMaintenanceMock.mockResolvedValue({jobId: 'job'})
+    releaseMaintenanceMock.mockResolvedValue(undefined)
     useMyAccountIdsMock.mockReturnValue({data: ['acct-1']})
     useResourceMock.mockReturnValue({data: undefined, isFetched: true, isLoading: false})
     prepareHMDocumentMock.mockImplementation((raw: any) => raw)
-    requestResourceMock.mockResolvedValue({type: 'not-found'})
+    requestResourceMock.mockImplementation(async (key: string) =>
+      key === 'Account' ? {type: 'account', id: homeId, metadata: {}} : {type: 'not-found'},
+    )
     getDocumentMock
       .mockRejectedValueOnce(new ConnectError('No home document', Code.NotFound))
       .mockResolvedValue(publishedHome)
@@ -664,14 +755,30 @@ describe('first space publication invitation', () => {
     },
   )
 
-  it('accepts a definitive NotFound when the raw resource probe is unavailable', async () => {
+  it('does not ask a delegated writer to sign the space Profile', async () => {
+    listCapabilitiesMock.mockResolvedValue({capabilities: [{delegate: 'writer', id: 'write-cap'}]})
+    const {call, cleanup} = await renderHarness(homeId)
+    try {
+      await act(async () => {
+        await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'writer'})
+      })
+      expect(publishDocumentMock).toHaveBeenCalled()
+      expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
+      expect(releaseDomainPublishingInvitationMock).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('publishes after a definitive NotFound but skips the prompt when account lookup fails', async () => {
     requestResourceMock.mockRejectedValue(new Error('Raw lookup unavailable'))
     const {call, cleanup} = await renderHarness(homeId)
     try {
       await act(async () => {
         await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'acct-1'})
       })
-      expect(inviteToPublishDomainMock).toHaveBeenCalledExactlyOnceWith(homeId)
+      expect(publishDocumentMock).toHaveBeenCalled()
+      expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
     } finally {
       cleanup()
     }
@@ -739,7 +846,7 @@ describe('first space publication invitation', () => {
     }
   })
 
-  it.each(['draft dependencies', 'loaded document', 'site URL', 'private visibility'])(
+  it.each(['draft dependencies', 'loaded document', 'site URL', 'private visibility', 'private space'])(
     'does not invite when the root has %s',
     async (reason) => {
       const draft = homeDraft()
@@ -750,7 +857,17 @@ describe('first space publication invitation', () => {
           isFetched: true,
           isLoading: false,
         })
-      if (reason === 'site URL') draft.metadata = {...draft.metadata, siteUrl: 'https://already.example.com'}
+      if (reason === 'site URL' || reason === 'private space')
+        requestResourceMock.mockImplementation(async (key: string) =>
+          key === 'Account'
+            ? {
+                type: 'account',
+                id: homeId,
+                isPrivate: reason === 'private space',
+                metadata: reason === 'site URL' ? {siteUrl: 'https://already.example.com'} : {},
+              }
+            : {type: 'not-found'},
+        )
       if (reason === 'private visibility') draft.visibility = 'PRIVATE'
       const {call, cleanup} = await renderHarness(homeId)
       try {

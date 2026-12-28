@@ -26,21 +26,38 @@ Sometimes the daemon starts to answer in seconds what it normally answers in mil
 
 **What starts it.** Any database operation that lasts 5 seconds or more. `-debug.perf-debug-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, recorded or written.
 
-**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. On macOS it also runs a few system programs once and a scheduling test that uses a CPU for about two and a half seconds. After that it writes one line a minute for an hour, to show whether the daemon recovers. It does this at most once every 10 minutes, and a new capture ends the timeline of the one before.
+**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. On macOS it also runs a few system programs once and a scheduling test that uses a CPU for about two and a half seconds. When the two minutes end, and again five minutes later, it takes another CPU profile of 10 seconds. It also writes one line a minute for an hour, to show whether the daemon recovers. It does this at most once every 10 minutes, and a new capture ends the timeline of the one before.
+
+The [desktop app](../software/desktop.md) records its own side at the same time, because a slow machine is often busy with the app's windows and not with the daemon. That takes about 20 seconds, and never more than a minute. It uses about half a CPU more while it records and shows nothing on the screen. Five minutes later it records for another 5 seconds. It records in full at most once an hour. Before the daemon gets slow none of this code is even loaded.
 
 **What it writes.** One file, `debug/perf_debug/perf_debug-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
 
 - `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
-- `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
+- `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`. `cpu-2.pprof` is from the end of the two minutes and `cpu-3.pprof` from five minutes later. `allocs-start.pprof` and `allocs-window.pprof` say what was allocated until the start and until the end of the two minutes; `go tool pprof -base` shows the difference.
+- `metrics-start.txt`, `metrics-window.txt` and `metrics-end.txt`, what `/debug/metrics` printed at the start, after the two minutes and at the end.
+- `syncs.txt`, one line for each sync with a peer during the two minutes: how long it took, how much of that went to access checks and files, what asked for it, and how many blobs were missing.
 - `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory the machine had left, and how long the Go runtime made work wait. It also holds what the operating system counted over the same time: how much the daemon really read from the disk, what each disk of the machine did and how long a read took, the volume the data directory is on, and the processes that used the most CPU.
-- On macOS, the output of system programs as they print it: `processes-start.txt` and `processes-end.txt` (`ps`, every process of every user), `threads-start.txt` and `threads-end.txt` (the daemon's threads and the priority of each), `top.txt`, and `system.txt` (the Mac model and macOS version, the power source, low power mode, the limits macOS puts on the CPUs when the machine is hot, and whether the machine is fully awake). They are there so that a question nobody asked when the capture was designed can be answered without a new capture.
-- `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
+- On macOS, the output of system programs as they print it: `processes-start.txt` and `processes-end.txt` (`ps`, every process of every user), `threads-start.txt` and `threads-end.txt` (the daemon's threads and the priority of each), `threads-app-start.txt` and `threads-app-end.txt` (the same for the desktop app), `top.txt`, and `system.txt` (the Mac model and macOS version, the power source, low power mode, the limits macOS puts on the CPUs when the machine is hot, and whether the machine is fully awake). They are there so that a question nobody asked when the capture was designed can be answered without a new capture.
+- `sqlite-start.html` and `sqlite.html`, copies of `/debug/sqlite` taken at the start and when the two minutes end.
 - `timeline.txt`, one line a minute for up to an hour after the two minutes: CPU use of the daemon, of the machine and of each CPU, on macOS how long the daemon's threads waited for a CPU and its time on performance cores, disk and memory figures, the size of the WAL, and how many sync scopes are stale.
 - `sqlite-end.html`, a copy of `/debug/sqlite` taken when the timeline ends.
+- `app/`, what the desktop app recorded. [Reading the app's side](#reading-the-apps-side) explains it.
 
-The file contains the SQL statements and their arguments, such as document addresses and peer ids, and the names of the eight processes that used the most CPU on the machine. On macOS it also contains the name, user and CPU time of every process running on the machine, but not their arguments. It stays on the machine until somebody sends it.
+The file contains the SQL statements and their arguments, such as document addresses and peer ids, and the names of the eight processes that used the most CPU on the machine. On macOS it also contains the name, user and CPU time of every process running on the machine, but not their arguments. The app's side contains which documents its windows showed and the names of their queries. It does not contain the text of documents, what somebody typed in a search, screenshots, or the addresses of other web pages that were open. It stays on the machine until somebody sends it.
 
 **If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/perf_debug` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
+
+## Reading the app's side
+
+The files in `app/` answer questions in this order:
+
+1. **Did everything work?** `manifest.json` lists every step as done, cut short, failed or skipped, with the reason. A file that is not there is explained in it, or in `left-out.txt`.
+2. **Where is the CPU used?** `cpu.json` has the CPU time of each process of the app before and after each step. `state-start.json` says what each window showed, whether somebody could see it, and its process id. `timeline.txt` says the same once a minute.
+3. **What kind of work is it?** `trace-light.json.gz` covers 5 seconds and slows the app down little, so use it for how much time goes to scripts, layout, painting, frames and garbage collection. Open it in the Performance panel of Chrome or in Perfetto. `windows-start.json` lists the animations that run, and `changes.json` the elements that change most.
+4. **Why does it happen?** `trace-heavy.json.gz` covers the next 5 seconds and has the JavaScript functions, and the call that started each timer, layout and style change. It slows the app down, so do not use it for how much. `windows-end.json` says how often each query got data since the start, and how often it is asked again by design. `messages.json` counts what the main process told the windows. The `.heapprofile` files show what the two busiest windows allocate, and open in the Memory panel of Chrome.
+5. **Cause or consequence?** `trace-later.json.gz` is the light trace again, five minutes later.
+
+A released app has no function names. The traces give a line and a column instead, which point into the `script-*.js.gz` files.
 
 ## Reading a capture
 

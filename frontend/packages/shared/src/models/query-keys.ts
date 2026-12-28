@@ -132,7 +132,6 @@ export const queryKeys = {
 
   // tRPC-migrated query keys
   EXPERIMENTS: 'EXPERIMENTS',
-  BOOKMARKS: 'BOOKMARKS',
   PINS: 'PINS',
   HOST_STATE: 'HOST_STATE',
   RECENT_SIGNERS: 'RECENT_SIGNERS',

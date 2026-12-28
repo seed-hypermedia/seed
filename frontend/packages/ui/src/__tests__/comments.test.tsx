@@ -5,7 +5,7 @@ import type {HMComment} from '@seed-hypermedia/client/hm-types'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {commentBookmarkTitle, CommentDiscussions, Discussions} from '../comments'
+import {commentPinTitle, CommentDiscussions, Discussions} from '../comments'
 import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
@@ -14,7 +14,8 @@ const {
   focusedComment,
   useDocumentCommentsMock,
   useDocumentDiscussionsMock,
-  onBookmarkToggleMock,
+  onPinToggleMock,
+  onReplyClickMock,
   currentRoute,
   resourceState,
   accountState,
@@ -47,7 +48,8 @@ const {
       error: null,
       isLoading: false,
     })),
-    onBookmarkToggleMock: vi.fn(),
+    onPinToggleMock: vi.fn(),
+    onReplyClickMock: vi.fn(),
   }
 })
 
@@ -61,14 +63,14 @@ vi.mock('@shm/shared', async (importOriginal) => {
 })
 
 vi.mock('@shm/shared/comments-service-provider', () => ({
-  useCommentsServiceContext: () => ({}),
+  useCommentsServiceContext: () => ({onReplyClick: onReplyClickMock}),
   useDeleteComment: () => ({mutate: vi.fn(), isLoading: false}),
   useHackyAuthorsSubscriptions: () => {},
   useUpdateComment: () => ({mutate: vi.fn(), isLoading: false}),
 }))
 
 vi.mock('@shm/shared/document-actions-context', () => ({
-  useDocumentActions: () => ({isBookmarked: () => false, onBookmarkToggle: onBookmarkToggleMock}),
+  useDocumentActions: () => ({isPinned: () => false, onPinToggle: onPinToggleMock}),
 }))
 
 vi.mock('@shm/shared/models/comments', () => ({
@@ -207,7 +209,8 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis as any, 'IntersectionObserver')
   Reflect.deleteProperty(globalThis as any, 'ResizeObserver')
   Reflect.deleteProperty(navigator, 'clipboard')
-  onBookmarkToggleMock.mockReset()
+  onPinToggleMock.mockReset()
+  onReplyClickMock.mockReset()
   resourceState.missing = false
   currentRoute.value = {key: 'document', panel: null}
 })
@@ -409,7 +412,7 @@ describe('CommentDiscussions', () => {
     expect(rootUrl.searchParams.has('reply')).toBe(false)
   })
 
-  it('bookmarks a comment snapshot from the comment header', () => {
+  it('pins a comment snapshot from the comment header', () => {
     useDocumentCommentsMock.mockReturnValue({
       data: {comments: [focusedComment], authors: {}},
       error: null,
@@ -417,20 +420,70 @@ describe('CommentDiscussions', () => {
     })
 
     renderCommentDiscussions()
-    const button = document.body.querySelector<HTMLButtonElement>('button[aria-label="Add Comment to Bookmarks"]')
-    expect(button?.querySelector('.lucide-bookmark')).not.toBeNull()
+    const button = document.body.querySelector<HTMLButtonElement>('button[aria-label="Pin Comment"]')
+    expect(button?.querySelector('.lucide-pin')).not.toBeNull()
     act(() => button?.click())
 
-    expect(onBookmarkToggleMock).toHaveBeenCalledWith(expect.objectContaining({uid: 'alice', path: ['comment']}), {
-      title: 'A comment worth saving',
-      commentId: 'alice/comment',
-      targetUrl: 'hm://alice/doc',
-      authorAccountId: 'alice',
+    expect(onPinToggleMock).toHaveBeenCalledWith('hm://alice/comment', {
+      comment: {
+        id: 'alice/comment',
+        title: 'A comment worth saving',
+        targetUrl: 'hm://alice/doc',
+        authorAccountId: 'alice',
+      },
     })
+  })
+
+  it('shows the Reply button on the highlighted reply when the thread is opened on it', () => {
+    const reply = {
+      ...focusedComment,
+      id: 'bob/reply',
+      author: 'bob',
+      replyParent: focusedComment.id,
+      threadRoot: focusedComment.id,
+      content: [{block: {id: 'reply-text', type: 'Paragraph', text: 'A distinct reply text'}}],
+    }
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment, reply], authors: {}},
+      error: null,
+      isLoading: false,
+    })
+    const id = hmId('alice', {path: ['doc']})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <TooltipProvider>
+          <CommentDiscussions targetId={id} commentId={reply.id} isEntirelyHighlighted />
+        </TooltipProvider>,
+      )
+    })
+
+    // The opened/highlighted reply shows a Reply button.
+    const highlighted = container!.querySelector<HTMLElement>('.bg-highlight')
+    expect(highlighted).not.toBeNull()
+    const replyButton = Array.from(highlighted!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(replyButton).toBeDefined()
+    act(() => replyButton!.click())
+    expect(onReplyClickMock).toHaveBeenCalledWith(reply)
+
+    // The root comment still has no Reply button (enableReplies is false for index 0).
+    const rootContainer = Array.from(container!.querySelectorAll<HTMLElement>('[data-resourceid]')).find(
+      (el) => !el.classList.contains('bg-highlight'),
+    )
+    expect(rootContainer).toBeDefined()
+    const rootReplyButton = Array.from(rootContainer!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(rootReplyButton).toBeUndefined()
   })
 })
 
-describe('commentBookmarkTitle', () => {
+describe('commentPinTitle', () => {
   it('normalizes nested comment text and keeps the first 50 characters', () => {
     const content = [
       {
@@ -439,7 +492,7 @@ describe('commentBookmarkTitle', () => {
       },
     ] as any
 
-    expect(commentBookmarkTitle(content)).toBe('First line with spacing and nested content that is')
+    expect(commentPinTitle(content)).toBe('First line with spacing and nested content that is')
   })
 
   it('expands resolved mentions before truncating the snapshot', () => {
@@ -454,7 +507,7 @@ describe('commentBookmarkTitle', () => {
       },
     ] as any
 
-    expect(commentBookmarkTitle(content, {'hm://alice': 'Alice Example'})).toBe('wdyt Alice Example')
+    expect(commentPinTitle(content, {'hm://alice': 'Alice Example'})).toBe('wdyt Alice Example')
   })
 })
 

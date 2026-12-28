@@ -124,8 +124,8 @@ These commands are added to the ones in [self-hosting](./self-hosting.md#day-to-
 | `seed-deploy invite <email> [--role reader\|writer] [--no-email]` | Makes an invitation link for one person. It asks the vault's admin API (`POST /vault/api/admin/invitations` with the `vault_admin_secret`). The link has the form `https://example.org/hm/sign-in?invite=<code>&email=<email>` and works once. It opens the site's sign-in page, which creates the account in the vault and signs the person in to the site in one flow, so they arrive as a member. The vault emails the link to the person through the hosting relay (`--no-email` only prints it), and the command prints it too. Each invitation belongs to that one address: the vault shows it read-only and accepts no other. The vault is invite-only, so this is how each person gets an account. `--role writer` makes the vault give them a WRITER [capability](../protocol/permissions.md) on the space, signed with the owner key, as soon as their account exists. The default `reader` gives read access only <!-- id:h22Ii8NQ --> |
 | `seed-deploy bootstrap-space [--site-name …] [--owner-password …]` | Creates the organization's space and registers the site to it. The first deploy does this by itself; use the command when that attempt failed. It is safe to run again: on a registered site it prints the existing account and changes nothing <!-- id:m-gL1TMf --> |
 | `seed-deploy register <accountUid>` | Registers a space that already lives on this daemon. It reads the daemon's peer id from `/hm/api/config` and posts it with the [account ID](../protocol/identity.md) and `link_secret` to `/hm/api/register`, the same call the Seed app makes. For a space created in the browser, `/hm/register?secret=…` from `seed-deploy secret` works as on a site <!-- id:_ncOyesd --> |
-| `seed-deploy set-hostname https://new.example.org` | Moves the node to a new hostname. It rewrites `domain` in `config.json`, redeploys (Caddyfile, certificate, every container's environment) and then republishes the space's home document with the new address; see below <!-- id:0CXh3dmU --> |
-| `seed-deploy doctor` | Adds these to the usual checks: `docker port seed-daemon` is empty; `/hm/api/config` reports `requireSignIn: true`; the `siteUrl` of the space's home document matches the hostname; `GET /` without a session is sent to `/hm/sign-in`; `/vault/` answers. It skips the lightning and testnet checks <!-- id:XVCsL0xH --> |
+| `seed-deploy set-hostname https://new.example.org` | Moves the node to a new hostname. It rewrites `domain` in `config.json`, redeploys (Caddyfile, certificate, every container's environment) and then republishes the space's profile with the new address; see below <!-- id:0CXh3dmU --> |
+| `seed-deploy doctor` | Adds these to the usual checks: `docker port seed-daemon` is empty; `/hm/api/config` reports `requireSignIn: true`; the space's `siteUrl`, as the account reports it, matches the hostname; `GET /` without a session is sent to `/hm/sign-in`; `/vault/` answers. It skips the lightning and testnet checks <!-- id:XVCsL0xH --> |
 
 # The organization's space
 
@@ -154,11 +154,11 @@ seed-deploy set-hostname https://seed.customer.org
 
 1. `config.json`, the Caddyfile and the containers' environment follow the new hostname: `SEED_BASE_URL`, the vault's relying party, and the agents' site address.
 2. When the containers are healthy, the script calls `POST /hm/api/enterprise-site-url` with the `vault_admin_secret`.
-3. The web app republishes the space's home document with `siteUrl` set to the new address. Only the metadata changes. The owner key in the daemon signs it, in the document's current generation.
+3. The web app publishes a new profile of the space with `siteUrl` set to the new address, keeping its other fields. The owner key in the daemon signs it. The home document is not touched.
 
 The same happens when a reconfiguration changes the hostname (`deploy --reconfigure`, or `deploy --profile enterprise --hostname … --yes`).
 
-**If the last step fails.** The node is up. Run `set-hostname` again with the same hostname; it tries only the republish. `doctor` warns as long as the home document and the hostname disagree.
+**If the last step fails.** The node is up. Run `set-hostname` again with the same hostname; it tries only the republish. `doctor` warns as long as the account's address and the hostname disagree.
 
 **The old hostname.** It is kept in `redirect_hostnames` in `config.json`. Caddy still gets a certificate for it and redirects it to the new address. So a managed address such as `<name>.hyper.media` keeps working after the organization's own domain takes over.
 

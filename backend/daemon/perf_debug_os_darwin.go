@@ -4,10 +4,14 @@ package daemon
 
 import (
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"seed/backend/util/darwinmetrics"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 // readOS reads what macOS counts for this process and the machine.
@@ -146,6 +150,39 @@ func processListCommands(pid int) []systemCommand {
 	return []systemCommand{
 		{file: "processes", argv: []string{"/bin/ps", "-A", "-ww", "-o", psColumns}},
 		{file: "threads", argv: []string{"/bin/ps", "-M", "-ww", "-p", strconv.Itoa(pid)}},
+	}
+}
+
+// appThreadCommands list the threads of the desktop app that started this
+// daemon, with the CPU time and priority of each. It is empty when something
+// else started it: the arguments of other programs are none of our business.
+func appThreadCommands() []systemCommand {
+	app, err := process.NewProcess(int32(os.Getppid())) //nolint:gosec // A pid fits.
+	if err != nil {
+		return nil
+	}
+
+	name, err := app.Name()
+	if err != nil || !strings.HasPrefix(name, "Seed") && !strings.HasPrefix(name, "Electron") {
+		return nil
+	}
+
+	pids := []string{strconv.Itoa(int(app.Pid))}
+
+	children, err := app.Children()
+	if err != nil {
+		return nil
+	}
+
+	for _, c := range children {
+		// The daemon has a list of its own.
+		if int(c.Pid) != os.Getpid() {
+			pids = append(pids, strconv.Itoa(int(c.Pid)))
+		}
+	}
+
+	return []systemCommand{
+		{file: "threads-app", argv: []string{"/bin/ps", "-M", "-ww", "-p", strings.Join(pids, ",")}},
 	}
 }
 

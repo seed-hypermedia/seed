@@ -3,10 +3,25 @@ import {Schema} from 'prosemirror-model'
 import {EditorState} from 'prosemirror-state'
 import {EditorView} from 'prosemirror-view'
 import {ImageGalleryPlugin} from './blocknote/core/extensions/ImageGallery/ImageGalleryPlugin'
+import {ImageLightboxTrigger} from './media-lightbox'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+class ResizeObserverMock {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', ResizeObserverMock)
+
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {}
+}
+if (!Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => []
+}
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>()
@@ -108,36 +123,39 @@ afterEach(() => {
 describe('ReadOnlyViewer', () => {
   it('opens comment images, navigates between them, and closes with Escape', () => {
     act(() => {
-      root.render(<ReadOnlyViewer blocks={[]} resourceKind="comment" commentStyle />)
-    })
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
-
-    const view = mocks.editor.prosemirrorView
-    act(() => {
-      ImageGalleryPlugin.props.handleDoubleClickOn!.call(
-        ImageGalleryPlugin,
-        view,
-        1,
-        view.state.doc.nodeAt(1)!,
-        1,
-        new MouseEvent('dblclick'),
-        true,
+      root.render(
+        <>
+          <ImageLightboxTrigger editor={mocks.editor} itemId="img-1" interactive label="Open first image">
+            {({imageRef}) => <img ref={imageRef} src="https://files.example/ipfs/first" alt="" />}
+          </ImageLightboxTrigger>
+          <ReadOnlyViewer blocks={[]} resourceKind="comment" commentStyle />
+        </>,
       )
-      vi.runAllTimers()
-    })
-    expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toBe('https://files.example/ipfs/first')
-
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}))
-      vi.runAllTimers()
-    })
-    expect(document.querySelector('[role="dialog"] img')?.getAttribute('src')).toBe('https://files.example/ipfs/second')
-
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))
-      vi.runAllTimers()
     })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    act(() => {
+      ;(document.querySelector('[data-ramka-trigger]') as HTMLElement).click()
+      vi.runAllTimers()
+    })
+    expect(document.querySelector('[role="dialog"] [data-active] img')?.getAttribute('src')).toBe(
+      'https://files.example/ipfs/first',
+    )
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    act(() => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}))
+      vi.runAllTimers()
+    })
+    expect(document.querySelector('[role="dialog"] [data-active] img')?.getAttribute('src')).toBe(
+      'https://files.example/ipfs/second',
+    )
+
+    act(() => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))
+      vi.runAllTimers()
+    })
+    expect(document.querySelector('[role="dialog"]')?.hasAttribute('data-closed')).toBe(true)
   })
 
   it('mounts the read-only editor with comment styling', () => {

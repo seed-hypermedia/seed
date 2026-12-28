@@ -1,8 +1,8 @@
 # Seed's Keyline integration
 
-[`authority.go`](authority.go) projects authenticated Capability blobs into a Keyline graph stored in the same SQLite
-database. Projection runs in the indexing transaction, so graph, stored edges, and content index commit or roll back
-together. The store is [`keylinesqlite`](keylinesqlite), Seed's own implementation of the port's store contract; its
+[`areas.go`](areas.go) establishes ownership and area readers. [`authority.go`](authority.go) projects authenticated
+Capability blobs into the same Keyline graph. The graph, stored edges and content index commit or roll back together
+in the indexing transaction. The store is [`keylinesqlite`](keylinesqlite), Seed's implementation of the port's store contract; its
 tables are defined in `storage/schema.sql` and change through Seed's migrations, like any other table.
 
 The authority rules are in [Keyline's README](../keyline/README.md). `blob_capability.go` stores each capability's
@@ -11,34 +11,40 @@ delegations; `index.go` and `index_access.go` check authority over Keyline's sto
 
 ## Graph mapping
 
-One key plays three roles, so it gets three nodes:
+In [certflow and rain diagrams](../keyline/README.md#reading-authority-diagrams), label implied grants separately
+from signed ones. Seed derives some nodes and grants from names or Profiles. A box need not be a signed blob.
 
-- `key:<principal>` is the account identity.
-- `space:<principal>` is the members of its space. The space's home document is this node too, since grants are
-  recursive and an empty path already means the whole space.
-- `resource:<principal><path>` is a document scope, with the path as signed, for example `resource:z6Mk…/team/notes`.
+An account can delegate public work without passing on access to closed areas. Keyline follows every grant
+transitively, so the graph distinguishes the account from the signing key:
 
-Only capabilities are stored. A Ref, Change, Comment, or Profile writes nothing to Keyline.
+- `key:<principal>` is the key that signed a request or claim. It has no outgoing edges.
+- `account:<principal>` grants Admin to its own key. An AGENT capability grants Write from one account to
+  another. Forward and reverse grants compose without a hop limit.
+- `resource:<principal><path>` is a document scope, including the root when the path is empty. It grants Admin
+  to the owner's account. A WRITER capability grants Write to the delegate's account.
+- `space:<principal>` represents membership. It grants Admin to the owner's key. A root WRITER also grants
+  Write over this node to the delegate's key. The resource and membership grants cite the same signed blob,
+  with IDs `<cid>` and `member:<cid>`. A future revocation must account for both.
+- `area:<principal>/<kind>` grants Write to the space membership node. Open areas also grant Write to
+  `anyone`. The Profile determines whether the default area is open and which server gets Read.
 
-- A WRITER capability grants Write over its resource node. Keyline grounds a delegation only through its issuer's
-  standing over the subject, so the capability also stores two Admin root edges, as upstream roots a document in its
-  owners: `resource → space`, issued by the resource, and `space → key`, issued by the space. A capability on the space
-  root needs only the second. Ownership follows from how nodes are named, not from any capability, so root edges are
-  implied delegations: they have no blob, and their IDs name their scope, `owner:<principal><path>` and
-  `space-owner:<principal>`. Each capability that needs one repeats it exactly, so a scope has one root edge however
-  many capabilities it has. A root edge outlives its capabilities until the next reindex, which is harmless, since it
-  states nothing the naming rules don't already say.
-- An AGENT capability grants Write over its signer's key. Forward (account to session key) and reverse (session key to
-  account) capabilities look the same, so both directions grant Write, never Admin. Chains compose with no hop limit.
-- A capability's own delegation has its CID as ID and the capability's local blob ID.
+For example, Bob writes Alice's whole space and delegates to a browser. The browser can write through
+`resource:Alice → account:Bob → account:browser → key:browser`. The private read path goes through
+`area:Alice/private → space:Alice → key:Bob` and stops there. A separate membership grant to the browser key
+would give it access independently. No check needs to know which capabilities produced the paths.
 
-Path inheritance is not in the graph. Grants are recursive, so a check over a document asks Keyline about every scope
-that covers it (`authorityScopes`): the owner's key, the space, then each ancestor resource down to the document, and
-passes if any grants the power. This also covers documents that do not exist yet. Intermediate path segments get no
-edges until writers can re-delegate.
+The first area establishes ownership of the account, document root and membership before any claim applies, even
+without a Profile or capability. Checks and sync both start at the document scopes from the root down to the requested
+path (`authorityScopes`). They reach the owner's account through the root grant. A child needs its own stored scope
+only when a WRITER names it. This covers unpublished paths without storing a grant per document.
 
-Seed's signed Capability format represents grants only, so the projection never produces revocations. `Sync` and `Read`
-exist in the evaluator, but mapping them to transport or private-data access needs application policy.
+Each area supplies members once. Changes to the Profile or legacy home site update just the conditional grants:
+public access to the default area and server access to the default and private areas. `UpdateImplied` withdraws
+obsolete grants and rebuilds affected edges atomically. It cannot remove signed delegations.
+
+A Ref requires the same signing key to have Write over both a covering document scope and the Ref's area.
+An open area satisfies only the second check. Comments require Read over the area and authority to speak for
+their account. Seed's signed Capability format currently represents grants only.
 
 ## Stored edges
 
@@ -46,18 +52,19 @@ exist in the evaluator, but mapping them to transport or private-data access nee
 updates them in the same savepoint as each applied capability. Storage grows with the number of capabilities, not with
 documents times the transitive members of the keys they name. Write and agent checks are recursive reachability queries
 over the edges with at least Write, built by `keylinesqlite.SQLReaches` and equal to `keyline.Allows` over each scope.
-SQL filters that run per row, such as `SQLCanWriteRootByOwnerID`, embed the same expression.
+Membership checks ask for Write over the space. Reads, comments and Refs check the appropriate power over
+the area. All use normal Keyline reachability, including routes through intermediate roles.
 
 The batch (`indexBatch`) collects the delegates new capabilities name. When it flushes, at the end of a Put, PutMany
 batch, or reindex pass, it drops memoized write checks and retries permission-denied blobs signed by each new delegate
-or by any key that acts for it. PutMany indexes a batch's capabilities first, so the rest of the batch is checked
-against the updated edges.
+or by any key that acts for it. PutMany orders Profiles and capabilities before content across the whole send,
+so claims see the space's visibility and grants even when the send spans transactions.
 
 ## Rebuilds
 
-A full reindex runs two passes over the blobs table: capabilities first, then a flush that retries their delegates'
-blobs, then every other blob. A reset leaves no blob types, so the first pass recognizes capabilities by their CBOR type
-bytes.
+A full reindex runs two passes over the blobs table: Profiles and capabilities first, then a flush that retries their
+delegates' blobs, then every other blob. A reset leaves no blob types, so the first pass checks the top-level type
+of blobs containing the matching CBOR bytes.
 
 Keyline's tables are derived data like every other index, so only a full reindex rebuilds them. A migration that changes
 how capabilities are projected schedules one. There is no authority-only rebuild: authority decides which other blobs
@@ -69,7 +76,7 @@ cites fails instead of leaving its grants behind.
 
 Discovery and push select authority closures for requested resources, including ancestor grants and AGENT chains outside
 the resource tree. Only original Capability blobs travel, regardless of blob-type filters. Implied delegations, such as
-root edges, have no blob to select; receivers derive them from the capabilities. Receivers verify those blobs and
+root edges, have no blob to select; receivers derive them from names and settings. Receivers verify those blobs and
 rebuild the same graph with their own local blob IDs.
 
 Ordinary document updates maintain reconciliation sets incrementally. A capability batch rebuilds all materialized

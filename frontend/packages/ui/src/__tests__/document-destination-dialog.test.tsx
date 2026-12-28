@@ -46,6 +46,7 @@ vi.mock('@shm/shared/models/entity', () => ({
     }
     return {data: {type: 'not-found', id}}
   },
+  useAccount: () => ({data: null}),
   useDirectory: () => ({data: directoryMock.data, isLoading: false}),
   useResources: (ids: any[]) =>
     (ids || []).map((id) => directoryMock.resourcesById[id.id] || {data: {type: 'not-found', id}}),

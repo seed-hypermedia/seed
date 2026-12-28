@@ -1,7 +1,5 @@
 import {decode as cborDecode} from '@ipld/dag-cbor'
 import {SITE_BASE_URL} from '@shm/shared/constants'
-import {CID} from 'multiformats'
-import {sha256} from 'multiformats/hashes/sha2'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getDocument: vi.fn(),
   listDocumentChanges: vi.fn(),
   getConfig: vi.fn(),
+  serverRequest: vi.fn(),
 }))
 
 vi.mock('@/client.server', () => ({
@@ -20,15 +19,14 @@ vi.mock('@/client.server', () => ({
   },
 }))
 vi.mock('@/site-config.server', () => ({getConfig: mocks.getConfig}))
+vi.mock('@/server-universal-client', () => ({serverRequest: mocks.serverRequest}))
 
 import {action, loader} from '../routes/hm.api.enterprise-site-url'
 
 const SECRET = 'vault-admin-secret-for-tests'
 const ACCOUNT = 'z6MkqqiSjqcT9NasDUXiymyB8kpgz6h3CNQaghGAoXsaYJ2f'
-// Any two distinct, well-formed dag-cbor CIDs; the route parses them.
-const DAG_CBOR = 0x71
-const GENESIS = CID.create(1, DAG_CBOR, await sha256.digest(new Uint8Array([1]))).toString()
-const HEAD = CID.create(1, DAG_CBOR, await sha256.digest(new Uint8Array([2]))).toString()
+const PROFILE_VERSION = 'bafyreiprofile'
+const PROFILE_TS = Date.now() + 60_000
 
 function call(input: {authorization?: string | null; method?: string} = {}) {
   const headers: Record<string, string> = {}
@@ -41,26 +39,27 @@ function call(input: {authorization?: string | null; method?: string} = {}) {
   } as any) as Promise<Response>
 }
 
-function homeDocument(siteUrl: string | null) {
-  return {
-    account: ACCOUNT,
-    path: '',
-    genesis: GENESIS,
-    version: HEAD,
-    generationInfo: {genesis: GENESIS, generation: 1700000000000n},
-    metadata: {toJson: () => (siteUrl === null ? {name: 'Acme'} : {name: 'Acme', siteUrl})},
-  }
+/** Serves the space's account and its current Profile the way the daemon does, or no Profile at all. */
+function serveProfile(profile: Record<string, unknown> | null) {
+  mocks.serverRequest.mockImplementation(async (key: string, input: unknown) => {
+    if (key === 'StrictAccount') {
+      expect(input).toBe(ACCOUNT)
+      return {
+        type: 'account',
+        id: {uid: ACCOUNT},
+        metadata: typeof profile?.siteUrl === 'string' ? {siteUrl: profile.siteUrl} : {},
+        ...(profile ? {profileVersion: PROFILE_VERSION} : {}),
+      }
+    }
+    if (key === 'GetCID') {
+      expect(input).toEqual({cid: PROFILE_VERSION})
+      return {value: {type: 'Profile', ts: PROFILE_TS, ...profile}}
+    }
+    throw new Error(`unexpected request ${key}`)
+  })
 }
 
 type StoredBlob = {cid: string; data: Uint8Array}
-type Change = {
-  type: string
-  genesis?: unknown
-  deps?: unknown[]
-  depth?: number
-  body: {ops: Array<{type: string; attrs?: Array<{key: string[]; value: unknown}>}>}
-}
-type Ref = {type: string; genesisBlob?: unknown; heads?: unknown[]; generation?: unknown}
 
 describe('/hm/api/enterprise-site-url action', () => {
   const originalSecret = process.env.SEED_VAULT_ADMIN_SECRET
@@ -69,13 +68,8 @@ describe('/hm/api/enterprise-site-url action', () => {
     vi.resetAllMocks()
     process.env.SEED_VAULT_ADMIN_SECRET = SECRET
     mocks.getConfig.mockResolvedValue({registeredAccountUid: ACCOUNT, sourcePeerId: 'this-daemon'})
-    mocks.getDocument.mockResolvedValue(homeDocument('https://old.acme.org'))
-    mocks.listDocumentChanges.mockResolvedValue({
-      changes: [
-        {id: HEAD, deps: [GENESIS]},
-        {id: GENESIS, deps: []},
-      ],
-    })
+    mocks.getDocument.mockResolvedValue({account: ACCOUNT, path: '', metadata: {toJson: () => ({name: 'Acme Home'})}})
+    serveProfile({name: 'Acme', description: 'The org', siteUrl: 'https://old.acme.org'})
     mocks.listKeys.mockResolvedValue({
       keys: [
         {name: 'web-signer', accountId: 'z6MkWebSigner', publicKey: ''},
@@ -113,11 +107,11 @@ describe('/hm/api/enterprise-site-url action', () => {
     const response = await call()
     expect(response.status).toBe(409)
     expect((await response.json()).message).toMatch(/not registered/)
-    expect(mocks.getDocument).not.toHaveBeenCalled()
+    expect(mocks.serverRequest).not.toHaveBeenCalled()
     expect(mocks.storeBlobs).not.toHaveBeenCalled()
   })
 
-  it('republishes the home document with siteUrl = SEED_BASE_URL, signed by the owner key, body untouched', async () => {
+  it('publishes a Profile with siteUrl = SEED_BASE_URL, signed by the owner key, keeping its other fields', async () => {
     const response = await call()
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
@@ -127,32 +121,27 @@ describe('/hm/api/enterprise-site-url action', () => {
       previousSiteUrl: 'https://old.acme.org',
     })
 
-    expect(mocks.getDocument).toHaveBeenCalledWith({account: ACCOUNT, path: '', version: undefined})
-    expect(mocks.listDocumentChanges).toHaveBeenCalledWith(
-      expect.objectContaining({account: ACCOUNT, path: '', version: HEAD}),
-    )
     for (const c of mocks.signData.mock.calls) expect(c[0].signingKeyName).toBe('enterprise-owner')
     expect(mocks.signData).toHaveBeenCalled()
 
+    // One Profile blob in the space's public area, and the home document is not touched.
+    expect(mocks.getDocument).not.toHaveBeenCalled()
+    expect(mocks.listDocumentChanges).not.toHaveBeenCalled()
     expect(mocks.storeBlobs).toHaveBeenCalledTimes(1)
-    const blobs = mocks.storeBlobs.mock.calls[0]![0].blobs as StoredBlob[]
-    expect(blobs).toHaveLength(2)
-    const change = cborDecode<Change>(blobs[0]!.data)
-    expect(change.type).toBe('Change')
-    expect(String(change.genesis)).toBe(GENESIS)
-    expect((change.deps ?? []).map(String)).toEqual([HEAD])
-    expect(change.depth).toBe(2)
-    expect(change.body.ops).toEqual([{type: 'SetAttributes', attrs: [{key: ['siteUrl'], value: SITE_BASE_URL}]}])
-    const ref = cborDecode<Ref>(blobs[1]!.data)
-    expect(ref.type).toBe('Ref')
-    expect(String(ref.genesisBlob)).toBe(GENESIS)
-    expect((ref.heads ?? []).map(String)).toEqual([blobs[0]!.cid])
-    // Stays in the document's generation.
-    expect(Number(ref.generation)).toBe(1700000000000)
+    const stored = mocks.storeBlobs.mock.calls[0]![0] as {space: string; area: string; blobs: StoredBlob[]}
+    expect(stored).toMatchObject({space: ACCOUNT, area: 'public'})
+    expect(stored.blobs).toHaveLength(1)
+    expect(cborDecode(stored.blobs[0]!.data)).toMatchObject({
+      type: 'Profile',
+      ts: PROFILE_TS + 1,
+      name: 'Acme',
+      description: 'The org',
+      siteUrl: SITE_BASE_URL,
+    })
   })
 
-  it('changes nothing when the home document already carries this siteUrl', async () => {
-    mocks.getDocument.mockResolvedValue(homeDocument(SITE_BASE_URL))
+  it('changes nothing when the Profile already names this siteUrl', async () => {
+    serveProfile({name: 'Acme', siteUrl: SITE_BASE_URL})
     const response = await call()
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
@@ -161,17 +150,17 @@ describe('/hm/api/enterprise-site-url action', () => {
       changed: false,
       previousSiteUrl: SITE_BASE_URL,
     })
-    expect(mocks.listDocumentChanges).not.toHaveBeenCalled()
     expect(mocks.signData).not.toHaveBeenCalled()
     expect(mocks.storeBlobs).not.toHaveBeenCalled()
   })
 
-  it('sets siteUrl on a home document that never had one', async () => {
-    mocks.getDocument.mockResolvedValue(homeDocument(null))
+  it('gives a space without a Profile one named after its home document', async () => {
+    serveProfile(null)
     const response = await call()
     expect(response.status).toBe(200)
     expect((await response.json()).previousSiteUrl).toBeNull()
-    expect(mocks.storeBlobs).toHaveBeenCalledTimes(1)
+    const [profile] = mocks.storeBlobs.mock.calls[0]![0].blobs as StoredBlob[]
+    expect(cborDecode(profile!.data)).toMatchObject({type: 'Profile', name: 'Acme Home', siteUrl: SITE_BASE_URL})
   })
 
   it('signs with the relabelled owner key when the first attempt left the plain label behind', async () => {
@@ -183,6 +172,7 @@ describe('/hm/api/enterprise-site-url action', () => {
     })
     const response = await call()
     expect(response.status).toBe(200)
+    expect(mocks.signData).toHaveBeenCalled()
     for (const c of mocks.signData.mock.calls) expect(c[0].signingKeyName).toBe(`enterprise-owner-${ACCOUNT.slice(-8)}`)
   })
 

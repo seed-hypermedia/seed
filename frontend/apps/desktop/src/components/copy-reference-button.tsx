@@ -3,7 +3,7 @@ import {useCopyReferenceUrl} from '@/components/copy-reference-url'
 import {useGatewayUrl} from '@/models/gateway-settings'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {BlockRange, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount, useResource} from '@shm/shared/models/entity'
 import {hmId, routeToUrl} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {Button, ButtonProps} from '@shm/ui/button'
@@ -28,10 +28,9 @@ export function useDocumentUrl({
   const docEntity = useResource(docId)
   const route = useNavRoute()
   const accountId = docId?.uid ? hmId(docId.uid) : undefined
-  const accountEntity = useResource(accountId)
+  const account = useAccount(docId?.uid)
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
-  // @ts-expect-error
-  const siteHostname = accountEntity.data?.document?.metadata?.siteUrl
+  const siteHostname = account.data?.metadata?.siteUrl
   const [copyDialogContent, onCopyReference] = useCopyReferenceUrl(
     siteHostname || gwUrl,
     siteHostname ? accountId : undefined,

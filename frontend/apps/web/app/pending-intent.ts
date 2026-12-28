@@ -183,11 +183,11 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
     try {
       const existingHome = (await webUniversalClient.request('Resource', hmId(accountUid, {path: []}))) as {
         type?: string
-        document?: {metadata?: {siteUrl?: string | null}}
       }
       if (existingHome?.type === 'document') {
         await clearPendingIntent()
-        const siteUrl = existingHome.document?.metadata?.siteUrl ?? null
+        const account = await webUniversalClient.request('Account', accountUid).catch(() => null)
+        const siteUrl = account?.type === 'account' ? account.metadata?.siteUrl : null
         return {
           type: 'publish-draft-existing-space',
           spaceUrl: siteUrl || `/hm/${accountUid}`,

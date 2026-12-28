@@ -1,4 +1,4 @@
-import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import type {HMEmbedView, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getRoutePanel, type DocumentPanelRoute, type DocumentRoute, type NavRoute} from '@shm/shared'
 import {useRouteLink} from '@shm/shared/routing'
 import {packHmId} from '@shm/shared/utils/entity-id-url'
@@ -91,7 +91,7 @@ export function EmbedWrapper({
     id?: UnpackedHypermediaId
     parentBlockId: string | null
     depth?: number
-    viewType?: 'Content' | 'Card' | 'Comments' | 'Link'
+    viewType?: HMEmbedView
     hideBorder?: boolean
     isRange?: boolean
     route?: NavRoute

@@ -1,4 +1,4 @@
-import {Link, MessageSquare, Route} from 'lucide-react'
+import {Link, MessageSquare} from 'lucide-react'
 import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {BlockNoteEditor} from '../../core/BlockNoteEditor'
 import {
@@ -37,12 +37,6 @@ export type BlockHoverActionsPositionerProps<BSchema extends BlockSchema = Block
   editor: EditorWithHoverActions<BSchema>
   /** Optional app-level referenceability check for the hovered block id. */
   isBlockReferenceable?: (blockId: string) => boolean
-  /** Optional lookup for the number of comments that reference a block. */
-  getCommentCount?: (blockId: string) => number | undefined
-  /** Optional lookup for the number of documents that cite a block. */
-  getCitationCount?: (blockId: string) => number | undefined
-  /** Opens the citations panel scoped to the selected block. */
-  onOpenCitations?: (blockId: string) => void
 } & BlockHoverActionsCallbacks
 
 // ---------------------------------------------------------------------------
@@ -55,10 +49,10 @@ export type BlockHoverActionsPositionerProps<BSchema extends BlockSchema = Block
  *
  * Subscribe to the editor's `blockHoverActions` plugin via the EventEmitter and
  * position itself using the block's bounding rect. When a block has a
- * supernumber badge, the card overlays the badge instead of shifting outward.
+ * supernumber badge, the card sits below it so the badge remains clickable.
  *
- * Active in editable and read-only editor states; the plugin suppresses
- * emissions while text selection is active.
+ * Active in editable and read-only editor states. Reading-mode text selection
+ * suppresses ordinary block hover, but a supernumber remains an action target.
  *
  * @example
  * ```tsx
@@ -82,11 +76,8 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   onCopyBlockLink,
   onStartComment,
   isBlockReferenceable,
-  getCommentCount,
-  getCitationCount,
-  onOpenCitations,
 }: BlockHoverActionsPositionerProps<BSchema>): React.ReactElement | null {
-  const hasActions = !!(onCopyBlockLink || onStartComment || onOpenCitations)
+  const hasActions = !!(onCopyBlockLink || onStartComment)
   const [hoverState, setHoverState] = useState<BlockHoverActionsState>({
     show: false,
     blockId: null,
@@ -194,15 +185,13 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   if (!canReferenceBlock) {
     return null
   }
-  const commentCount = getCommentCount?.(blockId) ?? 0
-  const citationCount = getCitationCount?.(blockId) ?? 0
 
   const hasSupernumberBadge = !!supernumberBadge?.isConnected
   const anchorRect = hasSupernumberBadge ? supernumberBadge.getBoundingClientRect() : rect
+  const anchorTop = hasSupernumberBadge ? anchorRect.bottom : anchorRect.top
 
-  // Keep the action card out of document flow. Supernumber badges are covered
-  // in place; blocks without a badge get a small overlap on the content edge so
-  // moving into the card does not cross an empty gap.
+  // Keep the card out of document flow and directly below badges, leaving the
+  // number's backlink action reachable without a gap on the way to the card.
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : Infinity
   // The overflow bound is the document scroll area's usable right edge, not
   // the window: the Radix vertical scrollbar (z-index 50) sits inside the
@@ -219,13 +208,13 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   const style: React.CSSProperties = wouldOverflow
     ? {
         position: 'fixed',
-        top: anchorRect.top,
+        top: anchorTop,
         right: viewportWidth - rightBound + VIEWPORT_PADDING_PX,
         zIndex: 10,
       }
     : {
         position: 'fixed',
-        top: anchorRect.top,
+        top: anchorTop,
         left: anchorLeft,
         zIndex: 10,
       }
@@ -245,6 +234,10 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
         e.stopPropagation()
       }}
       onMouseEnter={() => editor.blockHoverActions?.freeze()}
+      onFocusCapture={() => editor.blockHoverActions?.freeze()}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) editor.blockHoverActions?.unfreeze()
+      }}
       onMouseLeave={() => {
         editor.blockHoverActions?.unfreeze()
         // Clear highlight immediately when leaving the card.
@@ -256,8 +249,8 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
         {onCopyBlockLink && (
           <button
             type="button"
-            aria-label="Copy block link"
-            title="Copy block link"
+            aria-label="Copy link to block"
+            title="Copy link to block"
             className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-1"
             onClick={(e) => {
               e.stopPropagation()
@@ -268,41 +261,19 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
           </button>
         )}
         {onStartComment && (
-          <div className="flex flex-col items-center gap-0.5">
-            <button
-              type="button"
-              aria-label="Start comment"
-              title="Start comment"
-              className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-1"
-              onClick={(e) => {
-                e.stopPropagation()
-                onStartComment(blockId)
-              }}
-            >
-              <MessageSquare size={14} />
-            </button>
-            {commentCount > 0 ? (
-              <span className="text-muted-foreground text-xs leading-none" aria-label={`${commentCount} comments`}>
-                {commentCount}
-              </span>
-            ) : null}
-          </div>
-        )}
-        {onOpenCitations && citationCount > 0 ? (
           <button
             type="button"
-            aria-label={`Open ${citationCount} citations`}
-            title="Open citations"
-            className="text-muted-foreground hover:bg-accent hover:text-foreground flex flex-col items-center gap-0.5 rounded p-1"
+            aria-label="Comment on this block"
+            title="Comment on this block"
+            className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-1"
             onClick={(e) => {
               e.stopPropagation()
-              onOpenCitations(blockId)
+              onStartComment(blockId)
             }}
           >
-            <Route size={14} />
-            <span className="text-xs leading-none">{citationCount}</span>
+            <MessageSquare size={14} />
           </button>
-        ) : null}
+        )}
       </div>
     </div>
   )

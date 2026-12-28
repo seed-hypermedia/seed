@@ -94,6 +94,16 @@ describe('useOpenUrl', () => {
     cleanupRendered(root, container)
   })
 
+  it('does not reuse a known HTTPS site for another scheme or port', async () => {
+    const {container, root} = renderHarness()
+    for (const url of ['http://pizza.hyper.media/notes', 'https://pizza.hyper.media:8443/notes']) {
+      await act(async () => mockState.latestOpenUrl?.(url))
+      expect(mockState.externalOpen).toHaveBeenCalledWith(url)
+    }
+    expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
+
   it('responds to preference changes without restarting and preserves new-window intent', async () => {
     const {container, root} = renderHarness()
     mockState.browserEnabled = true

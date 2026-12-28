@@ -1,6 +1,6 @@
 import {Schema} from '@tiptap/pm/model'
 import {EditorState} from '@tiptap/pm/state'
-import {describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {clickHandler} from './clickHandler'
 
 const schema = new Schema({
@@ -19,9 +19,10 @@ const schema = new Schema({
   },
 })
 
-function createView(editable: boolean) {
+function createView(editable: boolean, dom?: HTMLElement) {
   return {
     editable,
+    dom: dom ?? document.createElement('div'),
     state: EditorState.create({
       schema,
       doc: schema.nodes.doc.create(null, schema.text('linked', [schema.marks.link.create({href: 'hm://abc'})])),
@@ -36,6 +37,14 @@ function createClick(target: HTMLElement, init?: MouseEventInit) {
 }
 
 describe('clickHandler', () => {
+  beforeEach(() => {
+    document.getSelection()?.removeAllRanges()
+  })
+
+  afterEach(() => {
+    document.getSelection()?.removeAllRanges()
+    document.body.innerHTML = ''
+  })
   it('opens read-only links with the platform openUrl handler', () => {
     const openUrl = vi.fn()
     const plugin = clickHandler({type: schema.marks.link, openUrl})
@@ -132,6 +141,34 @@ describe('clickHandler', () => {
 
     const event = createClick(anchor)
     const handled = plugin.props.handleDOMEvents?.click?.(createView(true), event)
+
+    expect(handled).toBe(false)
+    expect(event.defaultPrevented).toBe(true)
+    expect(openUrl).not.toHaveBeenCalled()
+  })
+
+  it('does not open links when the click ends a text selection', () => {
+    const openUrl = vi.fn()
+    const plugin = clickHandler({type: schema.marks.link, openUrl})
+    const anchor = document.createElement('a')
+    anchor.href = 'hm://abc'
+    const text = document.createTextNode('linked')
+    anchor.appendChild(text)
+    // The anchor must be in the document so the DOM selection can cover its text.
+    const container = document.createElement('div')
+    container.appendChild(anchor)
+    document.body.appendChild(container)
+
+    // Simulate a finished drag selection over the anchor text.
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, text.nodeValue!.length)
+    selection.addRange(range)
+
+    const event = createClick(anchor)
+    const handled = plugin.props.handleDOMEvents?.click?.(createView(false, container), event)
 
     expect(handled).toBe(false)
     expect(event.defaultPrevented).toBe(true)

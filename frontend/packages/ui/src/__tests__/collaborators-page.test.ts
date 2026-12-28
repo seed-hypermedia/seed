@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import type {
   HMCapability,
   HMListDocumentCollaboratorsOutput,
@@ -12,6 +13,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  space: {isPrivate: false, metadata: {} as {siteUrl?: string}},
   errorToast: vi.fn(),
   mutate: vi.fn(),
   successToast: vi.fn(),
@@ -47,7 +49,7 @@ vi.mock('@shm/shared/models/capabilities', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useAccount: () => ({data: null}),
+  useAccount: (uid?: string) => ({data: uid === 'publisher' ? mocks.space : null}),
   useCapabilities: () => ({data: []}),
   useCollaborators: () => ({
     accounts: {},
@@ -100,6 +102,7 @@ beforeEach(() => {
   mocks.mutate.mockReset()
   mocks.successToast.mockReset()
   mocks.errorToast.mockReset()
+  mocks.space = {isPrivate: false, metadata: {}}
   selectedCapabilityState.value = null
   siteMembersState.value = {
     accounts: {},
@@ -242,6 +245,38 @@ describe('getRenderedCollaboratorsCount', () => {
 })
 
 describe('collaborator invitations', () => {
+  it('offers optional hosting to the private space owner until a server is connected', () => {
+    const onSetUpSite = vi.fn()
+    const render = (selectedAccountUid: string, path: string[] = []) =>
+      act(() => {
+        root.render(
+          React.createElement(
+            DocumentActionsProvider,
+            {selectedAccountUid, onSetUpSite},
+            React.createElement(CollaboratorsPage, {docId: id('publisher', path)}),
+          ),
+        )
+      })
+    const setup = () =>
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Set up a server')
+    render('publisher')
+    expect(setup()).toBeUndefined()
+    mocks.space.isPrivate = true
+    render('writer')
+    expect(setup()).toBeUndefined()
+    selectedCapabilityState.value = capability('publisher', id('publisher'))
+    render('publisher')
+    expect(setup()).toBeDefined()
+    expect(container.querySelector('input[placeholder="Invite members"]')).not.toBeNull()
+    render('publisher', ['guide'])
+    expect(onSetUpSite).not.toHaveBeenCalled()
+    act(() => setup()!.click())
+    expect(onSetUpSite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({uid: 'publisher', path: []}))
+    mocks.space.metadata.siteUrl = 'https://space.example'
+    render('publisher')
+    expect(setup()).toBeUndefined()
+  })
+
   it('limits the account results popover height and scrolls overflowing results', async () => {
     selectedCapabilityState.value = capability('publisher', id('publisher'))
 

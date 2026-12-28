@@ -1,7 +1,7 @@
 import {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {IS_DESKTOP} from '@shm/shared/constants'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount, useResource} from '@shm/shared/models/entity'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {ActivityContent, ActivityHeader, useCollapseActivity} from './activity-panel'
 import {ScrollArea} from './components/scroll-area'
@@ -31,7 +31,7 @@ export function FeedPage({docId, extraMenuItems, rightActions}: FeedPageProps) {
 
   const headerData = computeHeaderData(siteHomeDocument)
 
-  const targetDomain = siteHomeDocument?.metadata?.siteUrl || undefined
+  const targetDomain = useAccount(docId.uid).data?.metadata?.siteUrl || undefined
 
   if (siteHomeResource.isInitialLoading) {
     return (

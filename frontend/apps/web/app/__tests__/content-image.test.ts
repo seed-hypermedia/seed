@@ -6,8 +6,8 @@ import {join} from 'path'
 import sharp from 'sharp'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
-const {getDocument} = vi.hoisted(() => ({getDocument: vi.fn()}))
-vi.mock('@/client.server', () => ({grpcClient: {documents: {getDocument}}}))
+const {getDocument, getAccount} = vi.hoisted(() => ({getDocument: vi.fn(), getAccount: vi.fn()}))
+vi.mock('@/client.server', () => ({grpcClient: {documents: {getDocument, getAccount}}}))
 
 import {emojiToTwemojiCode} from '../content-image-fonts.server'
 import {loader} from '../routes/hm.api.content-image'
@@ -17,7 +17,10 @@ const author = 'z6MkqVHQ4tp58QkZ6jSRamtQHNkZyJvACvtDfWEm9U5xWypK'
 const request = () => new Request(`https://example.com/hm/api/content-image?space=${account}&version=test-version`)
 
 describe('content image', () => {
-  beforeEach(() => vi.resetAllMocks())
+  beforeEach(() => {
+    vi.resetAllMocks()
+    getAccount.mockResolvedValue({})
+  })
 
   describe('emojiToTwemojiCode', () => {
     it('strips FE0F variation selectors from a simple emoji', () => {
@@ -34,6 +37,16 @@ describe('content image', () => {
       // 💥 (collision) → 1f4a5
       expect(emojiToTwemojiCode('💥')).toBe('1f4a5')
     })
+  })
+
+  it('renders a PNG without the domain when the space lookup fails', async () => {
+    getAccount.mockRejectedValue(new ConnectError('offline', Code.Unavailable))
+    getDocument.mockResolvedValue(
+      new Document({account, version: 'test-version', metadata: Struct.fromJson({name: 'Shared document'})}),
+    )
+    const response = await loader({request: request()})
+    expect(getAccount).toHaveBeenCalledWith({id: account})
+    expect(response.headers.get('Content-Type')).toBe('image/png')
   })
 
   it('renders a PNG when an author profile is unavailable', async () => {

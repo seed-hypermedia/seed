@@ -97,6 +97,9 @@ type taskHandle struct {
 	// hot heartbeat and therefore counted against the cold worker cap. Read on
 	// unwind to decrement scheduler.inProgressCold. Guarded by scheduler.mu.
 	runningCold bool
+	// An explicit refresh supersedes any running search. Only the next
+	// successfully dispatched run may bootstrap membership after sign-in.
+	refreshPending bool
 	// runStartedAt is when the current (or latest) run was dispatched. Young
 	// runs are protected from preemption — see isActivelyProgressing.
 	runStartedAt time.Time
@@ -462,7 +465,7 @@ func (s *scheduler) executeTask(task *taskHandle) {
 	// Preemption detection: a hot task whose context was cancelled while its
 	// heartbeat is still fresh was preempted to make room for a newer hot
 	// task. Re-enqueue it so it resumes as soon as a worker frees up.
-	if errors.Is(err, context.Canceled) && !task.subscription && task.IsHot(now) {
+	if task.refreshPending || (errors.Is(err, context.Canceled) && !task.subscription && task.IsHot(now)) {
 		task.state = TaskStateIdle
 		task.progress = nil
 		task.nextRunTime = now
@@ -486,6 +489,7 @@ func (s *scheduler) executeTask(task *taskHandle) {
 type schedOpts struct {
 	forceSubscription bool // Mark as persistent subscription.
 	isHot             bool // Extend on-demand deadline (heartbeat).
+	refresh           bool // Discard a previous result and run again now.
 }
 
 // scheduleTask creates or updates a task and returns its current info.
@@ -530,6 +534,17 @@ func (s *scheduler) scheduleTaskLocked(key DiscoveryKey, now time.Time, opts sch
 
 	if opts.isHot {
 		task.hotDeadline = now.Add(s.hotTTL)
+	}
+
+	if opts.refresh {
+		task.refreshPending = true
+		task.result, task.lastErr, task.lastRunTime = "", nil, time.Time{}
+		if task.state == TaskStateInProgress {
+			task.cancelFunc()
+			return task.Info()
+		}
+		task.state, task.progress = TaskStateIdle, nil
+		forceImmediate = true
 	}
 
 	if task.state == TaskStateInProgress {
@@ -722,6 +737,9 @@ func (s *scheduler) dispatchReadyTasks(ctx context.Context) (nextWake time.Durat
 			// wave-cut policy for contexts tagged hot.
 			runParent = contextWithHotDiscovery(ctx)
 		}
+		if task.refreshPending {
+			runParent = context.WithValue(runParent, explicitRefreshKey{}, true)
+		}
 		taskCtx, cancel := context.WithCancel(runParent)
 		task.runCtx = taskCtx
 		task.cancelFunc = cancel
@@ -733,6 +751,7 @@ func (s *scheduler) dispatchReadyTasks(ctx context.Context) (nextWake time.Durat
 			s.executeTask(task)
 			return nil
 		}) {
+			task.refreshPending = false
 			s.inProgress++
 			if !isHot {
 				s.inProgressCold++

@@ -96,6 +96,9 @@ message DiscoverEntityRequest {
   // Mutually exclusive with `id` — when using `id`, encode recursion via the
   // `**` suffix instead. Prefer the `id` form for new callers.
   bool recursive = 4;
+
+  // Restart this discovery after a change in access. Set only on the first poll.
+  bool refresh = 6;
 }
 
 // Describes the state of the discovery task.

@@ -14,11 +14,20 @@ describe('DesktopDocumentActionsProvider restore action wiring', () => {
   })
 })
 
-describe('DesktopDocumentActionsProvider bookmark wiring', () => {
-  it('passes comment snapshot metadata to bookmark storage', () => {
+describe('DesktopDocumentActionsProvider pin wiring', () => {
+  it('exposes pins and toggles them through the desktop pins router', () => {
     const source = readFileSync(join(__dirname, '../components/document-actions-provider.tsx'), 'utf8')
 
-    expect(source).toContain('onBookmarkToggle = useCallback(')
-    expect(source).toContain('setBookmark.mutate({url: id.id, isBookmark: !bookmarked, metadata})')
+    expect(source).toContain('usePinActions()')
+    expect(source).toContain('togglePin: onPinToggle')
+    expect(source).toContain('onReorderPins')
+    expect(source).not.toContain('client.bookmarks')
+  })
+
+  it('explains cross-space document pins after they are created', () => {
+    const source = readFileSync(join(__dirname, '../models/pins.ts'), 'utf8')
+
+    expect(source).toContain('because this document belongs there')
+    expect(source).toContain('Pinned in the document’s owning space')
   })
 })

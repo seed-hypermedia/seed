@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"seed/backend/hmnet"
 	"seed/backend/storage"
 	"seed/backend/util/cleanup"
+	"seed/backend/util/colx"
 	"strings"
 	"testing"
 	"time"
@@ -337,4 +339,117 @@ func makeCID(t *testing.T, data []byte) cid.Cid {
 	mh, err := multihash.Sum(data, multihash.SHA2_256, -1)
 	require.NoError(t, err)
 	return cid.NewCidV1(cid.Raw, mh)
+}
+
+func setupServerModeBlobUpload(t *testing.T) (*blob.Index, http.Handler, func(*testing.T, blob.Area, blocks.Block) *httptest.ResponseRecorder) {
+	t.Helper()
+
+	db := storage.MakeTestMemoryDB(t)
+	idx := must.Do2(blob.OpenIndex(t.Context(), db, zap.NewNop()))
+	fm := hmnet.NewFileManager(zap.NewNop(), idx, offline.Exchange(idx), idx)
+
+	put := http.NewServeMux()
+	put.Handle("POST /ipfs/{cid}", serverModeMiddleware(true)(http.HandlerFunc(fm.PutBlob)))
+	get := serverModeMiddleware(true)(makeBlobDAGJSONHandler(fm))
+
+	upload := func(t *testing.T, area blob.Area, blk blocks.Block) *httptest.ResponseRecorder {
+		t.Helper()
+		target := "/ipfs/" + blk.Cid().String() + "?space=" + area.Space.String() + "&area=" + string(area.Kind)
+		rec := httptest.NewRecorder()
+		put.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, target, bytes.NewReader(blk.RawData())))
+		return rec
+	}
+
+	return idx, get, upload
+}
+
+// A client that can't send a document's blobs in one request stores them one
+// by one: the Change first, then the Ref that makes it live. History already
+// placed in the destination doesn't have to be readable before publication.
+func TestPutBlob_ServerMode_RefAfterItsChange(t *testing.T) {
+	t.Parallel()
+
+	idx, get, upload := setupServerModeBlobUpload(t)
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account
+	ts := time.Now().Round(blob.ClockPrecision)
+
+	change := must.Do2(blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, blob.ZeroUnixTime()))
+	ref := must.Do2(blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, ts, blob.VisibilityDefault))
+	area := must.Do2(blob.LocalArea(ref))
+
+	rec := upload(t, area, change)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, http.StatusNotFound, serveBlobDAGJSON(t, get, change.CID.String()).Code, "a Change no Ref names yet is served to nobody")
+
+	rec = upload(t, area, ref)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, http.StatusOK, serveBlobDAGJSON(t, get, change.CID.String()).Code, "the Ref publishes its history")
+
+	// A Ref can't publish history the uploader may not read and that was never
+	// sent for the Ref's own space.
+	secret := must.Do2(blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, blob.ZeroUnixTime().Add(time.Hour)))
+	require.NoError(t, idx.Place(t.Context(), blob.Send{
+		Area:   blob.Area{Space: alice.Principal(), Kind: blob.AreaPrivate},
+		Origin: blob.OriginLocal,
+	}, []blocks.Block{secret}))
+
+	theft := must.Do2(blob.NewRef(bob, 0, secret.CID, bob.Principal(), "/stolen", []cid.Cid{secret.CID}, ts, blob.VisibilityDefault))
+	upload(t, must.Do2(blob.LocalArea(theft)), theft)
+	require.Equal(t, http.StatusNotFound, serveBlobDAGJSON(t, get, secret.CID.String()).Code, "another space's private Change stays private")
+
+	// Signing for Alice does not give Bob access to her private area.
+	agent := must.Do2(blob.NewCapability(alice, bob.Principal(), alice.Principal(), "", blob.RoleAgent, "", ts))
+	private := must.Do2(blob.NewRef(alice, 0, secret.CID, alice.Principal(), "/secret", []cid.Cid{secret.CID}, ts, blob.VisibilityPrivate))
+	require.NoError(t, idx.PlaceLocal(t.Context(), agent, private))
+	deleteRef := must.Do2(blob.NewRef(bob, 0, secret.CID, alice.Principal(), "/secret", nil, ts.Add(time.Second), blob.VisibilityPrivate))
+	rec = upload(t, must.Do2(blob.LocalArea(deleteRef)), deleteRef)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+}
+
+// After HTTP 413 the client uploads one blob per request. The Ref and its
+// entire history must go live together, regardless of which request arrives last.
+func TestPutBlob_ServerMode_ChangeChainAnyOrder(t *testing.T) {
+	t.Parallel()
+
+	alice := coretest.NewTester("alice").Account
+	ts := time.Unix(1_700_000_000, 0)
+	genesis := must.Do2(blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, blob.ZeroUnixTime()))
+	blobs := map[string]blocks.Block{"genesis": genesis}
+	head := genesis.CID
+	for i, name := range []string{"c1", "c2", "head"} {
+		change := must.Do2(blob.NewChange(alice, genesis.CID, []cid.Cid{head}, i+1, blob.ChangeBody{}, ts))
+		blobs[name] = change
+		head = change.CID
+		ts = ts.Add(time.Second)
+	}
+
+	ref := must.Do2(blob.NewRef(alice, 0, genesis.CID, alice.Principal(), "/doc", []cid.Cid{head}, ts, blob.VisibilityDefault))
+	blobs["ref"] = ref
+	area := must.Do2(blob.LocalArea(ref))
+	iri := must.Do2(blob.NewIRI(alice.Principal(), "/doc"))
+
+	for _, order := range colx.SlicePermutations([]string{"genesis", "c1", "c2", "head", "ref"}) {
+		t.Run(strings.Join(order, "+"), func(t *testing.T) {
+			idx, get, upload := setupServerModeBlobUpload(t)
+			for i, name := range order {
+				rec := upload(t, area, blobs[name])
+				require.Equal(t, http.StatusOK, rec.Code, "POST %s: %s", name, rec.Body.String())
+
+				want := http.StatusNotFound
+				if i == len(order)-1 {
+					want = http.StatusOK
+				}
+
+				for _, uploaded := range order[:i+1] {
+					got := serveBlobDAGJSON(t, get, blobs[uploaded].Cid().String())
+					require.Equal(t, want, got.Code, "GET %s after POST %s", uploaded, name)
+				}
+			}
+
+			state, err := idx.ResolveLatest(t.Context(), iri)
+			require.NoError(t, err)
+			require.Equal(t, []cid.Cid{head}, state.Heads)
+		})
+	}
 }

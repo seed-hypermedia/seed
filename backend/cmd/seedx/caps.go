@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"io"
 
 	"seed/backend/config"
@@ -16,18 +15,20 @@ import (
 
 // newCapsCmd creates the caps command group, which inspects capabilities.
 func newCapsCmd(cfg *config.Config) *cli.Command {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	account := lsFlags.String("account", "", "Only list capabilities issued by, delegated to, or about the space of this account, or a unique prefix of it")
+	var account string
 
 	return newInspectGroup(cfg, "caps", "Inspect capabilities (read-only)",
 		inspectCmd{
-			name: "ls", help: "List capabilities, newest first", flags: lsFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "ls", help: "List capabilities, newest first",
+			flags: []cli.Flag{
+				&cli.StringFlag{Name: "account", Usage: "Only list capabilities issued by, delegated to, or about the space of this account, or a unique prefix of it", Destination: &account},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("caps ls", args); err != nil {
 					return err
 				}
 
-				acc, err := parseAccountFlag(conn, *account)
+				acc, err := parseAccountFlag(conn, account)
 				if err != nil {
 					return err
 				}

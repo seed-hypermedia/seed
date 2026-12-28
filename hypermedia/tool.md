@@ -78,7 +78,8 @@ A tool declares what it needs from its host in two schemas, and reads the values
 
 - **Values are matched by field name.** Two tools that both declare `apiKey` get the same value. Give a secret a name that says whose it is, such as `datalabApiKey`.
 - **Declare every secret the tool reads.** A tool gets the secrets it declares and no others. A tool that declares none gets all of its host's secrets while it sits under that host, and none when a host only points at it.
-- **A missing required value fails the call.** The error says where to set it.
+- **A missing required secret fails the call.** The error says where to set it.
+- **The server does not check settings.** The desktop app asks for the required ones before a run, but other callers can reach a tool whose settings are missing. So a tool that needs a setting checks `ctx.publicConfig` itself.
 
 An app asks for the values in its Settings. An agent's Settings tab shows them as **Tool secrets** and **Tool settings**. The secrets are not put in the agent's [memory](./agent/memory.md), because the model reads its memory. A tool on its own takes them on its own page, for its author's runs.
 
@@ -92,7 +93,8 @@ A tool takes JSON and returns JSON, and nothing else. A file travels inside that
 
 `data` is the file's bytes as base64. `name` may carry folders, such as `assets/figure.png`. The object can sit anywhere in the input or the output, alone or in a list. A tool that works on a file declares such a field in its `inputSchema`, and a tool that makes files returns them the same way.
 
-- The tool stores nothing and publishes nothing. The caller gets the bytes and decides where they go.
+- The server keeps no file that a tool returns, and publishes none. The caller gets the bytes and decides where they go.
+- A file that the code writes in its working folder stays there after the call, and the host's other tools can read it. Never leave a secret or private data in that folder.
 - One call takes at most 64 MiB of JSON and returns at most 128 MiB. Base64 makes a file a third larger.
 - An agent cannot hold bytes. Its [`call` verb](./agent/call.md) names a file to send, and keeps the returned files beside its session.
 
@@ -102,7 +104,7 @@ A tool runs in a sandbox on its host's server. It has internet access. It has no
 
 Each call does the same things in order:
 
-1. The server finds the tool's host and checks that the host runs on it. A tool on its own has no host: any app environment runs it for a caller who can write the tool's space.
+1. The server finds the tool's host and checks that the host runs on it. A tool on its own has no host: it runs on the server that is asked, for a caller who can write the tool's space. See [Running a tool on your own computer](#running-a-tool-on-your-own-computer).
 2. It checks the input against `inputSchema`. If the input does not match, the answer names the fields the tool does take.
 3. It checks that the host holds the secrets the tool declares.
 4. It runs the code in the sandbox: the latest version, or the version the host pins.
@@ -110,6 +112,14 @@ Each call does the same things in order:
 6. It records the call, signed by its caller, whether it worked or failed.
 
 A call that passes its time limit fails. So a tool that waits on a slow service returns a job before then, and the caller passes the job back in a second call. An app's tools run once a writer of its space has run the app. An agent's tools need no such step.
+
+# Running a tool on your own computer
+
+The [desktop app](./software/desktop.md) starts an app environment on your computer, and out of the box it runs tools on their own. So you can write a tool, open its page and choose **Run** without any hosted server. The code, the files you give it and its secrets stay on your computer, except for what the code itself sends to the internet.
+
+- **What runs there is your choice.** In Settings > General settings, **Local app environment** has three checks: **Tools**, **Apps** and **Agents**. Only Tools is checked at first.
+- **Tools means tools on their own.** A tool of an app or an agent runs on the server its host names, also when you try its draft. To run it on your computer, check Apps or Agents and choose the local server for that host.
+- **There is a fallback.** When the local server is off, does not run tools, or cannot run the sandbox, a tool on its own runs on the server your new apps and agents go to.
 
 # Using someone else's tool
 
@@ -129,7 +139,7 @@ A host uses a tool that lives elsewhere by embedding it: a card embed of the too
 - **The directory an agent uses is named in its instructions, not in the software.** The [Agent Guide](./agent/guide.md#the-tools-directory) names the Seed team's one. An agent whose own document names another directory uses that one. An [app environment](./software/app-environment.md) that sets `SEED_APPS_DEFAULT_PROMPT_URL` to its own guide changes it for every new agent: see [Configuration](./operate/configuration.md).
 - **A tool says whether it needs secrets.** A tool with a `privateConfigSchema` needs them, and one without it runs as soon as it is added. Adding `missing:privateConfigSchema` to the query lists only the second kind.
 
-In the desktop app, choose **Add existing tool** on an app's Tools tab or in an agent's Settings, or open the tool and choose **Use in an app or agent**. Both ask whether to link the tool at its latest version, link it at the version on screen, or copy it. Someone else's tool starts on the pinned choice, and your own on the latest. The document tree lists the tool under the host, as it lists every document the host has a card of.
+In the desktop app, choose **Add existing tool** on an app's Tools tab or in an agent's Settings, or open the tool and choose **Use in an app or agent**. Both ask whether to link the tool at its latest version, link it at the version on screen, or copy it. Someone else's tool starts on the pinned choice, and your own on the latest. The document tree lists the tool under the host when the link follows the latest version. A pinned tool is in the host's list of tools but not in the tree, because [the tree leaves out pinned cards](./build/sidebar-navigation.md).
 
 # Trying code before publishing it
 

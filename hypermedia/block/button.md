@@ -4,6 +4,8 @@ summary: "A call-to-action button: a label, a required link and a horizontal ali
 ---
 A **button block** is a call-to-action button. `text` is the label, and `link` (required) is where it goes: an `hm://` or web URL, see [URLs](../protocol/urls.md). Attributes: `name` (an alternative label), `alignment` (a [button alignment](./button-alignment.md): `flex-start`, `center` or `flex-end`), and the parent-layout pair `childrenType` and `columnCount`. <!-- id:JBQN_b6r -->
 
+Set `attributes.size` to `S`, `M` or `L` to change the button’s height, padding and label size. Buttons without a size use `M`.
+
 # See also <!-- id:D0909KYI -->
 
 - [block/button-alignment](./button-alignment.md): where the button sits. <!-- id:vTGd7N5i -->

@@ -22,6 +22,16 @@ function parseVaultUrl(vaultUrl: string) {
   }
 }
 
+/** The vault app's own URL, such as `https://example.com/vault`, from a stored vault URL that may name its delegation route. */
+export function getVaultAppUrl(vaultUrl?: string) {
+  const parsedVaultUrl = vaultUrl ? parseVaultUrl(vaultUrl) : null
+  if (!parsedVaultUrl) return null
+  parsedVaultUrl.pathname = getVaultAppPath(parsedVaultUrl.pathname)
+  parsedVaultUrl.search = ''
+  parsedVaultUrl.hash = ''
+  return parsedVaultUrl.toString()
+}
+
 /**
  * Builds a vault account URL from the locally stored vault session details.
  */

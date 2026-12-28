@@ -237,6 +237,51 @@ export class GenMnemonicResponse extends Message<GenMnemonicResponse> {
 }
 
 /**
+ * The user confirmed this account and server together. Authentication is peer-wide.
+ *
+ * @generated from message com.seed.daemon.v1alpha.AuthenticateToSiteRequest
+ */
+export class AuthenticateToSiteRequest extends Message<AuthenticateToSiteRequest> {
+  /**
+   * @generated from field: string account = 2;
+   */
+  account = "";
+
+  /**
+   * @generated from field: string site_url = 3;
+   */
+  siteUrl = "";
+
+  constructor(data?: PartialMessage<AuthenticateToSiteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.AuthenticateToSiteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 2, name: "account", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "site_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AuthenticateToSiteRequest {
+    return new AuthenticateToSiteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AuthenticateToSiteRequest {
+    return new AuthenticateToSiteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AuthenticateToSiteRequest {
+    return new AuthenticateToSiteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AuthenticateToSiteRequest | PlainMessage<AuthenticateToSiteRequest> | undefined, b: AuthenticateToSiteRequest | PlainMessage<AuthenticateToSiteRequest> | undefined): boolean {
+    return proto3.util.equals(AuthenticateToSiteRequest, a, b);
+  }
+}
+
+/**
  * Request to authenticate a caller key.
  *
  * @generated from message com.seed.daemon.v1alpha.AuthenticateRequest

@@ -466,7 +466,8 @@ NESTED BLOCKS
 
 .isEmpty:before,
 .isFilter:before,
-.isFirstEmptyBlock:before {
+.isFirstEmptyBlock:before,
+.isCurrentEmptyBlock:before {
   /*float: left; */
   content: '';
   pointer-events: none;
@@ -478,7 +479,8 @@ NESTED BLOCKS
 
 .isEmpty:before,
 .isFilter:before,
-.isFirstEmptyBlock:before {
+.isFirstEmptyBlock:before,
+.isCurrentEmptyBlock:before {
   opacity: 0.5;
 }
 
@@ -494,6 +496,13 @@ NESTED BLOCKS
   font-family: var(--font-sans, sans-serif);
   /* A host can say what the editor is for: an agent composer names who the chat is with. */
   content: var(--hm-editor-placeholder, "Enter text or type '/' for commands");
+}
+
+/* The tip next to the inline insert button; only editors that render that button define the text. */
+.blockContent.isCurrentEmptyBlock:before {
+  font-size: 0.9em;
+  font-family: var(--font-sans, sans-serif);
+  content: var(--hm-editor-insert-tip);
 }
 
 /* Label empty grid cells with a placeholder. */

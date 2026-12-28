@@ -176,6 +176,7 @@ describe('documentMachine rebase transitions', () => {
       type: 'rebase.detectConflict',
       conflictedBlockIds: ['b1'],
       author: 'Alice',
+      authorId: 'z6Mkalice',
     })
     const snapshot = actor.getSnapshot()
     const ctx = snapshot.context
@@ -183,10 +184,29 @@ describe('documentMachine rebase transitions', () => {
       kind: 'conflict',
       conflictedBlockIds: ['b1'],
       author: 'Alice',
+      authorId: 'z6Mkalice',
     })
     expect(ctx.pendingRemoteDocument).toBe(remoteDocument)
     expect(selectPendingRemoteVersion(actor.getSnapshot())).toBe('remoteVersion')
     expect(snapshot.matches({editing: {rebase: 'conflict'}})).toBe(true)
+    actor.stop()
+  })
+
+  it('rebase.detectConflict defaults authorId to null when omitted', () => {
+    const actor = createTestActor()
+    enterEditing(actor)
+    actor.send({type: 'document.remoteUpdate', document: remoteDocument})
+    actor.send({
+      type: 'rebase.detectConflict',
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+    })
+    expect(actor.getSnapshot().context.pendingRebase).toEqual({
+      kind: 'conflict',
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: null,
+    })
     actor.stop()
   })
 
@@ -261,6 +281,77 @@ describe('documentMachine rebase transitions', () => {
     actor.send({type: 'rebase.dismiss'})
     actor.send({type: 'publish.start'})
     expect(actor.getSnapshot().matches('publishing')).toBe(true)
+    actor.stop()
+  })
+
+  it('publish anyway: rebase.dismiss then publish.start publishes from the draft base deps', async () => {
+    let publishInput: any
+    const actor = createActor(
+      documentMachine.provide({
+        actors: {
+          writeDraft: fromPromise<{id: string}, any>(async () => ({id: 'draft-123'})),
+          publishDocument: fromPromise<HMDocument, any>(async ({input}) => {
+            publishInput = input
+            return remoteDocument
+          }),
+        },
+        delays: {saveIndicatorDismiss: 50},
+      }),
+      {input: {documentId, canEdit: true, deps: ['baseVersion']}},
+    )
+    enterEditing(actor)
+    actor.send({type: 'document.remoteUpdate', document: remoteDocument})
+    actor.send({type: 'change'})
+    await new Promise((r) => setTimeout(r, 600))
+    actor.send({type: 'rebase.detectConflict', conflictedBlockIds: ['b1'], author: 'Alice'})
+    // "Publish anyway": dismiss the conflict, then publish from the draft's base deps.
+    actor.send({type: 'rebase.dismiss'})
+    actor.send({type: 'publish.start'})
+    expect(actor.getSnapshot().matches('publishing')).toBe(true)
+    expect(publishInput.deps).toEqual(['baseVersion'])
+    actor.stop()
+  })
+
+  it('resolveWithLatest: conflict -> resolvingWithLatest, publish blocked; rebase.apply -> idle + deps remote', async () => {
+    const actor = createTestActor()
+    enterEditing(actor)
+    actor.send({type: 'document.remoteUpdate', document: remoteDocument})
+    actor.send({type: 'change'})
+    await new Promise((r) => setTimeout(r, 600))
+    actor.send({type: 'rebase.detectConflict', conflictedBlockIds: ['b1'], author: 'Alice'})
+    actor.send({type: 'rebase.resolveWithLatest'})
+    expect(actor.getSnapshot().matches({editing: {rebase: 'resolvingWithLatest'}})).toBe(true)
+    // pendingRebase stays set while resolving, so publish stays blocked.
+    expect(actor.getSnapshot().context.pendingRebase?.kind).toBe('conflict')
+    actor.send({type: 'publish.start'})
+    expect(actor.getSnapshot().matches('publishing')).toBe(false)
+    // The React layer applies the merged blocks (taking theirs) and sends rebase.apply.
+    actor.send({type: 'rebase.apply', mergedBlocks: remoteDocument.content, newDocument: remoteDocument})
+    const ctx = actor.getSnapshot().context
+    expect(actor.getSnapshot().matches({editing: {rebase: 'idle'}})).toBe(true)
+    expect(ctx.pendingRebase).toBeNull()
+    expect(ctx.deps).toEqual(['remoteVersion'])
+    // publish.start now enters publishing once the draft is persisted.
+    actor.send({type: 'change'})
+    await new Promise((r) => setTimeout(r, 600))
+    actor.send({type: 'publish.start'})
+    expect(actor.getSnapshot().matches('publishing')).toBe(true)
+    actor.stop()
+  })
+
+  it('rebase.dismiss from resolvingWithLatest returns to idle', async () => {
+    const actor = createTestActor()
+    enterEditing(actor)
+    actor.send({type: 'document.remoteUpdate', document: remoteDocument})
+    actor.send({type: 'change'})
+    await new Promise((r) => setTimeout(r, 600))
+    actor.send({type: 'rebase.detectConflict', conflictedBlockIds: ['b1'], author: 'Alice'})
+    actor.send({type: 'rebase.resolveWithLatest'})
+    expect(actor.getSnapshot().matches({editing: {rebase: 'resolvingWithLatest'}})).toBe(true)
+    actor.send({type: 'rebase.dismiss'})
+    expect(actor.getSnapshot().matches({editing: {rebase: 'idle'}})).toBe(true)
+    expect(actor.getSnapshot().context.pendingRebase).toBeNull()
+    expect(actor.getSnapshot().context.pendingRemoteDocument).toBeNull()
     actor.stop()
   })
 

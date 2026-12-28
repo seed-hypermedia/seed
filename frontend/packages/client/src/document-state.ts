@@ -179,7 +179,7 @@ export type FollowedResource = {
  * to `targetId` (see {@link describeRedirect}). Callers surface `redirects` to the user or agent.
  */
 export async function followRedirects(
-  client: Pick<SeedClient, 'request'>,
+  client: {request: (key: 'Resource', input: UnpackedHypermediaId) => Promise<HMResource>},
   id: UnpackedHypermediaId,
 ): Promise<FollowedResource> {
   const seen = new Set<string>([packHmId(id)])

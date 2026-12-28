@@ -173,3 +173,125 @@ describe('empty grid cell placeholder', () => {
     editor._tiptapEditor.destroy()
   })
 })
+
+describe('current empty block tip', () => {
+  function hasCurrentBlockTip(editor: BlockNoteEditor<any>, blockId: string) {
+    return getBlockContentElement(editor, blockId).classList.contains(blockStyles.isCurrentEmptyBlock)
+  }
+
+  it('marks the focused empty paragraph, not the first empty block', () => {
+    const editor = createEditor([
+      {id: 'b1', type: 'paragraph'},
+      {id: 'b2', type: 'paragraph'},
+    ])
+    placeCursorInBlock(editor, 'b2')
+
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(true)
+    expect(hasCurrentBlockTip(editor, 'b1')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('removes the tip from the previously focused block when the cursor moves to a block with content', () => {
+    const editor = createEditor([
+      {id: 'b1', type: 'paragraph', content: 'first'},
+      {id: 'b2', type: 'paragraph'},
+    ])
+    placeCursorInBlock(editor, 'b2')
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(true)
+
+    placeCursorInBlock(editor, 'b1', 'first'.length)
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(false)
+    expect(hasCurrentBlockTip(editor, 'b1')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('removes the tip when the focused empty block gets content', () => {
+    const editor = createEditor([
+      {id: 'b1', type: 'paragraph', content: 'first'},
+      {id: 'b2', type: 'paragraph'},
+    ])
+    placeCursorInBlock(editor, 'b2')
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(true)
+
+    insertText(editor, 'x')
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('does not mark the first empty block when it is the focused one', () => {
+    const editor = createEditor([{id: 'b1', type: 'paragraph'}])
+    placeCursorInBlock(editor, 'b1')
+
+    expect(hasFirstBlockPlaceholder(editor, 'b1')).toBe(true)
+    expect(hasCurrentBlockTip(editor, 'b1')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('does not mark an empty heading block', () => {
+    const editor = createEditor([
+      {id: 'b1', type: 'paragraph', content: 'first'},
+      {id: 'b2', type: 'heading'},
+    ])
+    placeCursorInBlock(editor, 'b2')
+
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('does not mark an empty grid cell (it gets the grid-cell placeholder instead)', () => {
+    const editor = createEditor([
+      {
+        id: 'grid',
+        type: 'paragraph',
+        content: 'Grid',
+        props: {childrenType: 'Grid', columnCount: '3'},
+        children: [
+          {id: 'filled', type: 'paragraph', content: 'Text'},
+          {id: 'empty', type: 'paragraph'},
+        ],
+      },
+    ])
+    placeCursorInBlock(editor, 'empty')
+
+    expect(getBlockContentElement(editor, 'empty').classList.contains(blockStyles.isEmptyGridCell)).toBe(true)
+    expect(hasCurrentBlockTip(editor, 'empty')).toBe(false)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('marks a nested child empty paragraph', () => {
+    const editor = createEditor([
+      {
+        id: 'parent',
+        type: 'paragraph',
+        content: 'parent',
+        children: [{id: 'child', type: 'paragraph'}],
+      },
+    ])
+    placeCursorInBlock(editor, 'child')
+
+    expect(hasCurrentBlockTip(editor, 'child')).toBe(true)
+
+    editor._tiptapEditor.destroy()
+  })
+
+  it('marks the focused empty paragraph in comment editors too (the CSS var gates the visible text)', () => {
+    const editor = createEditor(
+      [
+        {id: 'b1', type: 'paragraph', content: 'first'},
+        {id: 'b2', type: 'paragraph'},
+      ],
+      'comment',
+    )
+    placeCursorInBlock(editor, 'b2')
+
+    expect(hasCurrentBlockTip(editor, 'b2')).toBe(true)
+
+    editor._tiptapEditor.destroy()
+  })
+})

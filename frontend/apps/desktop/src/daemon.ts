@@ -8,6 +8,7 @@ import {userDataPath} from './app-paths'
 import {getDaemonBinaryPath} from './daemon-path'
 import {waitForDaemonActive} from './daemon-readiness'
 import * as log from './logger'
+import {startPerfDebugFromLogLine} from './perf-debug-hooks'
 import {forceKillChildProcess} from './win32-process'
 
 const quietNodeLogs = log.isQuietNodeLogsEnabled()
@@ -152,6 +153,7 @@ async function spawnDaemonProcess(args: string[]): Promise<void> {
       if (line.includes('DaemonStarted')) {
         updateGoDaemonState({t: 'ready'})
       }
+      startPerfDebugFromLogLine(line)
       if (!quietNodeLogs) log.rawMessage(line)
     })
     const stdout = readline.createInterface({input: daemonProcess.stdout})

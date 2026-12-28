@@ -70,9 +70,6 @@ export const BlockChildren = Node.create<{
       new InputRule({
         find: new RegExp(`^[-+*]\\s$`),
         handler: ({state, chain, range}) => {
-          if (state.doc.resolve(range.from).parent.type.name === 'heading') {
-            return
-          }
           if (isInGridContainer(state, range.from)) return
           chain()
             .command(updateGroupCommand(state.selection.from, 'Unordered', false))
@@ -84,9 +81,6 @@ export const BlockChildren = Node.create<{
         // find: new RegExp(/^\d+\.\s/),
         find: new RegExp(/^[1]+\.\s/),
         handler: ({state, chain, range}) => {
-          if (state.doc.resolve(range.from).parent.type.name === 'heading') {
-            return
-          }
           if (isInGridContainer(state, range.from)) return
           chain()
             .command(

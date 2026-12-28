@@ -176,7 +176,20 @@ export function startApiServer(): Promise<void> {
       } else if (req.method === 'POST') {
         const key = url.pathname.replace(/^\/api\//, '').split('/')[0]
         const body = await readBody(req)
-        result = await handleApiAction(key, body, grpcClient, queryDaemon)
+        if (key === 'BatchDocumentInfo') {
+          const controller = new AbortController()
+          const abort = () => controller.abort()
+          res.once('close', abort)
+          try {
+            if (res.destroyed) return
+            result = await handleApiAction(key, body, grpcClient, queryDaemon, {signal: controller.signal})
+          } finally {
+            res.off('close', abort)
+          }
+          if (res.destroyed) return
+        } else {
+          result = await handleApiAction(key, body, grpcClient, queryDaemon)
+        }
       } else {
         res.writeHead(405, {'Content-Type': 'application/json'})
         res.end(JSON.stringify({error: 'Method not allowed'}))

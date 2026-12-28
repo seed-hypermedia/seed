@@ -185,9 +185,7 @@ describe('ShapeHomeAnnouncementDialog', () => {
       needsShaping: ['alice'],
     }
     render()
-    await act(async () => {
-      await flushPromises()
-    })
+    await findButton('Learn more')
     const content = document.body.querySelector('[data-testid="dialog-content"]')
     expect(content?.getAttribute('data-escape-blocked')).toBe('true')
     expect(content?.getAttribute('data-outside-blocked')).toBe('true')

@@ -1,4 +1,6 @@
+import {useCitationSourceNavigation} from '@shm/ui/citation-sources'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {useStream} from '@shm/shared/use-stream'
 import '@/blocknote/core/style.css'
 import '@/editor.css'
@@ -7,11 +9,13 @@ import {HMFormattingToolbar} from '@shm/editor/hm-formatting-toolbar'
 import {HypermediaLinkPreview} from '@shm/editor/hm-link-preview'
 import {hmId, SearchResultItem, UniversalAppProvider, writeableStateStream} from '@shm/shared'
 import {NavContextProvider} from '@shm/shared/utils/navigation'
+import {buildInlineDraftWrite} from '@shm/shared/utils/inline-draft'
 import {DocumentMachineProvider, useDocumentMachineRef} from '@shm/shared/models/use-document-machine'
 import {DocumentEditor} from '../../src/document-editor'
 import {CommentEditor} from '../../src/comment-editor'
 import {DraftActionsContext, type DraftActions} from '../../src/draft-actions-context'
 import {TooltipProvider} from '@shm/ui/tooltip'
+import {useBlockScroll} from '@shm/ui/use-block-scroll'
 import {processImage, CONTENT_IMAGE_POLICY} from '@shm/ui/image-processing'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {Extension} from '@tiptap/core'
@@ -36,7 +40,13 @@ import {selectAllEditorContent} from '../../src/utils'
 const [, gwUrl] = writeableStateStream<string | null>('https://hyper.media')
 
 // Minimal navigation context so embed cards (EmbedWrapper → useNavRoute) can render.
-const [, navStateStream] = writeableStateStream<any>({routes: [], routeIndex: 0, lastAction: 'push'})
+const [, navStateStream] = writeableStateStream<any>({
+  routes: new URLSearchParams(window.location.search).has('citations')
+    ? [{key: 'document', id: hmId('bafy-doc-uid')}]
+    : [],
+  routeIndex: 0,
+  lastAction: 'push',
+})
 const navContext = {state: navStateStream, dispatch: () => {}} as any
 
 // Minimal document machine forced into the `editing` state with edit permission, so
@@ -104,6 +114,12 @@ const mockQueryClient = new QueryClient({
 // Minimal document resource so embed Card/Content views render the real
 // DocumentCard/EmbedWrapper DOM (loaded state) instead of an error box.
 function mockDocumentResource(id: any) {
+  const name = id?.path?.at(-1) || (id?.uid === 'another-space' ? 'Other Space' : 'Mock Doc')
+  const metadata = {
+    name,
+    summary: name === 'Projects' ? 'Product development workflow' : undefined,
+    cover: name === 'Design' ? 'ipfs://test-cover' : undefined,
+  }
   return {
     type: 'document',
     id,
@@ -111,9 +127,12 @@ function mockDocumentResource(id: any) {
       version: 'v-mock',
       account: id?.uid ?? 'bafy-doc-uid',
       path: id?.path?.length ? '/' + id.path.join('/') : '/',
-      metadata: {name: (id?.path && id.path[id.path.length - 1]) || 'Mock Doc'},
+      metadata,
       authors: [],
-      content: [],
+      content:
+        name === 'Assets'
+          ? [{block: {id: 'query', type: 'Query', attributes: {query: {includes: []}}}, children: []}]
+          : [],
       createTime: {seconds: 0, nanos: 0},
       updateTime: {seconds: 0, nanos: 0},
       genesis: 'v-mock',
@@ -123,7 +142,7 @@ function mockDocumentResource(id: any) {
 }
 
 // Minimal HMDocumentInfo entries so query blocks render real DocumentCards.
-function mockQueryDocInfo(name: string) {
+function mockQueryDocInfo(name: string, metadata: Record<string, string> = {}) {
   return {
     type: 'document',
     id: {...editModeId, id: `hm://bafy-doc-uid/${name}`, path: [name]},
@@ -137,10 +156,28 @@ function mockQueryDocInfo(name: string) {
     breadcrumbs: [],
     activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: {seconds: 0, nanos: 0}, isUnread: false},
     generationInfo: {genesis: 'genesis', generation: 1},
-    metadata: {name},
+    metadata: {name, ...metadata},
     visibility: 'DEFAULT',
   }
 }
+
+// Cards whose covers, icons and summary lengths differ, to compare the heights of query cards.
+const mixedQueryCardAuthor = 'bafy-card-author'
+const mixedQueryCardFields = {authors: [mixedQueryCardAuthor], updateTime: {seconds: 1797000000, nanos: 0}}
+const mixedQueryCards = [
+  mockQueryDocInfo('Stories', {cover: 'ipfs://cover-warm.svg', summary: 'User tasks and stories per activity'}),
+  mockQueryDocInfo('Research', {
+    cover: 'ipfs://cover-cool.svg',
+    summary: 'Constantly talking to users and understanding the product better, one interview at a time',
+  }),
+  mockQueryDocInfo('Workflows'),
+  mockQueryDocInfo('Onboarding guide for new team members joining the design and engineering groups', {
+    summary:
+      'Everything a new person needs in their first two weeks: accounts, rituals, who to ask, and where the documents live',
+  }),
+  {...mockQueryDocInfo('Release notes', {cover: 'ipfs://cover-cool.svg'}), version: 'bafy-head-a.bafy-head-b'},
+  mockQueryDocInfo('Glossary', {summary: 'Shared terms used across Seed'}),
+].map((item) => ({...item, ...mixedQueryCardFields}))
 
 const [selectMentionAccount, mentionAccount] = writeableStateStream<string | null>(
   new URLSearchParams(window.location.search).get('petnames') === '1' ? 'viewer-a' : null,
@@ -150,6 +187,8 @@ const [selectMentionAccount, mentionAccount] = writeableStateStream<string | nul
 // Mock universal context client for document search tests
 const mockUniversalClient = {
   request: async (method: string, params: any) => {
+    if (method === 'ListAccounts') return {accounts: [{id: hmId('author-a'), metadata: {name: 'Alice'}}]}
+    if (method === 'ListComments') return {comments: (window as any).CITATION_TEST_COMMENTS ?? [], authors: {}}
     if (method === 'AccountContacts') {
       const name = params === 'viewer-a' ? 'Burdi' : params === 'viewer-b' ? 'Buddy' : ''
       return name
@@ -183,21 +222,63 @@ const mockUniversalClient = {
         },
       ].filter((candidate) => candidate.title.toLowerCase().includes(params.query.toLowerCase()))
     }
+    if (method === 'GetDomain') {
+      return params.domain === 'seed.test' ? {registeredAccountUid: 'bafy-doc-uid', isGateway: false} : null
+    }
     if (method === 'Account') {
       return {id: hmId(params), metadata: {name: 'Alice'}}
     }
     if (method === 'Search') {
+      if (params.query === 'Other Space') {
+        return {entities: [{...mockHmDoc, type: 'profile', title: 'Other Space', id: hmId('another-space')}]}
+      }
+      if (params.query === 'Projects' && params.iriFilter === 'hm://another-space*') {
+        return {entities: [{...mockHmDoc, title: 'Projects', id: hmId('another-space', {path: ['Projects']})}]}
+      }
+      if (params.query === 'many') {
+        const spaces = params.entityKindFilter?.length === 1
+        return {
+          entities: Array.from({length: 50}, (_, i) => ({
+            ...mockHmDoc,
+            type: spaces ? 'profile' : 'document',
+            id: spaces ? hmId('space-' + i) : hmId('bafy-doc-uid', {path: ['Page-' + i]}),
+            title: (spaces ? 'Space ' : 'Page ') + i,
+            parentNames: spaces ? [] : ['Root', 'Notes'],
+          })),
+        }
+      }
       return {entities: [mockHmDoc]}
     }
     if (method === 'Resource') {
+      const citationDocument = (window as any).CITATION_TEST_DOCUMENTS?.[params.id]
+      if (citationDocument) {
+        const resource = mockDocumentResource(params)
+        return {...resource, document: {...resource.document, ...citationDocument}}
+      }
       return mockDocumentResource(params)
     }
+    if (method === 'ListChanges') return {changes: [], latestVersion: 'v1'}
     if (method === 'Interaction' || method === 'InteractionSummary') {
+      if (params.id?.path?.at(-1) === 'Assets')
+        return {children: 30, comments: 0, citations: 0, changes: 1, authorUids: [], blocks: {}}
+      if (params.id?.path?.at(-1) === 'Projects') {
+        return {children: 6, comments: 5, citations: 12, changes: 1, authorUids: [], blocks: {}}
+      }
       return {comments: 0, children: 0}
+    }
+    if (method === 'QueryBlock' && getFixtureFromUrl() === 'queryCards') {
+      return {
+        queryTargetName: 'Mock Space',
+        in: editModeId,
+        results: mixedQueryCards,
+        interactionSummaries: {[mixedQueryCards[0]!.id.id]: {comments: 14, children: 0, authorUids: []}},
+        accountsMetadata: {[mixedQueryCardAuthor]: {id: hmId(mixedQueryCardAuthor), metadata: {name: 'Alice'}}},
+      }
     }
     if (method === 'QueryBlock') {
       return {
         queryTargetName: 'Mock Space',
+        totalMatches: 30,
         in: editModeId,
         results: [mockQueryDocInfo('QueryDocOne'), mockQueryDocInfo('QueryDocTwo')],
         interactionSummaries: {},
@@ -215,13 +296,21 @@ type FixtureName =
   | 'empty'
   | 'withExternalLink'
   | 'withHmLink'
+  | 'withStyledLinks'
   | 'withEmbed'
   | 'withTwoEmbeds'
+  | 'mentionTargets'
+  | 'embedCard'
+  | 'embedDiscussion'
+  | 'embedCover'
   | 'draftAndPublished'
   | 'allBlocks'
   | 'queryAtEnd'
+  | 'externalQueryAtEnd'
   | 'longText'
+  | 'longFragment'
   | 'headingSizes'
+  | 'queryCards'
 
 const text = (text: string) =>
   ({
@@ -246,7 +335,7 @@ const p = (id: string, content: any[]) =>
     children: [],
   }) satisfies Block<HMBlockSchema> as any
 
-const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' = 'Card') =>
+const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' | 'Comments' = 'Card') =>
   ({
     id,
     type: 'embed',
@@ -256,11 +345,25 @@ const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' = 'Car
   }) as any
 
 const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
+  longFragment: [p('long-fragment', [text('A long paragraph with emoji 😊 and text. '.repeat(400))])],
   empty: [p('p-empty', [])],
 
   withExternalLink: [p('p-ext', [text('Hello '), link('https://example.com', 'Link')])],
 
   withHmLink: [p('p-hm', [text('Hello '), link('hm://bafy-doc-uid/Root/Notes/Test HM Doc?l', 'Link')])],
+
+  withStyledLinks: [
+    p('p-styled', [
+      link('https://example.com', 'First'),
+      text(' and '),
+      {
+        type: 'link',
+        href: 'hm://bafy-doc-uid/Notes?v=pinned&l#block123',
+        content: [{...text('styled'), styles: {bold: true}}, text(' words')],
+      },
+      text(' remain.'),
+    ]),
+  ],
 
   withEmbed: [
     p('p-top', [text('Above the card')]),
@@ -274,6 +377,19 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     embed('embed-2', 'hm://bafy-doc-uid/Notes', 'Card'),
     p('p-bottom', [text('Below the cards')]),
   ],
+
+  mentionTargets: [
+    p('mention-targets', [
+      text('See '),
+      {type: 'inline-embed', link: 'hm://bafy-mention-account/:profile', mentionKind: 'account'},
+      text(' in '),
+      {type: 'inline-embed', link: 'hm://bafy-doc-uid/Projects?v=v1', mentionKind: 'document'},
+      text(' today'),
+    ]),
+  ],
+  embedCard: [embed('embed-projects', 'hm://bafy-doc-uid/Projects', 'Card'), p('p-bottom', [text('Below the card')])],
+  embedDiscussion: [embed('embed-comments', 'hm://bafy-doc-uid/Projects', 'Comments')],
+  embedCover: [embed('embed-design', 'hm://bafy-doc-uid/Design', 'Card'), p('p-bottom', [text('Below the card')])],
 
   // Mirrors the issue-857 test doc: an unpublished draft card directly above a
   // published card (no paragraphs between).
@@ -304,7 +420,7 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     {
       id: 'blk-video',
       type: 'video',
-      props: {url: '', name: ''},
+      props: {url: '', displaySrc: '/lightbox-test.mp4', name: 'lightbox-test.mp4'},
       content: [],
       children: [],
     } as any,
@@ -363,6 +479,22 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
 
   // A published document ending in a query has no trailing paragraph in its
   // saved content. Entering edit mode must preserve its block identities.
+  externalQueryAtEnd: [
+    {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
+    {
+      id: 'query-at-end',
+      type: 'query',
+      props: {
+        style: 'Card',
+        columnCount: '3',
+        queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: 'Projects', mode: 'Children'}]),
+        querySort: JSON.stringify([{term: 'created', reverse: true}]),
+        banner: 'false',
+      },
+      content: [],
+      children: [],
+    } as any,
+  ],
   queryAtEnd: [
     {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
     {
@@ -379,6 +511,29 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
       children: [],
     } as any,
   ],
+
+  // The same mixed documents in a three column card grid and in single column horizontal cards.
+  queryCards: (
+    [
+      ['query-grid', '3'],
+      ['query-rows', '1'],
+    ] as const
+  ).map(
+    ([id, columnCount]) =>
+      ({
+        id,
+        type: 'query',
+        props: {
+          style: 'Card',
+          columnCount,
+          queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: '', mode: 'Children'}]),
+          querySort: JSON.stringify([{term: 'updated', reverse: true}]),
+          banner: 'false',
+        },
+        content: [],
+        children: [],
+      }) as any,
+  ),
 
   longText: Array.from({length: 30}, (_, i) => p(`p-long-${i + 1}`, [text(`Paragraph ${i + 1}`)])),
 
@@ -559,6 +714,8 @@ function useExposeTestEditor(editor: any | null) {
 function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
   const actorRef = useDocumentMachineRef()
   const [editor, setEditor] = useState<any>(null)
+  const [fragmentTarget, setFragmentTarget] = useState(editModeId)
+  useBlockScroll(fragmentTarget.blockRef, {blockRange: fragmentTarget.blockRange, navigationKey: fragmentTarget})
   useExposeTestEditor(editor)
 
   useEffect(() => {
@@ -586,6 +743,8 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 
   // `?badges=1` gives every fixture block a mock citation/comment count so
   // `.bn-supernumber-badge` widgets render (useful for mobile demos).
+  const citationNavigation = useCitationSourceNavigation((window as any).CITATION_TEST_RECORDS)
+  const useCitationNavigation = sp.get('citations') === '1'
   const badgesParam = sp.get('badges') === '1'
   const blockCitations = badgesParam
     ? (Object.fromEntries(fixtures[fixtureName].map((b: any) => [b.id, {citations: 0, comments: 1}])) as any)
@@ -593,23 +752,54 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 
   return (
     <div className="test-harness" data-testid="editor-harness">
-      <div data-testid="editor-container">
+      {fixtureName === 'longFragment' && (
+        <button
+          type="button"
+          style={{position: 'fixed', top: 0, left: 0, zIndex: 100}}
+          onClick={() =>
+            setFragmentTarget({...editModeId, blockRef: 'long-fragment', blockRange: {start: 8000, end: 8100}})
+          }
+        >
+          Open quoted fragment
+        </button>
+      )}
+      <div
+        data-testid="editor-container"
+        style={sp.get('scroll') === 'nested' ? {height: 500, overflowY: 'auto'} : undefined}
+      >
         <DocumentEditor
           blocks={fixtures[fixtureName] as any}
-          resourceId={editModeId}
-          blockCitations={blockCitations}
+          resourceId={fragmentTarget}
+          focusBlockId={fragmentTarget.blockRef ?? undefined}
+          focusBlockRange={fragmentTarget.blockRange ?? undefined}
+          blockCitations={useCitationNavigation ? citationNavigation.blockCitations : blockCitations}
+          citationFragmentHighlights={useCitationNavigation ? citationNavigation.fragmentHighlights : undefined}
+          onCitationFragmentClick={citationNavigation.onCitationClick}
           onEditorReady={setEditor}
           draftCursorPosition={draftCursorPosition}
           isUnpublishedDraft={publishedParam === 'none'}
           isBlockInPublishedVersion={isBlockInPublishedVersion}
+          linkExtensionOptions={
+            {
+              universalClient: mockUniversalClient as any,
+              gwUrl,
+              checkWebUrl: async () => null,
+            } as any
+          }
           onBlockSelect={(blockId: string, opts: any) => {
             blockToolCalls.copyLink.push({blockId, opts})
           }}
           onBlockCommentClick={(blockId?: string | null, range?: any, startNew?: boolean) => {
             blockToolCalls.comment.push({blockId, range, startNew})
           }}
+          onBlockCitationClick={
+            useCitationNavigation
+              ? citationNavigation.onBlockCitationClick
+              : (blockId) => blockToolCalls.citations.push(blockId)
+          }
         />
       </div>
+      {citationNavigation.popover}
     </div>
   )
 }
@@ -617,24 +807,37 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 // Recording block-tool callbacks: mounting these makes DocumentEditor render
 // the REAL BlockHoverActionsPositioner (copy-link + comment card), exactly
 // like desktop resource-page-common does.
-const blockToolCalls: {copyLink: any[]; comment: any[]} = {copyLink: [], comment: []}
+const blockToolCalls: {copyLink: any[]; comment: any[]; citations: any[]} = {copyLink: [], comment: [], citations: []}
 ;(window as any).TEST_BLOCK_TOOL_CALLS = blockToolCalls
 
 // Recording DraftActions mock: lets DraftEmbedPlaceholder (draft cards) render
 // like on desktop, and records navigation calls for tests to assert on.
 const draftCalls: {onOpenDraft: any[]; onDeleteDraft: any[]} = {onOpenDraft: [], onDeleteDraft: []}
 ;(window as any).TEST_DRAFT_CALLS = draftCalls
+let createdDraft: ReturnType<typeof buildInlineDraftWrite> | undefined
 const mockDraftActions: DraftActions = {
+  onCreateInlineDraft: new URLSearchParams(window.location.search).has('documentActions')
+    ? async (parentId, options) => {
+        createdDraft = buildInlineDraftWrite({parentId, draftId: 'new-child', options})
+        mockDraftActions.lastCreatedInlineDraftId = createdDraft.id
+        return {draftId: createdDraft.id, draftPath: createdDraft.editPath}
+      }
+    : undefined,
+  clearLastCreatedInlineDraftId: () => {
+    mockDraftActions.lastCreatedInlineDraftId = null
+  },
   useInlineDraft: (id) => ({
     data: id
-      ? ({
-          id,
-          metadata: {name: 'Draft card'},
-          locationUid: 'bafy-doc-uid',
-          locationPath: [],
-          editUid: 'bafy-doc-uid',
-          editPath: [`-${id}`],
-        } as any)
+      ? id === createdDraft?.id
+        ? createdDraft
+        : ({
+            id,
+            metadata: {name: 'Draft card'},
+            locationUid: 'bafy-doc-uid',
+            locationPath: [],
+            editUid: 'bafy-doc-uid',
+            editPath: [`-${id}`],
+          } as any)
       : null,
   }),
   onOpenDraft: (...args) => draftCalls.onOpenDraft.push(args),
@@ -645,8 +848,9 @@ const mockDraftActions: DraftActions = {
 }
 
 function RealModeApp({fixtureName}: {fixtureName: FixtureName}) {
+  const canEdit = !new URLSearchParams(window.location.search).has('readOnly')
   return (
-    <DocumentMachineProvider input={{documentId: editModeId, canEdit: true} as any}>
+    <DocumentMachineProvider input={{documentId: editModeId, canEdit} as any}>
       <DraftActionsContext.Provider value={mockDraftActions}>
         <RealModeInner fixtureName={fixtureName} />
       </DraftActionsContext.Provider>
@@ -705,6 +909,21 @@ export function TestEditor() {
                       submitButton={() => <button type="button">Submit comment</button>}
                     />
                   </div>
+                ) : sp.has('documentActions') ? (
+                  <DocumentActionsProvider
+                    selectedAccountUid="bafy-doc-uid"
+                    onCopyLink={() => {}}
+                    onMoveDocument={(_, origin) => {
+                      document.body.dataset.moveSource = origin?.parentDocumentId.id + '#' + origin?.embedBlockId
+                    }}
+                    onRepublishDocument={() => {}}
+                    onExportDocument={() => {}}
+                    onDeleteDocument={() => document.body.setAttribute('data-deleted', 'true')}
+                    onDuplicateDocument={() => {}}
+                    onEditDocument={() => {}}
+                  >
+                    <RealModeApp fixtureName={fixtureName} />
+                  </DocumentActionsProvider>
                 ) : (
                   <RealModeApp fixtureName={fixtureName} />
                 )}
@@ -792,7 +1011,6 @@ function RawModeApp({fixtureName}: {fixtureName: FixtureName}) {
                     <HyperlinkToolbarPositioner
                       editor={editor}
                       openUrl={() => {}}
-                      // @ts-expect-error
                       hyperlinkToolbar={HypermediaLinkPreview}
                     />
                   </BlockNoteView>

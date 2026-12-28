@@ -18,6 +18,13 @@ const {selectMock, sendMock, unpublishedChangeCountMock, useAccountMock, navMock
     renameError: null as string | null,
     publishPath: null as string[] | null,
     effectivePublishPath: [] as string[],
+    rebaseConflict: null as {
+      conflictedBlockIds: string[]
+      author: string | null
+      authorId: string | null
+      resolving: boolean
+    } | null,
+    signingAccountId: null as string | null,
   },
   sendMock: vi.fn(),
   unpublishedChangeCountMock: vi.fn(() => 0),
@@ -32,6 +39,8 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
         draftId: selectMock.draftId,
         draftHidden: selectMock.draftHidden,
         metadata: selectMock.metadata,
+        signingAccountId: selectMock.signingAccountId,
+        pendingRebase: selectMock.rebaseConflict ? {...selectMock.rebaseConflict, kind: 'conflict'} : null,
       },
     }
     return selector(snapshot)
@@ -48,6 +57,15 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
   selectRenameError: () => selectMock.renameError,
   selectPublishPath: () => selectMock.publishPath,
   selectEffectivePublishPath: () => selectMock.effectivePublishPath,
+  selectRebaseConflict: (s: any) =>
+    s.context.pendingRebase?.kind === 'conflict'
+      ? {
+          conflictedBlockIds: s.context.pendingRebase.conflictedBlockIds,
+          author: s.context.pendingRebase.author,
+          authorId: s.context.pendingRebase.authorId,
+          resolving: !!s.context.pendingRebase.resolving,
+        }
+      : null,
 }))
 
 vi.mock('@shm/shared/models/use-unpublished-change-count', () => ({
@@ -113,6 +131,8 @@ describe('editing-toolbar publish disabled states', () => {
     selectMock.draftHidden = false
     selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     sendMock.mockReset()
     unpublishedChangeCountMock.mockReset()
     unpublishedChangeCountMock.mockReturnValue(0)
@@ -379,6 +399,8 @@ describe('PublishPopoverBody rename path editing', () => {
     selectMock.draftHidden = false
     selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     selectMock.renameState = 'idle'
     selectMock.renameError = null
     selectMock.publishPath = null
@@ -477,6 +499,8 @@ describe('publish keyboard shortcut', () => {
     selectMock.draftHidden = false
     selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     selectMock.renameState = 'idle'
     selectMock.renameError = null
     selectMock.publishPath = null
@@ -751,6 +775,8 @@ describe('PublishPopoverBody hide/show changes toggle', () => {
     selectMock.draftHidden = false
     selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     navMock.route = {key: 'document', panel: null}
     sendMock.mockReset()
     useAccountMock.mockReset()
@@ -876,6 +902,8 @@ describe('Publish button while the draft is hidden', () => {
     selectMock.draftHidden = false
     selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     navMock.route = {key: 'document', panel: null}
     sendMock.mockReset()
     unpublishedChangeCountMock.mockReset()
@@ -926,6 +954,141 @@ describe('Publish button while the draft is hidden', () => {
       const publishButton = findButtonByText(document.body, 'Publish: Make it live now')
       expect(publishButton).toBeTruthy()
       expect(publishButton!.disabled).toBe(true)
+    } finally {
+      cleanup(root, container)
+    }
+  })
+})
+
+describe('PublishPopoverBody rebase conflict', () => {
+  beforeEach(() => {
+    selectMock.document = {version: 'bafy123', metadata: {}}
+    selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
+    selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = 'z6Mkme'
+    navMock.route = {key: 'document', panel: null}
+    sendMock.mockReset()
+    unpublishedChangeCountMock.mockReset()
+    unpublishedChangeCountMock.mockReturnValue(2)
+    useAccountMock.mockReset()
+    useAccountMock.mockReturnValue({data: undefined})
+  })
+
+  function renderPublishButton() {
+    return renderNode(
+      <PublishButtonWithPopover
+        docId={hmId('acct-1', {path: ['my-doc']})}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
+      />,
+    )
+  }
+
+  it('shows the conflict notice and Publish anyway / Reload latest instead of the normal publish button', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1', 'b2'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(findButtonByText(document.body, 'Publish: Make it live now')).toBeUndefined()
+      expect(document.body.textContent).toContain('Alice also changed 2 blocks you edited.')
+      expect(findButtonByText(document.body, 'Publish anyway')).toBeTruthy()
+      expect(findButtonByText(document.body, 'Reload latest')).toBeTruthy()
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('clicking Publish anyway sends rebase.dismiss then publish.start', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      act(() => {
+        findButtonByText(document.body, 'Publish anyway')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'rebase.dismiss'})
+      expect(sendMock).toHaveBeenCalledWith({type: 'publish.start'})
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('clicking Reload latest sends rebase.resolveWithLatest and keeps the popover open', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      act(() => {
+        findButtonByText(document.body, 'Reload latest')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'rebase.resolveWithLatest'})
+      expect(document.body.querySelector('[data-slot="popover-content"]')).toBeTruthy()
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('shows the own-window copy when authorId matches the signing account', () => {
+    selectMock.signingAccountId = 'z6Mkme'
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Me',
+      authorId: 'z6Mkme',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain(
+        'This draft is open in another window, where 1 block was also changed and published.',
+      )
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('disables both buttons and shows Reloading latest… while resolving', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: true,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      const publishAnyway = findButtonByText(document.body, 'Publish anyway')!
+      const reloadLatest = findButtonByText(document.body, 'Reloading latest…')!
+      expect(publishAnyway.disabled).toBe(true)
+      expect(reloadLatest.disabled).toBe(true)
     } finally {
       cleanup(root, container)
     }

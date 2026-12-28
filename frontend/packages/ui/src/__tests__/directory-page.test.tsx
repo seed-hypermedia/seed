@@ -8,7 +8,6 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {DirectoryPageContent, useDirectoryDataWithActivity, type DirectoryItemWithActivity} from '../directory-page'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
-import {queryKeys} from '@shm/shared/models/query-keys'
 ;(globalThis as typeof globalThis & {React?: typeof React}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -122,18 +121,13 @@ function makeDoc(
 }
 
 const parentId = hmId('site', {path: ['parent']})
-const pins = [{siteUid: 'site', path: ['pinned'], title: 'Pinned guide', seenVersion: 'v1', createdAt: '2024-01-01'}]
 
-function renderContent(content: React.ReactNode, withPins = false) {
+function renderContent(content: React.ReactNode) {
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}})
-  client.setQueryData(
-    [queryKeys.DOC_LIST_DIRECTORY, hmId('site').id, 'AllDescendants'],
-    [makeDoc('Pinned guide', ['pinned'])],
-  )
   act(() => {
     root.render(
       <QueryClientProvider client={client}>
-        <DocumentActionsProvider getPinsForSite={() => (withPins ? pins : [])}>{content}</DocumentActionsProvider>
+        <DocumentActionsProvider>{content}</DocumentActionsProvider>
       </QueryClientProvider>,
     )
   })
@@ -167,17 +161,17 @@ describe('DirectoryPageContent', () => {
     expect(container.querySelector('[role="combobox"], select')).toBeNull()
   })
 
-  it('filters by title, shows no results, and restores documents and pins when cleared', () => {
+  it('filters by title, shows no results, and restores documents when cleared', () => {
     setDocs([makeDoc('Foo', ['foo']), makeDoc('Bar', ['bar'])])
-    renderContent(<DirectoryPageContent docId={parentId} />, true)
-    expect(visibleDocuments()).toEqual(['Pinned guide', 'Foo', 'Bar'])
+    renderContent(<DirectoryPageContent docId={parentId} />)
+    expect(visibleDocuments()).toEqual(['Foo', 'Bar'])
     filterDocuments('OO')
     expect(visibleDocuments()).toEqual(['Foo'])
     filterDocuments('missing')
     expect(visibleDocuments()).toEqual([])
     expect(container.textContent).toContain('No documents match')
     filterDocuments('')
-    expect(visibleDocuments()).toEqual(['Pinned guide', 'Foo', 'Bar'])
+    expect(visibleDocuments()).toEqual(['Foo', 'Bar'])
     expect(container.querySelector('input')).toBeTruthy()
   })
 
@@ -196,18 +190,11 @@ describe('DirectoryPageContent', () => {
     expect(container.textContent).toContain('Header action')
   })
 
-  it('keeps pins visible and collapsible when the directory has no children', () => {
-    renderContent(<DirectoryPageContent docId={parentId} />, true)
+  it('shows the empty state when the directory has no children', () => {
+    renderContent(<DirectoryPageContent docId={parentId} />)
     expect(container.querySelector('input')).toBeNull()
-    expect(visibleDocuments()).toEqual(['Pinned guide'])
-    expect(container.textContent).toContain('There are no documents here')
-    const toggle = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Pinned'),
-    )!
-    act(() => toggle.click())
     expect(visibleDocuments()).toEqual([])
-    act(() => toggle.click())
-    expect(visibleDocuments()).toEqual(['Pinned guide'])
+    expect(container.textContent).toContain('There are no documents here')
   })
 })
 

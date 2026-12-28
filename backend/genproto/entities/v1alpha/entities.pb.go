@@ -375,7 +375,9 @@ type DiscoverEntityRequest struct {
 	// Optional. If true, we sync the document and the child documents as well.
 	// Mutually exclusive with `id` — when using `id`, encode recursion via the
 	// `**` suffix instead. Prefer the `id` form for new callers.
-	Recursive     bool `protobuf:"varint,4,opt,name=recursive,proto3" json:"recursive,omitempty"`
+	Recursive bool `protobuf:"varint,4,opt,name=recursive,proto3" json:"recursive,omitempty"`
+	// Restart this discovery after a change in access. Set only on the first poll.
+	Refresh       bool `protobuf:"varint,6,opt,name=refresh,proto3" json:"refresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -441,6 +443,13 @@ func (x *DiscoverEntityRequest) GetVersion() string {
 func (x *DiscoverEntityRequest) GetRecursive() bool {
 	if x != nil {
 		return x.Recursive
+	}
+	return false
+}
+
+func (x *DiscoverEntityRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
 	}
 	return false
 }
@@ -1890,13 +1899,14 @@ const file_entities_v1alpha_entities_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"Q\n" +
 	"\x18GetEntityTimelineRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
-	"\x0einclude_drafts\x18\x02 \x01(\bR\rincludeDrafts\"\x8d\x01\n" +
+	"\x0einclude_drafts\x18\x02 \x01(\bR\rincludeDrafts\"\xa7\x01\n" +
 	"\x15DiscoverEntityRequest\x12\x0e\n" +
 	"\x02id\x18\x05 \x01(\tR\x02id\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x12\x1c\n" +
-	"\trecursive\x18\x04 \x01(\bR\trecursive\"\xf6\x02\n" +
+	"\trecursive\x18\x04 \x01(\bR\trecursive\x12\x18\n" +
+	"\arefresh\x18\x06 \x01(\bR\arefresh\"\xf6\x02\n" +
 	"\x16DiscoverEntityResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12C\n" +
 	"\x05state\x18\x02 \x01(\x0e2-.com.seed.entities.v1alpha.DiscoveryTaskStateR\x05state\x12D\n" +

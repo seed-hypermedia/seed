@@ -117,8 +117,7 @@ func rangeSegments(conn *sqlite.Conn, area int64, start, end []byte) ([]segment,
 		return nil, nil
 	}
 
-	q := qIndexes()
-	args := []any{area, nilIfEmpty(indexPrefix(start)), nilIfEmpty(end)}
+	q, args := indexesQuery(area, start, end)
 
 	var out []segment
 
@@ -161,11 +160,43 @@ func rangeSegments(conn *sqlite.Conn, area int64, start, end []byte) ([]segment,
 	return keep, nil
 }
 
-// The indexes of the area ?1 with keys from ?2 up to ?3, where NULL is
-// unbounded. An empty BLOB binds as NULL, so callers pass nil for open bounds.
+// indexesQuery includes the index containing start even when start cuts it.
+// Omit open bounds: nullable OR predicates make SQLite seek by area alone.
+func indexesQuery(area int64, start, end []byte) (string, []any) {
+	lo := indexPrefix(start)
+	switch {
+	case len(lo) > 0 && len(end) > 0:
+		return qIndexes(), []any{area, lo, end}
+	case len(lo) > 0:
+		return qIndexesFrom(), []any{area, lo}
+	case len(end) > 0:
+		return qIndexesBefore(), []any{area, end}
+	default:
+		return qAllIndexes(), []any{area}
+	}
+}
+
 var qIndexes = dqb.Str(`
 	SELECT id, key, sum, count FROM sync_indexes
-	WHERE area = ?1 AND (?2 IS NULL OR key >= ?2) AND (?3 IS NULL OR key < ?3)
+	WHERE area = ?1 AND key >= ?2 AND key < ?3
+	ORDER BY key
+`)
+
+var qIndexesFrom = dqb.Str(`
+	SELECT id, key, sum, count FROM sync_indexes
+	WHERE area = ?1 AND key >= ?2
+	ORDER BY key
+`)
+
+var qIndexesBefore = dqb.Str(`
+	SELECT id, key, sum, count FROM sync_indexes
+	WHERE area = ?1 AND key < ?2
+	ORDER BY key
+`)
+
+var qAllIndexes = dqb.Str(`
+	SELECT id, key, sum, count FROM sync_indexes
+	WHERE area = ?1
 	ORDER BY key
 `)
 

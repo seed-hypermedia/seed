@@ -1,23 +1,20 @@
 import {desktopUniversalClient} from '@/desktop-universal-client'
 import {reportError} from '@/errors'
 import {grpcClient} from '@/grpc-client'
-import {fetchResource} from '@/models/entities'
 import {client} from '@/trpc'
 import {toPlainMessage} from '@bufbuild/protobuf'
 import {HMMetadata, HMNavigationItem, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {publishSiteUrl} from '@seed-hypermedia/client/profile'
 import {hmId, packHmId} from '@shm/shared'
 import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {getDocAttributeChanges} from '@shm/shared/utils/document-changes'
 import {getNavigationChanges} from '@shm/shared/utils/navigation-changes'
-import {toast} from '@shm/ui/toast'
 import {useMutation} from '@tanstack/react-query'
 
 export function useSiteRegistration(accountUid: string) {
   const accountId = hmId(accountUid)
-  const entity = useResource(accountId)
-  const document = entity.data?.type === 'document' ? entity.data.document : undefined
   return useMutation({
     mutationFn: async (input: {url: string}) => {
       // http://localhost:5175/hm/register?secret=abc
@@ -36,8 +33,8 @@ export function useSiteRegistration(accountUid: string) {
       if (siteConfig.registeredAccountUid && siteConfig.registeredAccountUid !== accountUid) {
         throw new Error('Space already registered to another account')
       }
+      const daemonInfo = await grpcClient.daemon.getInfo({})
       if (!siteConfig.registeredAccountUid) {
-        const daemonInfo = await grpcClient.daemon.getInfo({})
         const peerInfo = await grpcClient.networking.getPeerInfo({
           deviceId: daemonInfo.peerId,
         })
@@ -53,51 +50,41 @@ export function useSiteRegistration(accountUid: string) {
           payload: registerPayload,
         })
         console.log('Site registration response received', {siteUrl, received: !!registerResult})
-        // Local development can serve the site from this daemon; its data is already present.
-        const isSamePeer = !!daemonInfo.peerId && siteConfig.peerId === daemonInfo.peerId
-        if (!isSamePeer) {
-          console.log('connecting to site...')
-          await grpcClient.networking.connect({
-            addrs: siteConfig.addrs,
-          })
-          console.log('doing force sync from this node...')
-          const pushProgress = grpcClient.resources.pushResourcesToPeer({
-            addrs: siteConfig.addrs,
-            resources: [packHmId(accountId)],
-          })
-          try {
-            for await (const progress of pushProgress) {
-              console.log(`== publish progress`, JSON.stringify(toPlainMessage(progress)))
-            }
-            console.log('push progress: done')
-          } catch (error) {
-            // error is not a dealbreaker for this workflow, we still want to move to the next step
-            console.error('Failed pushing resources to site', error)
-            toast.error('Failed to push resources to the new space. Sync can be attempted again later.')
-            reportError(error, {
-              feature: 'site-registration',
-              operation: 'push-resources',
-              siteUrl,
-              accountUid,
-            })
-          }
-        }
       }
 
-      await desktopUniversalClient.publishDocument!({
-        signerAccountUid: accountUid,
-        account: accountUid,
-        baseVersion: document?.version,
-        genesis: document?.genesis,
-        generation: document?.generationInfo?.generation,
-        changes: [{op: {case: 'setMetadata', value: {key: 'siteUrl', value: siteUrl}}}],
-      })
+      // The Profile names the site before the push: it makes the site the space's server, so the push
+      // carries the areas that aren't open, and members of a private space learn where to sign in.
+      await publishSpaceSiteUrl(accountUid, siteUrl)
+
+      // Local development can serve the site from this daemon; its data is already present.
+      const isSamePeer = !!daemonInfo.peerId && siteConfig.peerId === daemonInfo.peerId
+      if (!isSamePeer) {
+        console.log('connecting to site...')
+        await grpcClient.networking.connect({
+          addrs: siteConfig.addrs,
+        })
+        console.log('doing force sync from this node...')
+        const pushProgress = grpcClient.resources.pushResourcesToPeer({
+          addrs: siteConfig.addrs,
+          resources: [packHmId(accountId)],
+          recursive: true,
+        })
+        try {
+          for await (const progress of pushProgress) {
+            console.log(`== publish progress`, JSON.stringify(toPlainMessage(progress)))
+          }
+          console.log('push progress: done')
+        } catch (error) {
+          reportError(error, {
+            feature: 'site-registration',
+            operation: 'push-resources',
+            siteUrl,
+            accountUid,
+          })
+          throw error
+        }
+      }
       return siteUrl
-    },
-    onSuccess: (result, input) => {
-      invalidateQueries([queryKeys.ENTITY, accountId.id])
-      invalidateQueries([queryKeys.ACCOUNT, accountId.uid])
-      invalidateQueries([queryKeys.RESOLVED_ENTITY, accountId.id])
     },
   })
 }
@@ -143,44 +130,25 @@ export function useUpdateHomeDocument(accountUid: string) {
   })
 }
 
-export function useRemoveSite(id: UnpackedHypermediaId) {
-  const entity = useResource(id)
-  const document = entity.data?.type === 'document' ? entity.data.document : undefined
-  return useMutation({
-    mutationFn: async () => {
-      await desktopUniversalClient.publishDocument!({
-        signerAccountUid: id.uid,
-        account: id.uid,
-        baseVersion: document?.version,
-        genesis: document?.genesis,
-        generation: document?.generationInfo?.generation,
-        changes: [{op: {case: 'setMetadata', value: {key: 'siteUrl', value: ''}}}],
-      })
-      return null
-    },
-    onSuccess: () => {
-      invalidateQueries([queryKeys.ENTITY, id.id])
-      invalidateQueries([queryKeys.ACCOUNT, id.uid])
-      invalidateQueries([queryKeys.RESOLVED_ENTITY, id.id])
-    },
-  })
+/** Update a moved hosting URL without overwriting a custom domain or a newer publication choice. */
+export function updateMovedSitePublication(id: UnpackedHypermediaId, oldUrl: string, newUrl: string) {
+  return publishSpaceSiteUrl(id.uid, newUrl, oldUrl)
 }
 
-/** Update a moved hosting URL without overwriting a custom domain or a newer publication choice. */
-export async function updateMovedSitePublication(id: UnpackedHypermediaId, oldUrl: string, newUrl: string) {
-  const resource = await fetchResource(id)
-  if (resource?.type !== 'document') throw new Error('Unable to load the space publication. Try again.')
-  const document = resource.document
-  if (document.metadata.siteUrl !== oldUrl) return
-  await desktopUniversalClient.publishDocument!({
-    signerAccountUid: id.uid,
-    account: id.uid,
-    baseVersion: document.version,
-    genesis: document.genesis,
-    generation: document.generationInfo?.generation,
-    changes: [{op: {case: 'setMetadata', value: {key: 'siteUrl', value: newUrl}}}],
-  })
-  invalidateQueries([queryKeys.ENTITY, id.id])
-  invalidateQueries([queryKeys.ACCOUNT, id.uid])
-  invalidateQueries([queryKeys.RESOLVED_ENTITY, id.id])
+/** Names the space's site in its Profile, signed by the space's own key. */
+async function publishSpaceSiteUrl(accountUid: string, siteUrl: string, expectedSiteUrl?: string) {
+  await publishSiteUrl(
+    desktopUniversalClient,
+    desktopUniversalClient.getSigner!(accountUid),
+    accountUid,
+    siteUrl,
+    async () => {
+      const home = await desktopUniversalClient.request('Resource', hmId(accountUid))
+      return home.type === 'document' ? home.document.metadata?.name : undefined
+    },
+    expectedSiteUrl,
+  )
+  invalidateQueries([queryKeys.ACCOUNT, accountUid])
+  invalidateQueries([queryKeys.ENTITY, hmId(accountUid).id])
+  invalidateQueries([queryKeys.RESOLVED_ENTITY, hmId(accountUid).id])
 }

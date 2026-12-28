@@ -819,6 +819,29 @@ export function selectIsEditingIdle(snapshot: DocumentMachineSnapshot): boolean 
   return snapshot.matches({editing: {draft: 'idle'}})
 }
 
+/** Whether the rebase region is resolving a conflict with "Reload latest". */
+export function selectRebaseResolving(snapshot: DocumentMachineSnapshot): boolean {
+  return snapshot.matches({editing: {rebase: 'resolvingWithLatest'}})
+}
+
+/**
+ * Rebase conflict state for the publish popover, or null when there is no
+ * pending conflict. `resolving` is true while a "Reload latest" merge is in
+ * flight; `authorId` is the account id of the latest remote change author.
+ */
+export function selectRebaseConflict(
+  snapshot: DocumentMachineSnapshot,
+): {conflictedBlockIds: string[]; author: string | null; authorId: string | null; resolving: boolean} | null {
+  const pending = snapshot.context.pendingRebase
+  if (pending?.kind !== 'conflict') return null
+  return {
+    conflictedBlockIds: pending.conflictedBlockIds,
+    author: pending.author,
+    authorId: pending.authorId,
+    resolving: selectRebaseResolving(snapshot),
+  }
+}
+
 // -- React hook helpers --
 
 /**
@@ -921,11 +944,17 @@ export type AutoRebaseOptions = {
   /** Called after a successful silent auto-merge. `author` may be null if unresolved. */
   onAutoMerged?: (author: string | null) => void
   /** Called when the merge can't be done automatically (Phase B will render UI). */
-  onConflictDetected?: (conflict: {conflictedBlockIds: string[]; author: string | null}) => void
+  onConflictDetected?: (conflict: {
+    conflictedBlockIds: string[]
+    author: string | null
+    authorId: string | null
+  }) => void
   /** Optional ref set to true while the hook is replacing editor content, so editor listeners can suppress `change` events. */
   suppressChangeRef?: {current: boolean}
   /** Debounce ms after the last `change` before attempting auto-rebase. Defaults to 1500. */
   idleDebounceMs?: number
+  /** Called after a "Reload latest" resolution merges the latest published version of the conflicted blocks. */
+  onResolvedWithLatest?: () => void
 }
 
 /**
@@ -984,12 +1013,16 @@ function collectNewChangeCids(
  *    editor content under `suppressChangeRef`, send `rebase.apply`, call
  *    `onAutoMerged` with the author display name.
  * 5. Otherwise: send `rebase.detectConflict` and call `onConflictDetected`
- *    (Phase B renders UI; Phase A leaves the UI stubbed).
+ *    (Phase B renders UI; Phase A leaves the UI stubbed). When the user picks
+ *    "Reload latest" the machine enters `resolvingWithLatest`; this hook
+ *    re-runs the merge taking theirs for the conflicted blocks, sends
+ *    `rebase.apply`, and calls `onResolvedWithLatest`.
  */
 export function useAutoRebase({
   editor,
   onAutoMerged,
   onConflictDetected,
+  onResolvedWithLatest,
   suppressChangeRef,
   idleDebounceMs = 1500,
 }: AutoRebaseOptions) {
@@ -997,6 +1030,7 @@ export function useAutoRebase({
   const ctx = useSelector(actorRef, selectContext)
   const isIdle = useSelector(actorRef, selectIsEditingIdle)
   const isEditing = useSelector(actorRef, selectIsEditing)
+  const resolving = useSelector(actorRef, selectRebaseResolving)
   const pendingRemoteDocument = ctx.pendingRemoteDocument
   const pendingRebase = ctx.pendingRebase
 
@@ -1040,7 +1074,10 @@ export function useAutoRebase({
     if (!isEditing) return
     if (!isIdle) return
     if (!pendingRemoteDocument) return
-    if (pendingRebase) return
+    // A conflict blocks resolution until the user picks a path; once they pick
+    // "Reload latest" the machine enters `resolvingWithLatest` and we re-run
+    // the merge taking theirs for the conflicted blocks.
+    if (pendingRebase && !resolving) return
     if (!editor) return
     if (!ctx.baseBlocks) return
     if (changesQuery.isLoading) return
@@ -1070,7 +1107,7 @@ export function useAutoRebase({
         console.log('[Rebase hook] skip: pendingRemoteDocument cleared while waiting')
         return
       }
-      if (snap.context.pendingRebase) {
+      if (snap.context.pendingRebase && !snap.matches({editing: {rebase: 'resolvingWithLatest'}})) {
         console.log('[Rebase hook] skip: pendingRebase already set')
         return
       }
@@ -1108,7 +1145,7 @@ export function useAutoRebase({
         theirsBlockIds: (remoteDoc.content ?? []).map((n) => n.block?.id),
       })
 
-      if (!classification.autoMergeable) {
+      if (!classification.autoMergeable && !resolving) {
         // Conflict diagnostic: for each conflicted block, dump base/mine/theirs
         // text + revision so we can see exactly why the classifier flagged it.
         const indexById = (nodes: HMBlockNode[]) => {
@@ -1162,29 +1199,33 @@ export function useAutoRebase({
           conflictDetail,
         })
 
-        // For now conflicts are non-blocking and must not mutate the user's
-        // in-progress editor state. Keep local content as-is, clear the
-        // pending remote update in the machine, and let publish continue from
-        // the draft's current base. We should only advance deps to a remote
-        // head after a real merge has been applied.
+        // Conflicts block publish until the user picks "Publish anyway" or
+        // "Reload latest" in the publish popover. Keep local content as-is
+        // and record the conflict so guards/selectors can read it.
         actorRef.send({
           type: 'rebase.detectConflict',
           conflictedBlockIds: classification.conflictedBlockIds,
           author: authorName,
+          authorId: latestAuthor.cid,
         })
         onConflictDetected?.({
           conflictedBlockIds: classification.conflictedBlockIds,
           author: authorName,
+          authorId: latestAuthor.cid,
         })
         return
       }
 
+      // When resolving ("Reload latest"), default picks take theirs for the
+      // conflicted blocks — the intended "reload latest" semantics — while
+      // keeping the user's other edits.
       const merged = applyRebasePlan(mineNodes, remoteDoc.content ?? [], classification.plan, {})
       console.log('[Rebase hook] applying merge', {
         mergedBlockIds: merged.map((n) => n.block?.id),
         author: authorName,
         autoMergeable: classification.autoMergeable,
         conflictedBlockIds: classification.conflictedBlockIds,
+        resolving,
       })
       // Peek the effective suppressRef on the editor right now. The one passed
       // as prop may have been captured as undefined if it was set on the editor
@@ -1360,7 +1401,8 @@ export function useAutoRebase({
         pendingRemoteDocument: !!postSnap.context.pendingRemoteDocument,
         pendingRebase: postSnap.context.pendingRebase,
       })
-      onAutoMerged?.(authorName)
+      if (resolving) onResolvedWithLatest?.()
+      else onAutoMerged?.(authorName)
     }, idleDebounceMs)
     return () => clearTimeout(timer)
   }, [
@@ -1369,6 +1411,7 @@ export function useAutoRebase({
     isIdle,
     pendingRemoteDocument,
     pendingRebase,
+    resolving,
     editor,
     ctx.baseBlocks,
     ctx.mineTouchedIds,
@@ -1379,6 +1422,7 @@ export function useAutoRebase({
     idleDebounceMs,
     onAutoMerged,
     onConflictDetected,
+    onResolvedWithLatest,
     suppressChangeRef,
   ])
 }

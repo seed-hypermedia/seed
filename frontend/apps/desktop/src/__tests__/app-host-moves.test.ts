@@ -1,5 +1,6 @@
+import {generateNobleKeyPair} from '@seed-hypermedia/client/blobs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-vi.mock('@shm/shared', () => ({hmId: vi.fn(), queryKeys: {}}))
+vi.mock('@shm/shared', () => ({hmId: (id: string) => ({id}), queryKeys: {}}))
 const store = vi.hoisted(() => ({data: {} as Record<string, any>}))
 vi.mock('../app-store.mts', () => ({
   appStore: {
@@ -9,8 +10,12 @@ vi.mock('../app-store.mts', () => ({
     },
   },
 }))
-vi.mock('../app-grpc', () => ({grpcClient: {}}))
-vi.mock('../app-client', () => ({seedClient: {}, getSigner: vi.fn()}))
+const signer = generateNobleKeyPair()
+const dns = vi.hoisted(() => ({request: vi.fn(), publish: vi.fn()}))
+vi.mock('../app-grpc', () => ({
+  grpcClient: {documents: {getDocument: async () => ({metadata: {toJson: () => ({name: 'Space'})}})}},
+}))
+vi.mock('../app-client', () => ({seedClient: dns, getSigner: () => signer}))
 vi.mock('../app-invalidation', () => ({appInvalidateQueries: vi.fn()}))
 async function caller() {
   return (await import('../app-host')).hostApi.createCaller({})
@@ -37,6 +42,30 @@ describe('durable site move recovery', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+  it.each([
+    [move.oldUrl, move.oldUrl, 1],
+    [move.oldUrl, 'https://new.example', 0],
+    [undefined, 'https://new.example', 0],
+  ] as const)(
+    'activates DNS from %s only if the current address %s still matches',
+    async (currentSiteUrl, siteUrl, writes) => {
+      store.data['Host-v001'] = {
+        email: move.email,
+        sessionToken: 'token',
+        pendingSessionToken: null,
+        pendingDomains: [
+          {id: 'domain', hostname: 'custom.example', siteUid: move.siteUid, status: 'waiting-dns', currentSiteUrl},
+        ],
+      }
+      dns.publish.mockClear()
+      dns.request.mockResolvedValue({type: 'account', id: {uid: move.siteUid}, metadata: {siteUrl}})
+      vi.mocked(fetch).mockResolvedValue(Response.json({status: 'Active'}))
+      const host = await caller()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(dns.publish).toHaveBeenCalledTimes(writes)
+      expect((await host.get()).pendingDomains).toEqual([])
+    },
+  )
   it('survives module reload and authentication changes until explicitly completed', async () => {
     const first = await caller()
     await first.setPendingSiteMove(move)

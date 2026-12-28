@@ -7,6 +7,7 @@ import {BlockNoteEditor} from '../../BlockNoteEditor'
 import {hmBlockSchema} from '../../../../schema'
 import {getLinkMenuItems} from './defaultLinkMenuItems'
 import type {HMBlockSchema} from '../../../../schema'
+import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 
 const editors: BlockNoteEditor<any>[] = []
 afterEach(() => {
@@ -52,6 +53,25 @@ function embedBlockProps(editor: BlockNoteEditor<HMBlockSchema>) {
   return block.props as {url: string; view: string}
 }
 
+function embedUrlAfterExecute(
+  hmId: UnpackedHypermediaId,
+  sourceUrl: string,
+  itemKey: string,
+  latestVersion?: string | null,
+): string {
+  const editor = createEditorWithEmptyParagraph()
+  const items = getLinkMenuItems({
+    isLoading: false,
+    hmId,
+    type: 'Document',
+    sourceUrl,
+    gwUrl,
+    latestVersion,
+  })
+  findItem(items, itemKey).execute(editor, sourceUrl)
+  return embedBlockProps(editor).url
+}
+
 const gwUrl = writeableStateStream('https://example.com')
 
 describe('getLinkMenuItems — Card/Embed url versioning', () => {
@@ -91,7 +111,7 @@ describe('getLinkMenuItems — Card/Embed url versioning', () => {
     expect(props.url).toBe(`hm://${UID}/${PATH}?v=bafyPinned`)
   })
 
-  it('Embed (Content) from an unversioned link stays pinned to latest version (unchanged)', () => {
+  it('Embed (Content) from an unversioned link follows latest (hm://uid/path?v=latest&l)', () => {
     const editor = createEditorWithEmptyParagraph()
     const sourceUrl = `hm://${UID}/${PATH}`
     const items = getLinkMenuItems({
@@ -106,6 +126,77 @@ describe('getLinkMenuItems — Card/Embed url versioning', () => {
 
     const props = embedBlockProps(editor)
     expect(props.view).toBe('Content')
-    expect(props.url).toBe(`hm://${UID}/${PATH}?v=bafyLatest`)
+    expect(props.url).toBe(`hm://${UID}/${PATH}?v=bafyLatest&l`)
+  })
+
+  it('Embed Link from an unversioned link follows latest (hm://uid/path?v=latest&l)', () => {
+    const sourceUrl = `hm://${UID}/${PATH}`
+    expect(embedUrlAfterExecute(unpackHmId(sourceUrl)!, sourceUrl, 'embed-link', 'bafyLatest')).toBe(
+      `hm://${UID}/${PATH}?v=bafyLatest&l`,
+    )
+  })
+
+  it('site URL resolved via x-hypermedia-version header follows latest with l', () => {
+    const base = unpackHmId(`hm://${UID}/${PATH}`)!
+    const hmId: UnpackedHypermediaId = {
+      ...base,
+      version: 'bafyHeader',
+      latest: true,
+      hostname: 'https://pizza.hyper.media',
+    }
+    const sourceUrl = `https://pizza.hyper.media/${PATH}`
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafyHeader')).toBe(`hm://${UID}/${PATH}?v=bafyHeader&l`)
+  })
+
+  it('domain-resolver doc (no version, latest) follows resolved latest with l', () => {
+    const base = unpackHmId(`hm://${UID}/${PATH}`)!
+    const hmId: UnpackedHypermediaId = {
+      ...base,
+      version: null,
+      latest: true,
+      hostname: 'https://pizza.hyper.media',
+    }
+    const sourceUrl = `https://pizza.hyper.media/${PATH}`
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafyLatest')).toBe(`hm://${UID}/${PATH}?v=bafyLatest&l`)
+  })
+
+  it('explicitly pinned with l: card keeps ?v=bafyPinned&l', () => {
+    const sourceUrl = `hm://${UID}/${PATH}?v=bafyPinned&l`
+    expect(embedUrlAfterExecute(unpackHmId(sourceUrl)!, sourceUrl, 'card', 'bafyLatest')).toBe(
+      `hm://${UID}/${PATH}?v=bafyPinned&l`,
+    )
+  })
+
+  it('block ref pinned: embed keeps ?v=bafyPinned#blk1 (no l)', () => {
+    const sourceUrl = `hm://${UID}/${PATH}?v=bafyPinned#blk1`
+    expect(embedUrlAfterExecute(unpackHmId(sourceUrl)!, sourceUrl, 'embed', 'bafyLatest')).toBe(
+      `hm://${UID}/${PATH}?v=bafyPinned#blk1`,
+    )
+  })
+
+  it('domain-resolver site URL block ref: embed pins to resolved latest version (no l)', () => {
+    const base = unpackHmId(`hm://${UID}/${PATH}#blk1`)!
+    const hmId: UnpackedHypermediaId = {
+      ...base,
+      version: null,
+      latest: false,
+      hostname: 'https://site.example',
+    }
+    const sourceUrl = `https://site.example/${PATH}#blk1`
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafyLatest')).toBe(`hm://${UID}/${PATH}?v=bafyLatest#blk1`)
+  })
+
+  it('gateway/unversioned hm block ref: embed pins to resolved latest version (no l)', () => {
+    const sourceUrl = `hm://${UID}/${PATH}#blk1`
+    expect(embedUrlAfterExecute(unpackHmId(sourceUrl)!, sourceUrl, 'embed', 'bafyLatest')).toBe(
+      `hm://${UID}/${PATH}?v=bafyLatest#blk1`,
+    )
+  })
+
+  it('latest-flagged pinned block ref: embed keeps the pinned version without l', () => {
+    const sourceUrl = `hm://${UID}/${PATH}?v=bafyPinned&l#blk1`
+    expect(embedUrlAfterExecute(unpackHmId(sourceUrl)!, sourceUrl, 'embed', 'bafyLatest')).toBe(
+      `hm://${UID}/${PATH}?v=bafyPinned#blk1`,
+    )
   })
 })

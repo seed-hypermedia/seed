@@ -11,8 +11,8 @@ A reader can open a page the moment it is published. So a link is only published
 A parent must exist before its children: a create under a path that holds no document is refused. A link must resolve when it is published. So a parent cannot be written with links to children that do not exist yet. Write them in this order:
 
 1. Create the parent with its real text and no links to the missing children. Name each section in plain words.
-2. Create each child.
-3. Update the parent to add the links, with [`options.edits`](./write.md#hypermedia-writes) on the [blocks](../protocol/blocks.md) that mention them.
+2. Create each child. Each create [places the child](./write.md#a-new-document-is-placed): it appends a Card of it to the parent, in the same publish, so the parent shows every child from the moment the child exists.
+3. Update the parent with [`options.edits`](./write.md#hypermedia-writes) when the Cards belong elsewhere in it, or when its text should link the children too, on the [blocks](../protocol/blocks.md) that mention them. A parent that already links a child gets no second Card.
 
 Do all three steps in one [turn](./session.md#turns). Finish them before you [delegate](./delegate.md), wait on another [session](./session.md), or start long work. A parent left at step 1 is whole and honest. A parent published with links to pages that come later is broken for as long as the other work takes.
 

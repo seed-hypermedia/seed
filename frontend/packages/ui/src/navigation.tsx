@@ -1,14 +1,25 @@
 import {
-  HMDocument,
+  HMBlockNode,
   HMDocumentInfo,
+  HMDraft,
   HMListedDraft,
   HMMetadata,
-  HMResourceFetchResult,
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {extractRefs, getMetadataName, getNodesOutline, NavRoute, NodeOutline, useRouteLink} from '@shm/shared'
+import {
+  extractRefs,
+  getDraftMentionRefs,
+  getDraftNodesOutline,
+  getMetadataName,
+  getNodesOutline,
+  getOutlineEmbedLinks,
+  NavRoute,
+  NodeOutline,
+  useRouteLink,
+} from '@shm/shared'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
+import {useOutlineEmbeds} from '@shm/shared/models/outline-embeds'
 import {getVersionHeads} from '@shm/shared/utils/entity-id-url'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 import {ReactNode, useMemo} from 'react'
@@ -19,6 +30,7 @@ import {HMIcon} from './hm-icon'
 import {SmallListItem} from './list-item'
 import {MergedBadge} from './merged-badge'
 import {PrivateBadge} from './private-badge'
+import {scrollToEmbeddedBlock} from './use-block-scroll'
 import {useMedia} from './use-media'
 import {usePopoverState} from './use-popover-state'
 import {cn} from './utils'
@@ -152,16 +164,34 @@ export function getSiteNavDirectory({
   return directoryItems
 }
 
+/** Outlines published blocks or draft editor blocks, with the documents embedded in them. */
 export function useNodesOutline(
-  document: HMDocument | null | undefined,
+  content: HMBlockNode[] | HMDraft['content'] | null | undefined,
   id: UnpackedHypermediaId,
-  embeddedDocs?: HMResourceFetchResult[],
-) {
-  const mentionNames = useMentionNames(useMemo(() => extractRefs(document?.content || []), [document?.content]))
-  return useMemo(
-    () => getNodesOutline(document?.content || [], id, embeddedDocs, mentionNames),
-    [document?.content, id, embeddedDocs, mentionNames],
+): NodeOutline[] {
+  const firstBlock = content?.[0]
+  const isEditorFormat = !!firstBlock && !('block' in firstBlock)
+  const embeds = useOutlineEmbeds(useMemo(() => getOutlineEmbedLinks(content ?? []), [content]))
+  const mentionNames = useMentionNames(
+    useMemo(
+      () => [
+        ...(isEditorFormat ? getDraftMentionRefs(content as HMDraft['content']) : extractRefs(asBlockNodes(content))),
+        ...Object.values(embeds).flatMap((document) => extractRefs(document.content ?? [])),
+      ],
+      [content, isEditorFormat, embeds],
+    ),
   )
+  return useMemo(
+    () =>
+      isEditorFormat
+        ? getDraftNodesOutline(content as HMDraft['content'], id, embeds, mentionNames)
+        : getNodesOutline(asBlockNodes(content), id, embeds, mentionNames),
+    [content, isEditorFormat, id, embeds, mentionNames],
+  )
+}
+
+function asBlockNodes(content: HMBlockNode[] | HMDraft['content'] | null | undefined) {
+  return (content ?? []) as HMBlockNode[]
 }
 
 export function DocumentOutline({
@@ -218,7 +248,8 @@ function OutlineNode({
           key: 'document',
           id: {
             ...docId,
-            blockRef: node.id,
+            // Links resolve only the page's own blocks, so a heading inside an embed links to the embed.
+            blockRef: node.embedBlockId ?? node.id,
             blockRange: {expanded: true},
           },
         }
@@ -249,12 +280,13 @@ function OutlineNode({
         indented={indented}
         onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
           e.preventDefault()
-          if (outlineProps && outlineProps.onClick) {
-            outlineProps.onClick(e)
-          }
+          // Following the link would scroll to the embed instead of the heading inside it.
+          const scrollsInsideEmbed = !!node.embedBlockId && !(e.metaKey || e.ctrlKey || e.shiftKey)
+          if (!scrollsInsideEmbed) outlineProps?.onClick?.(e)
           onClick?.(e)
           onCloseNav?.()
-          onActivateBlock(node.id)
+          if (!node.embedBlockId) onActivateBlock(node.id)
+          else if (scrollsInsideEmbed) scrollToEmbeddedBlock(node.embedBlockId, node.id)
         }}
       />
       {node.children?.length

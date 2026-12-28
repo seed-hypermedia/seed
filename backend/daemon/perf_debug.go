@@ -12,13 +12,17 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"text/tabwriter"
 	"time"
 
 	"seed/backend/util/sqlite/sqlitex"
+	"seed/backend/util/syncperf"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -44,6 +48,13 @@ const (
 	// perfDebugFollowFlush is how many timeline lines go by between two
 	// saves of the capture file.
 	perfDebugFollowFlush = 5
+	// perfDebugAppWait is when the capture is saved for the desktop app's
+	// files, counted from the detection. The app stops recording after a
+	// minute.
+	perfDebugAppWait = 70 * time.Second
+	// perfDebugLaterProfile is after how many timeline lines the CPU is
+	// profiled for the last time.
+	perfDebugLaterProfile = 5
 )
 
 // perfDebugRecorder writes a capture file when the daemon detects that it
@@ -67,6 +78,14 @@ type perfDebugRecorder struct {
 	state    []systemCommand
 	probeFor time.Duration
 
+	// appThreads returns the commands that list the threads of the desktop
+	// app this daemon belongs to, if any.
+	appThreads func() []systemCommand
+	// gather collects what /debug/metrics prints.
+	gather prometheus.Gatherer
+	// maxApp is how many bytes of the app's files a capture takes.
+	maxApp int64
+
 	followEvery time.Duration
 	followSteps int
 	followFlush int
@@ -82,6 +101,9 @@ type perfDebugRecorder struct {
 type perfCapture struct {
 	path  string
 	files map[string][]byte
+	// appDir is where the desktop app puts its own files for this capture.
+	// They are copied into the zip from there at every save.
+	appDir string
 }
 
 func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
@@ -96,6 +118,9 @@ func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
 		lists:       processListCommands(os.Getpid()),
 		state:       systemStateCommands(),
 		probeFor:    perfDebugProbe,
+		appThreads:  appThreadCommands,
+		gather:      prometheus.DefaultGatherer,
+		maxApp:      perfDebugMaxApp,
 		followEvery: perfDebugFollowEvery,
 		followSteps: perfDebugFollowSteps,
 		followFlush: perfDebugFollowFlush,
@@ -106,23 +131,34 @@ func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
 // the recorder's directory. The returned capture is not nil when the file
 // was written, even if a later step failed.
 //
-// The file is written twice. The first version is on disk as soon as the CPU
-// profile is done, so a daemon that is killed or restarted while it is slow
-// still leaves evidence behind. The second replaces it once the detail
-// window has closed, with the debug page that holds the statement counters
-// recorded during the window.
+// The file is written several times. The first version is on disk as soon as
+// the CPU profile is done, so a daemon that is killed or restarted while it is
+// slow still leaves evidence behind. The next one adds what the desktop app
+// recorded. The last replaces it once the detail window has closed, with the
+// debug page that holds the statement counters recorded during the window.
 func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEvent) (*perfCapture, error) {
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
 		return nil, err
 	}
 
-	path := filepath.Join(r.dir, "perf_debug-"+ep.When.Format("20060102-150405")+".zip")
+	path := filepath.Join(r.dir, captureName(ep)+".zip")
 	files := map[string][]byte{}
-	c := &perfCapture{path: path, files: files}
+	c := &perfCapture{path: path, files: files, appDir: r.appDir(ep)}
+
+	// Rows left by an earlier window that nothing collected.
+	syncperf.TakePeerSyncs()
+
+	lists := r.lists
+	if r.appThreads != nil {
+		lists = append(slices.Clone(lists), r.appThreads()...)
+	}
 
 	before := readUsage()
 	machineBefore := readMachine()
-	system := startSystemSnapshot(ctx, r.lists, r.state)
+	system := startSystemSnapshot(ctx, lists, r.state)
+
+	files["metrics-start.txt"] = r.metrics()
+	addProfile(files, "allocs", "allocs-start.pprof")
 
 	var profile bytes.Buffer
 
@@ -164,11 +200,7 @@ dumps:
 	machineAfter := readMachine()
 
 	for _, name := range []string{"mutex", "block"} {
-		var b bytes.Buffer
-
-		if err := pprof.Lookup(name).WriteTo(&b, 0); err == nil {
-			files[name+".pprof"] = b.Bytes()
-		}
+		addProfile(files, name, name+".pprof")
 	}
 
 	// After the readings above, so that the test below is not in them.
@@ -185,20 +217,28 @@ dumps:
 		return nil, err
 	}
 
+	// The page counts since the daemon started, so the first one is kept to
+	// tell what happened between the two.
+	files["sqlite-start.html"] = page
 	files["sqlite.html"] = page
-	if err := writeZip(path, files); err != nil {
+
+	if err := r.save(c); err != nil {
 		return nil, err
 	}
 
-	if wait := time.Until(ep.DetailUntil); wait > 0 {
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-		case <-t.C:
-		}
+	if at := ep.When.Add(perfDebugAppWait); at.Before(ep.DetailUntil) {
+		sleepUntil(ctx, at)
 
-		t.Stop()
+		if err := r.save(c); err != nil {
+			return c, err
+		}
 	}
+
+	sleepUntil(ctx, ep.DetailUntil)
+
+	files["syncs.txt"] = peerSyncReport()
+	files["metrics-window.txt"] = r.metrics()
+	addProfile(files, "allocs", "allocs-window.pprof")
 
 	page, err = r.renderSQLite()
 	if err != nil {
@@ -206,11 +246,102 @@ dumps:
 	}
 
 	files["sqlite.html"] = page
-	if err := writeZip(path, files); err != nil {
+
+	// The first profile covers ten seconds. The daemon can get busy with
+	// something else later, so it is profiled again here and in follow.
+	r.profileCPU(ctx, files, "cpu-2")
+
+	if err := r.save(c); err != nil {
 		return c, err
 	}
 
 	return c, r.prune()
+}
+
+// profileCPU profiles the CPU and adds the result to files under name.
+func (r *perfDebugRecorder) profileCPU(ctx context.Context, files map[string][]byte, name string) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	var b bytes.Buffer
+
+	if err := pprof.StartCPUProfile(&b); err != nil {
+		files[name+".txt"] = []byte("no CPU profile: " + err.Error() + "\n")
+		return
+	}
+
+	start := time.Now()
+	sleepUntil(ctx, start.Add(r.profileFor))
+	pprof.StopCPUProfile()
+
+	files[name+".pprof"] = b.Bytes()
+}
+
+// addProfile adds one of the runtime's profiles to files.
+func addProfile(files map[string][]byte, profile, name string) {
+	var b bytes.Buffer
+
+	if err := pprof.Lookup(profile).WriteTo(&b, 0); err == nil {
+		files[name] = b.Bytes()
+	}
+}
+
+// metrics returns what /debug/metrics prints.
+func (r *perfDebugRecorder) metrics() []byte {
+	path := filepath.Join(r.dir, ".perf_debug-metrics.tmp")
+	defer os.Remove(path)
+
+	if err := prometheus.WriteToTextfile(path, r.gather); err != nil {
+		return []byte("unavailable: " + err.Error() + "\n")
+	}
+
+	b, err := os.ReadFile(path) //nolint:gosec // The path is ours.
+	if err != nil {
+		return []byte("unavailable: " + err.Error() + "\n")
+	}
+
+	return b
+}
+
+// sleepUntil waits until t, or until ctx is done.
+func sleepUntil(ctx context.Context, t time.Time) {
+	timer := time.NewTimer(time.Until(t))
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+// peerSyncReport lists the peer syncs of the detail window, one per line.
+func peerSyncReport() []byte {
+	rows, dropped := syncperf.TakePeerSyncs()
+
+	var b bytes.Buffer
+
+	b.WriteString("One line per sync with a peer that ended in the detail window. Times are in milliseconds.\n\n")
+
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "start\ttotal\taccess\tfiles\tchecks\tlookups\trounds\tscopes\tareas\tranges\tmissing\ttrigger\tended in\tpeer\tspace")
+
+	for _, p := range rows {
+		end := p.Phase
+		if p.Failed {
+			end += " (failed)"
+		}
+
+		fmt.Fprintf(w, "%s\t%d\t%.1f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\t%s\n",
+			p.Start.Format("15:04:05.000"), p.Total.Milliseconds(), float64(p.AccessTime.Microseconds())/1000, p.FileTime.Milliseconds(),
+			p.AccessChecks, p.FileLookups, p.Rounds, p.Scopes, p.Areas, p.Ranges, p.Missing, p.Trigger, end, p.Peer, p.Space)
+	}
+
+	_ = w.Flush()
+
+	fmt.Fprintf(&b, "\n%d syncs; %d more were not kept\n", len(rows), dropped)
+
+	return b.Bytes()
 }
 
 // follow keeps writing to a capture after its detail window has closed: one
@@ -268,8 +399,12 @@ steps:
 		prev = now
 		c.files["timeline.txt"] = []byte(timeline.String())
 
+		if i+1 == perfDebugLaterProfile {
+			r.profileCPU(fctx, c.files, "cpu-3")
+		}
+
 		if (i+1)%max(r.followFlush, 1) == 0 {
-			if err := writeZip(c.path, c.files); err != nil {
+			if err := r.save(c); err != nil {
 				return err
 			}
 		}
@@ -281,12 +416,19 @@ steps:
 
 	// Not when the daemon is stopping: the database may already be closed.
 	if ctx.Err() == nil {
+		c.files["metrics-end.txt"] = r.metrics()
+
 		if page, err := r.renderSQLite(); err == nil {
 			c.files["sqlite-end.html"] = page
 		}
 	}
 
-	return writeZip(c.path, c.files)
+	if err := r.save(c); err != nil {
+		return err
+	}
+
+	// Everything in it is in the zip now.
+	return os.RemoveAll(c.appDir)
 }
 
 func (r *perfDebugRecorder) renderSQLite() ([]byte, error) {
@@ -315,12 +457,13 @@ func (r *perfDebugRecorder) prune() error {
 		names = names[1:]
 	}
 
-	return nil
+	return r.pruneAppDirs()
 }
 
 // writeZip writes files into a zip at path, replacing a previous version of
 // it in one step so that a reader never sees half a file.
-func writeZip(path string, files map[string][]byte) (err error) {
+// Then it lets more add to it, which can be nil.
+func writeZip(path string, files map[string][]byte, more func(*zip.Writer) error) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".perf_debug-*.tmp")
 	if err != nil {
 		return err
@@ -348,6 +491,12 @@ func writeZip(path string, files map[string][]byte) (err error) {
 		}
 
 		if _, err := w.Write(files[name]); err != nil {
+			return err
+		}
+	}
+
+	if more != nil {
+		if err := more(zw); err != nil {
 			return err
 		}
 	}
@@ -752,9 +901,14 @@ func watchPerfDebug(ctx context.Context, threshold time.Duration, dataDir string
 			return
 		}
 
+		// The desktop app reads this line. It records its own side into the
+		// directory, which is not there when there was an error.
+		appDir, err := rec.makeAppDir(ep)
 		log.Warn("PerfDebugStarted",
 			zap.String("caller", ep.Caller),
 			zap.Duration("hold", ep.Hold),
+			zap.String("appDir", appDir),
+			zap.Error(err),
 		)
 
 		c, err := rec.capture(ctx, ep)
@@ -763,6 +917,8 @@ func watchPerfDebug(ctx context.Context, threshold time.Duration, dataDir string
 			if c != nil {
 				path = c.path
 			}
+
+			_ = os.RemoveAll(rec.appDir(ep))
 
 			log.Warn("PerfDebugCaptureFailed", zap.String("path", path), zap.Error(err))
 

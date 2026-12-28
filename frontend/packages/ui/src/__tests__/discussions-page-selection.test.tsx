@@ -52,7 +52,7 @@ vi.mock('@shm/shared/models/entity', () => ({
   },
 }))
 vi.mock('@shm/shared/document-actions-context', () => ({
-  useDocumentActions: () => ({isBookmarked: () => false}),
+  useDocumentActions: () => ({isPinned: () => false}),
 }))
 vi.mock('@shm/shared/readonly-viewer-context', () => ({
   useReadOnlyViewer:

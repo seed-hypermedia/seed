@@ -47,7 +47,7 @@ The quote is a normal link inside the body, so the daemon indexes it like any ot
 
 # Mentions and citations
 
-A comment body can link, embed and mention, like a document body. The daemon indexes every such link as a citation. A mention of an account notifies that person and can wake a [Seed Agent](../agent.md). [Links and citations](./links-and-citations.md) covers the index, backlinks and how to write a mention.
+A comment body can link, embed and mention, like a document body. The daemon indexes every such link as a citation. A mention of an account notifies that person and can wake a [Seed Agent](../agent.md). Embedding another person's comment notifies its author in the same way, but does not wake an agent. [Links and citations](./links-and-citations.md) covers the index, backlinks and how to write a mention.
 
 # Visibility <!-- id:ssv4avsM -->
 

@@ -1,10 +1,10 @@
 import {useLocalKeyPair, useLocalKeyPairLoaded} from '@/auth'
 import {useHostSession, type HostedSite, type PendingSiteMove, type CodeStartResponse} from '@/models/host'
-import {useSiteRegistration, useRemoveSite, updateMovedSitePublication} from '@/models/site'
+import {useSiteRegistration, updateMovedSitePublication} from '@/models/site'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount, useResource} from '@shm/shared/models/entity'
 import {SEED_HOST_URL} from '@shm/shared/constants'
-import {hostnameStripProtocol} from '@shm/shared/site-hostname'
+import {hostnameStripProtocol, reservedSiteSetupUrl} from '@shm/shared/site-hostname'
 import {getDocumentTitle} from '@shm/shared/content'
 import {useUniversalAppContext} from '@shm/shared'
 import {validateDomain} from '@shm/shared/utils/path'
@@ -59,6 +59,19 @@ function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermediaId; si
           (site.url === siteUrl || (URL.canParse(siteUrl) && site.customDomains.includes(new URL(siteUrl).hostname))),
       )
     : []
+
+  // Returning from the vault replaces the page before submit can clear the
+  // move. Only finish it when both hosting and the Profile agree on the URL.
+  useEffect(() => {
+    for (const move of pendingMoves) {
+      if (
+        move.email === host.email &&
+        sites?.some((site) => site.id === move.id && site.name === move.newName && site.url === siteUrl)
+      ) {
+        void host.clearPendingSiteMove(move.id)
+      }
+    }
+  }, [pendingMoves, host.email, host.clearPendingSiteMove, sites, siteUrl])
 
   function openAction(type: 'rename' | 'transfer', site: HostedSite) {
     setAction({type, site})
@@ -197,7 +210,7 @@ function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermediaId; si
                 disabled={dedicatedService || pendingMove}
                 onClick={() => openAction('rename', site)}
               >
-                Change Space Address
+                Rename Seed Subdomain
               </Button>
               <Button
                 variant="outline"
@@ -237,7 +250,7 @@ function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermediaId; si
               }}
             >
               <DialogHeader>
-                <DialogTitle>{action.type === 'rename' ? 'Change Space Address' : 'Transfer Hosting'}</DialogTitle>
+                <DialogTitle>{action.type === 'rename' ? 'Rename Seed Subdomain' : 'Transfer Hosting'}</DialogTitle>
                 <DialogDescription>
                   {action.type === 'rename'
                     ? 'The old hosting address will stop working. Your space and its content stay the same.'
@@ -514,7 +527,7 @@ export function useWebHostingDialog() {
   }
 }
 
-/** Publishes an owned public space using the same hosting and self-hosting workflow as desktop. */
+/** Publishes an owned space using the same hosting and self-hosting workflow as desktop. */
 export function WebHostingDialog({
   input: {id, step},
   onClose,
@@ -528,10 +541,11 @@ export function WebHostingDialog({
   const identityLoaded = useLocalKeyPairLoaded()
   const resource = useResource({...id, version: null, latest: true}, {subscribed: true})
   const document = resource.data?.type === 'document' ? resource.data.document : undefined
+  const account = useAccount(id.uid, {subscribe: true})
   const host = useHostSession()
   const register = useSiteRegistration(id.uid)
   const {openUrl} = useUniversalAppContext()
-  if (!identityLoaded || resource.isInitialLoading)
+  if (!identityLoaded || resource.isInitialLoading || account.isInitialLoading)
     return (
       <PublishStep title="Web Domain">
         <p role="status">Loading hosting settings…</p>
@@ -543,17 +557,18 @@ export function WebHostingDialog({
         <p>Sign in as the space owner to change its web domain.</p>
       </PublishStep>
     )
-  if (!document || document.visibility === 'PRIVATE')
+  if (!document && !account.data?.isPrivate)
     return (
       <PublishStep title="Publish Your Space First">
-        <p>A public space is required before setting up its web domain.</p>
+        <p>Publish your space before setting up its web domain.</p>
       </PublishStep>
     )
   return (
     <PublishSiteFlow
       key={`${id.uid}:${step ?? 'choose'}:${identity.id}:${identity.capabilityCid}`}
       hostDomain={host.hostInfo.data?.hostDomain || 'hyper.media'}
-      documentTitle={getDocumentTitle(document)}
+      documentTitle={document ? getDocumentTitle(document) : account.data?.metadata?.name}
+      isPrivate={account.data?.isPrivate}
       initialStep={step}
       onClose={onClose}
       onOpenSetupGuide={() => openUrl(setupGuideRoute.id.id, true)}
@@ -562,7 +577,7 @@ export function WebHostingDialog({
       renderHosting={({customDomain, onBack, onClose}) => (
         <WebHostedPublishing
           id={id}
-          initialStep={customDomain && document.metadata.siteUrl ? 'custom' : 'free'}
+          initialStep={customDomain && account.data?.metadata?.siteUrl ? 'custom' : 'free'}
           onBack={onBack}
           onClose={onClose}
           setDialogCloseProtection={setDialogCloseProtection}
@@ -625,7 +640,8 @@ function HostingDialogContent({
   const host = useHostSession({includeSites: true})
   const resource = useResource({...id, version: null, latest: true}, {subscribed: true})
   const document = resource.data?.type === 'document' ? resource.data.document : undefined
-  const siteUrl = document?.metadata.siteUrl
+  const account = useAccount(id.uid, {subscribe: true})
+  const siteUrl = account.data?.metadata?.siteUrl
   const register = useSiteRegistration(id.uid)
   const [subdomain, setSubdomain] = useState('')
   const [hostname, setHostname] = useState('')
@@ -650,21 +666,13 @@ function HostingDialogContent({
     setBusy(true)
     setError(null)
     try {
-      // A reload may interrupt registration after the hosting address was reserved.
-      // Resume only an unregistered reservation owned by this hosting account.
-      const reservation = host.sites.data?.find(
-        (site) =>
-          site.name === subdomain &&
-          !site.activeConfig?.registeredAccountUid &&
-          site.activeConfig?.availableRegistrationSecret,
-      )
-      let target = setupUrl
-      if (!target && reservation?.activeConfig?.availableRegistrationSecret) {
-        const resumeUrl = new URL('/hm/register', reservation.url)
-        resumeUrl.searchParams.set('secret', reservation.activeConfig.availableRegistrationSecret)
-        target = resumeUrl.toString()
-      }
-      target ||= (await host.createSite.mutateAsync({subdomain})).setupUrl
+      // The vault round trip can be interrupted after registration. Recheck the
+      // existing server through registerSite instead of reserving it again.
+      const reservation = host.sites.data?.find((site) => site.name === subdomain)
+      const target =
+        reservedSiteSetupUrl(reservation, id.uid) ??
+        setupUrl ??
+        (await host.createSite.mutateAsync({subdomain})).setupUrl
       setSetupUrl(target)
       const url = await register.mutateAsync({url: target})
       setPublishedUrl(url)
@@ -698,7 +706,7 @@ function HostingDialogContent({
       setBusy(false)
     }
   }
-  if (!identityLoaded || resource.isInitialLoading || !host.isSessionLoaded)
+  if (!identityLoaded || resource.isInitialLoading || account.isInitialLoading || !host.isSessionLoaded)
     return (
       <>
         <DialogTitle>Web Domain</DialogTitle>
@@ -712,11 +720,11 @@ function HostingDialogContent({
         <p>Sign in as the space owner to change its web domain.</p>
       </>
     )
-  if (!document || document.visibility === 'PRIVATE')
+  if (!document && !account.data?.isPrivate)
     return (
       <>
         <DialogTitle>Publish Your Space First</DialogTitle>
-        <p>A public space is required before setting up its web domain.</p>
+        <p>Publish your space before setting up its web domain.</p>
       </>
     )
   if (!host.loggedIn) return <HostingLogin onAuthenticated={() => {}} onBack={onBack} skipVaultLogin={skipVaultLogin} />
@@ -922,6 +930,7 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
   const identity = useLocalKeyPair()
   const identityLoaded = useLocalKeyPairLoaded()
   const resource = useResource(siteId, {subscribed: true})
+  const account = useAccount(siteId.uid, {subscribe: true})
   const host = useHostSession({includeSites: true})
   const navigate = useNavigate()
   const [loginOpen, setLoginOpen] = useState(false)
@@ -941,7 +950,7 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
     }
   }
   const document = resource.data?.type === 'document' ? resource.data.document : undefined
-  const siteUrl = document?.metadata.siteUrl
+  const siteUrl = account.data?.metadata?.siteUrl
   const pending = host.pendingDomains?.find((domain) => domain.siteUid === siteId.uid && domain.hostname === hostname)
   const ownedSite = host.sites.data?.find(
     (site) => site.activeConfig?.registeredAccountUid === siteId.uid && site.customDomains.includes(hostname),
@@ -952,12 +961,11 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
   )
   const owner = !!identity?.capabilityCid && identity.delegatedAccountUid === siteId.uid
   let content
-  if (!identityLoaded || !host.isSessionLoaded || resource.isInitialLoading)
+  if (!identityLoaded || !host.isSessionLoaded || resource.isInitialLoading || account.isInitialLoading)
     content = <p role="status">Loading domain setup…</p>
   else if (!owner)
     content = <p>Sign in as the space owner to continue domain setup. Your setup address will stay here.</p>
-  else if (!document || document.visibility === 'PRIVATE')
-    content = <p>A public space is required to finish domain setup.</p>
+  else if (!document && !account.data?.isPrivate) content = <p>Publish your space to finish domain setup.</p>
   else if (!host.loggedIn || expired)
     content = (
       <div className="flex flex-col items-start gap-4">
@@ -1075,24 +1083,23 @@ export function WebDomainSetupPage({siteId, hostname}: {siteId: UnpackedHypermed
 export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHypermediaId; page?: boolean}) {
   const title = page ? <h2 className="text-2xl font-bold">Web Domain</h2> : <DialogTitle>Web Domain</DialogTitle>
   const resource = useResource(siteId, {subscribed: true})
+  const account = useAccount(siteId.uid, {subscribe: true})
   const identity = useLocalKeyPair()
   const identityLoaded = useLocalKeyPairLoaded()
   const host = useHostSession({includeSites: true})
   const publish = useWebHostingDialog()
   const navigate = useNavigate()
-  const remove = useRemoveSite(siteId)
-  const [confirmRemove, setConfirmRemove] = useState(false)
   const document = resource.data?.type === 'document' ? resource.data.document : undefined
-  const siteUrl = document?.metadata.siteUrl
+  const siteUrl = account.data?.metadata?.siteUrl
   const pending = host.pendingDomains?.find((domain) => domain.siteUid === siteId.uid)
-  if (!identityLoaded || resource.isInitialLoading)
+  if (!identityLoaded || resource.isInitialLoading || account.isInitialLoading)
     return (
       <>
         {title}
         <p role="status">Loading web domain…</p>
       </>
     )
-  if (!document) return <p>This account doesn't have a space yet.</p>
+  if (!document && !account.data?.isPrivate) return <p>This account doesn't have a space yet.</p>
   if (!identity?.capabilityCid || identity.delegatedAccountUid !== siteId.uid)
     return (
       <>
@@ -1160,19 +1167,17 @@ export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHyper
               Publish Custom Domain
             </Button>
           ) : null}
-          <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground text-sm">
-              Removing the publication keeps your space on the Hypermedia network and does not cancel your hosting
-              service.
-            </p>
-            <Button className="self-start" variant="destructive" onClick={() => setConfirmRemove(true)}>
-              Remove Domain from Publication
-            </Button>
-          </div>
+          <Button className="self-start" variant="outline" onClick={() => publish.open({id: siteId})}>
+            Change Web Address
+          </Button>
         </>
       ) : (
         <>
-          <p className="text-muted-foreground">Publish this space to make it available to anyone with a browser.</p>
+          <p className="text-muted-foreground">
+            {account.data?.isPrivate
+              ? 'You only need a server to share this space with other members. Choose one you trust. It can read your documents, but your space stays private.'
+              : 'Publish this space to make it available to anyone with a browser.'}
+          </p>
           <Button variant="ghost" className="self-start" onClick={() => publish.open({id: siteId})}>
             Publish to Web Domain
           </Button>
@@ -1192,36 +1197,6 @@ export function WebDomainSettings({siteId, page = false}: {siteId: UnpackedHyper
         </div>
       ) : null}
       {publish.content}
-      <Dialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove Domain from Publication?</DialogTitle>
-            <DialogDescription>
-              Your space remains on the Hypermedia network. This removes its published web address.
-            </DialogDescription>
-          </DialogHeader>
-          <ErrorMessage error={remove.error} />
-          <DialogFooter>
-            <Button variant="ghost" disabled={remove.isLoading} onClick={() => setConfirmRemove(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              loading={remove.isLoading}
-              onClick={async () => {
-                try {
-                  await remove.mutateAsync()
-                  setConfirmRemove(false)
-                } catch {
-                  /* Mutation exposes error. */
-                }
-              }}
-            >
-              Remove Domain
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

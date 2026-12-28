@@ -107,7 +107,7 @@ function pressNewShortcut(init: KeyboardEventInit = {}) {
   return event
 }
 
-describe('DesktopDocumentCreateButton Cmd+Shift+N', () => {
+describe('DesktopDocumentCreateButton', () => {
   beforeEach(() => {
     createDraftMock.mockClear()
     draftActionsMock.onCreateInlineDraft.mockClear()
@@ -119,7 +119,7 @@ describe('DesktopDocumentCreateButton Cmd+Shift+N', () => {
     }))
   })
 
-  it('creates a document like the primary New button', async () => {
+  it('creates a document like the Document menu action', async () => {
     const {container, root} = await renderButton()
     try {
       const newButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'New')
@@ -153,6 +153,76 @@ describe('DesktopDocumentCreateButton Cmd+Shift+N', () => {
 
       expect(createDraftMock).not.toHaveBeenCalled()
       expect(draftActionsMock.onCreateInlineDraft).toHaveBeenCalledTimes(1)
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it.each([
+    {label: 'Document', canCreateInline: true, inline: false, destinationPath: ['projects']},
+    {label: 'Sub document', canCreateInline: false, inline: false, destinationPath: ['projects', 'one']},
+    {label: 'Sub document', canCreateInline: true, inline: true, destinationPath: ['projects', 'one']},
+  ])('creates $label at the correct collection-child destination (inline: $inline)', async (testCase) => {
+    const collectionId = hmId('alice', {path: ['projects']})
+    const childId = hmId('alice', {path: ['projects', 'one']})
+    useResourceMock.mockImplementation((id) => ({
+      isLoading: false,
+      data: {
+        type: 'document',
+        document: {
+          metadata: {},
+          content:
+            id?.id === collectionId.id
+              ? [
+                  {
+                    block: {
+                      id: 'collection-query',
+                      type: 'Query',
+                      attributes: {query: {includes: [{space: 'alice', path: '/projects', mode: 'Children'}]}},
+                    },
+                    children: [],
+                  },
+                ]
+              : [],
+        },
+      },
+    }))
+    const editor = {topLevelBlocks: [], insertBlocks: vi.fn()}
+    const {container, root} = await renderButton({
+      locationId: childId,
+      canCreateInline: testCase.canCreateInline,
+      getEditor: () => editor,
+    })
+    try {
+      act(() => {
+        container
+          .querySelector('button')!
+          .dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, cancelable: true, button: 0}))
+      })
+      const items = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      const label = (item: HTMLElement) =>
+        document.getElementById(item.getAttribute('aria-labelledby') || '')?.textContent
+      expect(items.map(label)).toEqual(['Document', 'Collection', 'Sub document', 'Import'])
+      await act(async () => items.find((item) => label(item) === testCase.label)!.click())
+
+      if (testCase.inline) {
+        expect(createDraftMock).not.toHaveBeenCalled()
+        expect(draftActionsMock.onCreateInlineDraft).toHaveBeenCalledWith(childId, {
+          metadata: {},
+          initialContent: undefined,
+        })
+        expect(editor.insertBlocks).toHaveBeenCalledWith(
+          [{type: 'embed', props: {draftId: 'd1', url: '', view: 'Card'}}],
+          {id: ''},
+          'before',
+        )
+      } else {
+        expect(draftActionsMock.onCreateInlineDraft).not.toHaveBeenCalled()
+        expect(createDraftMock).toHaveBeenCalledWith({
+          initialMetadata: {},
+          location: {locationUid: 'alice', locationPath: testCase.destinationPath},
+        })
+      }
     } finally {
       cleanup(root, container)
     }

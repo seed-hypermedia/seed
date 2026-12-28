@@ -20,7 +20,7 @@ vi.mock('../app-trpc', () => ({
     procedure: {
       input: vi.fn().mockReturnThis(),
       query: vi.fn().mockReturnThis(),
-      mutation: vi.fn().mockReturnThis(),
+      mutation: (handler: unknown) => handler,
       subscription: vi.fn().mockReturnThis(),
     },
     router: vi.fn((routes: any) => routes),
@@ -408,6 +408,27 @@ describe('activity event processing', () => {
   })
 
   describe('activity monitor startup', () => {
+    it('rediscovers the original link after sign-in and refreshes it even without an activity event', async () => {
+      const {syncApi} = await loadModule()
+      const {hmId} = await import('@shm/shared/utils/entity-id-url')
+      const {Code, ConnectError} = await import('@connectrpc/connect')
+      const grpcClient = await getGrpcClientMock()
+      grpcClient.entities.discoverEntity.mockResolvedValue({version: 'v1'})
+      grpcClient.resources.getResource.mockRejectedValue(new ConnectError('not found', Code.NotFound))
+      const input = hmId('z6MkOwner', {path: ['notes', 'doc'], version: 'v1'})
+      expect(await (syncApi.rediscover as any)({input})).toBe(false)
+      expect(grpcClient.entities.discoverEntity).toHaveBeenCalledWith({
+        id: 'hm://z6MkOwner/notes/doc/**',
+        version: 'v1',
+        refresh: true,
+      })
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ENTITY, input.id])
+      appInvalidateQueriesMock.mockClear()
+      grpcClient.resources.getResource.mockRejectedValue(new ConnectError('Offline', Code.Unavailable))
+      expect(await (syncApi.rediscover as any)({input})).toBe(false)
+      expect(appInvalidateQueriesMock).not.toHaveBeenCalled()
+    })
+
     it('uses profile discovery ids for profile-scoped subscriptions', async () => {
       vi.useFakeTimers()
       const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)

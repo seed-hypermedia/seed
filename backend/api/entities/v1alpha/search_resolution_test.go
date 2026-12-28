@@ -294,7 +294,7 @@ func TestSearchEntitiesRepublishResolvesTarget(t *testing.T) {
 		Space:     alice.Principal(),
 		Path:      "/guide",
 		Republish: true,
-	}, clock.next())
+	}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, republish))
 

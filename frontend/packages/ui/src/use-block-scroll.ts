@@ -1,3 +1,4 @@
+import type {BlockRange} from '@seed-hypermedia/client/hm-types'
 import {useCallback, useEffect, useLayoutEffect, useRef} from 'react'
 import {toast} from './toast'
 
@@ -14,6 +15,8 @@ export type BlockScrollOptions = {
   navigationKey?: unknown
   /** False only after the source content has loaded and the block is absent. */
   blockExists?: boolean
+  /** Text fragment within the source block, resolved by the editor's highlight plugin. */
+  blockRange?: BlockRange | null
 }
 
 // Breathing room above the target block. Nothing is pinned over the scroll
@@ -85,6 +88,29 @@ function scrollContainerToElement(
   scrollContainer.scrollTo({top: scrollTop, behavior})
 }
 
+function scrollElementToPosition(
+  element: HTMLElement,
+  behavior: ScrollBehavior | undefined,
+  block: ScrollLogicalPosition | undefined,
+) {
+  const scrollContainer = findOverflowContainer(element, true)
+  if (scrollContainer) {
+    scrollContainerToElement(scrollContainer, element, behavior)
+  } else if (block === 'start') {
+    scrollWindowToElement(element, behavior)
+  } else {
+    element.scrollIntoView({behavior, block})
+  }
+}
+
+/** Scrolls to a block shown inside an embed, or to the embed itself while that block is not on the page. */
+export function scrollToEmbeddedBlock(embedBlockId: string, blockId: string) {
+  const embed = findSourceBlock(embedBlockId)
+  if (!embed) return
+  const embedded = Array.from(embed.querySelectorAll<HTMLElement>('[id]')).find((element) => element.id === blockId)
+  scrollElementToPosition(embedded ?? embed, 'smooth', 'start')
+}
+
 const defaultOptions: BlockScrollOptions = {
   block: 'start',
   behavior: 'smooth',
@@ -111,7 +137,8 @@ const defaultOptions: BlockScrollOptions = {
  * }
  */
 export function useBlockScroll(blockRef: string | null | undefined, options: BlockScrollOptions = {}) {
-  const {block, behavior, navigationKey, blockExists} = {...defaultOptions, ...options}
+  const {block, behavior, navigationKey, blockExists, blockRange} = {...defaultOptions, ...options}
+  const rangeKey = blockRange && 'start' in blockRange ? `${blockRange.start}:${blockRange.end}` : null
   const lastScrolledBlockRef = useRef<string | null>(null)
 
   // Scroll to blockRef when it changes via URL (e.g., clicking embed in panel, initial load)
@@ -138,8 +165,18 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
     }
 
     const scrollToElement = () => {
-      const element = findSourceBlock(blockRef)
-      if (!element) return false
+      const sourceBlock = findSourceBlock(blockRef)
+      if (!sourceBlock) return false
+      // BlockHighlightPlugin marks the resolved range, including empty ranges.
+      // Wait for that exact range so a previous highlight cannot win a navigation
+      // race. Citation highlights share the visual class but not this marker.
+      if (rangeKey && sourceBlock.dataset.blockRange !== rangeKey) return false
+      const fragment =
+        rangeKey &&
+        Array.from(sourceBlock.querySelectorAll<HTMLElement>('[data-range-focus="true"]')).find(
+          (element) => !element.closest('[data-content-type="embed"]'),
+        )
+      const element = fragment || sourceBlock
 
       if (resizeObserver && resizeObservedElement !== element) {
         resizeObservedElement = element
@@ -181,30 +218,21 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
     mutationObserver = new MutationObserver(attemptScroll)
     if (typeof ResizeObserver !== 'undefined') resizeObserver = new ResizeObserver(attemptScroll)
     const rafId = requestAnimationFrame(() => {
-      if (!scrollToElement()) mutationObserver?.observe(document.body, {childList: true, subtree: true})
+      if (scrollToElement()) disconnectObservers()
+      else mutationObserver?.observe(document.body, {childList: true, subtree: true, attributes: true})
     })
     return () => {
       cancelAnimationFrame(rafId)
       disconnectObservers()
     }
-  }, [blockRef, behavior, block, navigationKey, blockExists])
+  }, [blockRef, rangeKey, behavior, block, navigationKey, blockExists])
 
   // Call this when manually scrolling to prevent double-scroll from effect
   const scrollToBlock = useCallback(
     (blockId: string) => {
       lastScrolledBlockRef.current = blockId
       const element = findSourceBlock(blockId)
-      if (!element) return
-
-      const scrollContainer = findOverflowContainer(element, true)
-
-      if (scrollContainer) {
-        scrollContainerToElement(scrollContainer, element, behavior)
-      } else if (block === 'start') {
-        scrollWindowToElement(element, behavior)
-      } else {
-        element.scrollIntoView({behavior, block})
-      }
+      if (element) scrollElementToPosition(element, behavior, block)
     },
     [behavior, block],
   )

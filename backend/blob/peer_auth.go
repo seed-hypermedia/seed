@@ -20,12 +20,15 @@ const (
 type peerAuthStore struct {
 	mu    sync.Mutex
 	peers map[peer.ID]map[core.PrincipalUnsafeString]*Capability
+	// Outbound sign-ins never grant the remote peer any rights here.
+	siteSignIns map[peer.ID]*bool
 }
 
 // newPeerAuthStore creates a new authentication manager.
 func newPeerAuthStore() *peerAuthStore {
 	return &peerAuthStore{
-		peers: make(map[peer.ID]map[core.PrincipalUnsafeString]*Capability),
+		peers:       make(map[peer.ID]map[core.PrincipalUnsafeString]*Capability),
+		siteSignIns: make(map[peer.ID]*bool),
 	}
 }
 
@@ -68,6 +71,7 @@ func (am *peerAuthStore) clearPeer(pid peer.ID) {
 	am.mu.Lock()
 	defer am.mu.Unlock()
 	delete(am.peers, pid)
+	delete(am.siteSignIns, pid)
 }
 
 // isAuthenticated checks if a peer has authenticated with a specific account.

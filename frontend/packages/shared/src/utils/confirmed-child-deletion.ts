@@ -105,7 +105,7 @@ export async function inspectChildDeletions(
     }
   }
   if (content) {
-    const remaining = await resolveDirectDocumentReferences(content)
+    const remaining = await resolveDirectDocumentReferences(content, parentId)
     for (const id of await resolveReferenceTargets(client, remaining.ids)) candidates.delete(id.id)
   }
   for (const childId of Array.from(candidates.values())) {
@@ -156,7 +156,7 @@ export async function validateConfirmedChildDeletions(
   client: Pick<UniversalClient, 'request'>,
   input: {parentId: UnpackedHypermediaId; content: HMBlockNode[]; confirmations: ConfirmedChildDeletion[]},
 ): Promise<void> {
-  const references = await resolveDirectDocumentReferences(input.content)
+  const references = await resolveDirectDocumentReferences(input.content, input.parentId)
   if (references.unresolved.length)
     throw new Error('Confirmation required: unresolved external reference must be reviewed manually')
   for (const confirmation of input.confirmations) {
@@ -344,10 +344,11 @@ export async function reviewConfirmedChildDeletion(
 /** Resolves authored references at the I/O boundary; unknown web links remain explicit instead of implying absence. */
 export async function resolveDirectDocumentReferences(
   content: HMBlockNode[],
+  queryContainer?: UnpackedHypermediaId,
 ): Promise<{ids: UnpackedHypermediaId[]; unresolved: string[]}> {
   const ids = new Map<string, UnpackedHypermediaId>()
   const unresolved: string[] = []
-  for (const link of Array.from(new Set(getDocumentReferenceLinks(content)))) {
+  for (const link of Array.from(new Set(getDocumentReferenceLinks(content, queryContainer)))) {
     let id = unpackHmId(link)
     if (!id && /^https?:\/\//.test(link)) {
       try {

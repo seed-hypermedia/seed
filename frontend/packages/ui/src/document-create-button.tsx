@@ -1,24 +1,54 @@
-import {Blocks, Bot, ChevronDown, FilePlus2, FolderPlus, Grid3X3, Import, Plus, Wrench} from 'lucide-react'
-import type {ReactNode} from 'react'
+import {ChevronDown, FileText, FolderPlus, Grid3X3, Plus, Upload} from 'lucide-react'
+import {type ReactNode, useId} from 'react'
 import {Button} from './button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './components/dropdown-menu'
 
-/** Split-button presentation for contextual document creation. */
+type CreationOption = {
+  key: string
+  label: string
+  description: string
+  icon: ReactNode
+  onSelect: () => void
+}
+
+function CreationMenuItem({label, description, icon, onSelect}: Omit<CreationOption, 'key'>) {
+  const labelId = useId()
+  const descriptionId = useId()
+  return (
+    <DropdownMenuItem
+      onSelect={onSelect}
+      textValue={label}
+      aria-labelledby={labelId}
+      aria-describedby={descriptionId}
+      className="[&_svg]:text-foreground items-start gap-3 px-2 py-2.5 [&_svg]:mt-0.5"
+    >
+      {icon}
+      <div className="min-w-0">
+        <div id={labelId} className="font-semibold">
+          {label}
+        </div>
+        <div id={descriptionId} className="text-muted-foreground leading-5">
+          {description}
+        </div>
+      </div>
+    </DropdownMenuItem>
+  )
+}
+
+/** Dropdown presentation for contextual document creation. */
 export function DocumentCreateButton({
   hidden = false,
   disabled = false,
   showSubdocument = false,
   importLabel = 'Import',
   onCreate,
-  onCreateAgent,
-  onCreateApp,
-  onCreateTool,
   onImport,
   options,
 }: {
@@ -27,100 +57,73 @@ export function DocumentCreateButton({
   showSubdocument?: boolean
   importLabel?: string
   onCreate: (kind: 'document' | 'collection' | 'subdocument') => void
-  /** Opens agent creation at the same destination; omitted when no app environment is available. */
-  onCreateAgent?: () => void
-  /** Opens app creation at the same destination. */
-  onCreateApp?: () => void
-  /** Opens the creation of a tool that stands on its own at the same destination. */
-  onCreateTool?: () => void
   onImport: () => void
   /**
    * Replaces the document kinds for a location that makes something else (an app makes tools):
-   * New runs the first option and the menu lists them all.
+   * the menu lists them in the supplied order.
    */
-  options?: {key: string; label: string; icon: ReactNode; onSelect: () => void}[]
+  options?: CreationOption[]
 }) {
   if (hidden) return null
-  const primary = options ? options[0]?.onSelect : () => onCreate('document')
 
   return (
-    <div className="bg-background flex items-center overflow-hidden rounded-md border shadow-xs">
-      <Button
-        variant="ghost"
-        type="button"
-        size="sm"
-        disabled={disabled || !primary}
-        aria-label="New"
-        className="h-8 gap-1.5 rounded-none pr-3 pl-2.5 has-[>svg]:pr-3 has-[>svg]:pl-2.5"
-        onClick={primary}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          type="button"
+          size="sm"
+          disabled={disabled || options?.length === 0}
+          aria-label="New"
+          className="bg-background data-[state=open]:bg-muted"
+        >
+          <Plus className="size-4" />
+          <span>New</span>
+          <ChevronDown className="size-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        collisionPadding={8}
+        className="w-84 max-w-[calc(100vw-1rem)] rounded-xl p-3 shadow-lg"
       >
-        <Plus className="size-4" />
-        <span className="hidden sm:inline">New</span>
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            type="button"
-            size="icon"
-            disabled={disabled}
-            aria-label="Choose what to create"
-            className="h-8 w-7 min-w-7 rounded-none border-l px-0 has-[>svg]:px-0"
-          >
-            <ChevronDown className="size-3.5" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          {options ? (
-            options.map((option) => (
-              <DropdownMenuItem key={option.key} onSelect={option.onSelect}>
-                {option.icon}
-                {option.label}
-              </DropdownMenuItem>
-            ))
-          ) : (
-            <>
-              <DropdownMenuItem onSelect={() => onCreate('document')}>
-                <FilePlus2 className="size-4" />
-                Document
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onCreate('collection')}>
-                <Grid3X3 className="size-4" />
-                Collection
-              </DropdownMenuItem>
-              {showSubdocument ? (
-                <DropdownMenuItem onSelect={() => onCreate('subdocument')}>
-                  <FolderPlus className="size-4" />
-                  Subdocument
-                </DropdownMenuItem>
-              ) : null}
-              {onCreateAgent ? (
-                <DropdownMenuItem onSelect={onCreateAgent}>
-                  <Bot className="size-4" />
-                  Agent
-                </DropdownMenuItem>
-              ) : null}
-              {onCreateApp ? (
-                <DropdownMenuItem onSelect={onCreateApp}>
-                  <Blocks className="size-4" />
-                  App
-                </DropdownMenuItem>
-              ) : null}
-              {onCreateTool ? (
-                <DropdownMenuItem onSelect={onCreateTool}>
-                  <Wrench className="size-4" />
-                  Tool
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onImport}>
-                <Import className="size-4" />
-                {importLabel}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        <DropdownMenuLabel className="text-muted-foreground px-2 pb-2 text-xs font-semibold tracking-wide uppercase">
+          {showSubdocument || options ? 'Create new' : 'In this document'}
+        </DropdownMenuLabel>
+        {options ? (
+          options.map(({key, ...option}) => <CreationMenuItem key={key} {...option} />)
+        ) : (
+          <>
+            <CreationMenuItem
+              label="Document"
+              description="A document that can have children documents"
+              icon={<FileText className="size-4" />}
+              onSelect={() => onCreate('document')}
+            />
+            <CreationMenuItem
+              label="Collection"
+              description="Many documents, shown as table, list or cards"
+              icon={<Grid3X3 className="size-4" />}
+              onSelect={() => onCreate('collection')}
+            />
+            {showSubdocument ? (
+              <CreationMenuItem
+                label="Sub document"
+                description="A child document inside this document"
+                icon={<FolderPlus className="size-4" />}
+                onSelect={() => onCreate('subdocument')}
+              />
+            ) : null}
+            <DropdownMenuSeparator className="mx-0 my-2" />
+            <CreationMenuItem
+              label={importLabel}
+              description="Bring in documents you already have"
+              icon={<Upload className="size-4" />}
+              onSelect={onImport}
+            />
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

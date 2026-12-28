@@ -1,10 +1,4 @@
-import {
-  HMDocument,
-  HMMetadata,
-  HMResourceFetchResult,
-  HMResourceVisibility,
-  UnpackedHypermediaId,
-} from '@seed-hypermedia/client/hm-types'
+import {HMDocument, HMMetadata, HMResourceVisibility, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getMetadataName, NavRoute, SearchResult, useValidatedWebRouteLink} from '@shm/shared'
 import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import React, {useEffect, useMemo, useRef, useState} from 'react'
@@ -76,7 +70,6 @@ export function SiteHeader({
   document,
   draftMetadata,
   siteHomeDocument,
-  embeds,
   onBlockFocus,
   onShowMobileMenu,
   hideSiteBarClassName,
@@ -98,7 +91,6 @@ export function SiteHeader({
   document?: HMDocument | undefined
   draftMetadata?: HMMetadata
   siteHomeDocument?: HMDocument | null
-  embeds?: HMResourceFetchResult[]
   onBlockFocus?: (blockId: string) => void
   onShowMobileMenu?: (isOpen: boolean) => void
   hideSiteBarClassName?: AutoHideSiteHeaderClassName
@@ -315,13 +307,10 @@ export function SiteHeader({
                     <Separator />
                     <div className="mt-2.5 mb-4 px-1">
                       <MobileMenuOutline
-                        onActivateBlock={(blockId) => {
-                          setIsMobileMenuOpen(false)
-                          onBlockFocus?.(blockId)
-                        }}
+                        onActivateBlock={(blockId) => onBlockFocus?.(blockId)}
+                        onCloseNav={() => setIsMobileMenuOpen(false)}
                         document={document}
                         docId={docId}
-                        embeds={embeds}
                       />
                     </div>
                   </>
@@ -369,19 +358,25 @@ function ExternalLinkMark() {
 
 function MobileMenuOutline({
   onActivateBlock,
+  onCloseNav,
   document,
   docId,
-  embeds,
 }: {
   onActivateBlock: (blockId: string) => void
+  onCloseNav: () => void
   document: HMDocument
   docId: UnpackedHypermediaId
-  embeds?: HMResourceFetchResult[]
 }) {
-  const outline = useNodesOutline(document, docId, embeds)
+  const outline = useNodesOutline(document.content, docId)
 
   return (
-    <DocumentOutline onActivateBlock={onActivateBlock} outline={outline} id={docId} activeBlockId={docId.blockRef} />
+    <DocumentOutline
+      onActivateBlock={onActivateBlock}
+      onCloseNav={onCloseNav}
+      outline={outline}
+      id={docId}
+      activeBlockId={docId.blockRef}
+    />
   )
 }
 

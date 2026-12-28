@@ -55,6 +55,7 @@ import {hmBlockSchema, HMBlockSchema} from './schema'
 import {getSlashMenuItems} from './slash-menu-items'
 import {useBlockBorderDebug} from './use-block-border-debug'
 import {useBlockHighlight} from './use-block-highlight'
+import {isMobileDevice} from './use-mobile'
 import {useReadOnlyClickToEdit} from './use-readonly-click-to-edit'
 import {selectAllEditorContent} from './utils'
 
@@ -139,7 +140,16 @@ function removeDeletedDocumentEmbedsFromEditorBlocks(
 
 // Home is where members land, so its empty editor names the kinds of content it can hold.
 const HOME_EDITOR_PLACEHOLDER = 'Write, or press + / type / to add images, videos, a document or an embed'
-const homeEditorStyle = {'--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER)} as CSSProperties
+// Tip shown next to the inline + insert button on a focused empty block (see Block.module.css).
+const INSERT_TIP = 'Write, press + or type / to insert, @ to mention, or paste a link'
+const homeEditorStyle = {
+  '--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER),
+  '--hm-editor-insert-tip': JSON.stringify(HOME_EDITOR_PLACEHOLDER),
+} as CSSProperties
+const documentEditorStyle = {
+  '--hm-editor-placeholder': JSON.stringify(INSERT_TIP),
+  '--hm-editor-insert-tip': JSON.stringify(INSERT_TIP),
+} as CSSProperties
 
 export function DocumentEditor({
   blocks,
@@ -360,7 +370,8 @@ export function DocumentEditor({
             addKeyboardShortcuts() {
               return {
                 'Mod-k': ({editor}) => {
-                  if (!editor.isEditable) return false
+                  // The shared hyperlink plugin handles desktop documents and comments.
+                  if (!isMobileDevice() || !editor.isEditable) return false
                   const view = editor.view
                   const linkType = view.state.schema.marks.link
                   if (!linkType) return false
@@ -640,7 +651,7 @@ export function DocumentEditor({
   useBlockBorderDebug()
 
   // Scroll-to-block highlight when focusBlockId / focusBlockRange changes
-  useBlockHighlight({editor, focusBlockId, focusBlockRange})
+  useBlockHighlight({editor, focusBlockId, focusBlockRange, navigationKey: resourceId})
 
   useEffect(() => {
     const view = editor._tiptapEditor?.view
@@ -727,7 +738,7 @@ export function DocumentEditor({
         <BlockNoteView
           editor={editor}
           className="hm-prose draft-editor"
-          style={isHome ? homeEditorStyle : undefined}
+          style={isHome ? homeEditorStyle : documentEditorStyle}
           data-highlight-resource={resourceId.id}
           data-publish-shortcut="allow"
         >
@@ -744,13 +755,7 @@ export function DocumentEditor({
                 siteUid={resourceId.uid}
                 documentId={resourceId}
               />
-              <HyperlinkToolbarPositioner
-                // @ts-expect-error
-                hyperlinkToolbar={HypermediaLinkPreview}
-                editor={editor}
-                // @ts-expect-error
-                openUrl={openUrl}
-              />
+              <HyperlinkToolbarPositioner hyperlinkToolbar={HypermediaLinkPreview} editor={editor} openUrl={openUrl} />
             </>
           )}
 
@@ -760,9 +765,6 @@ export function DocumentEditor({
             <BlockHoverActionsPositioner
               editor={editor}
               isBlockReferenceable={hoverActionAlwaysReferenceable}
-              getCommentCount={(blockId) => blockCitations?.[blockId]?.comments}
-              getCitationCount={(blockId) => blockCitations?.[blockId]?.citations}
-              onOpenCitations={onBlockCitationClick}
               onCopyBlockLink={fragmentActionsValue?.onCopyBlockLink}
               onStartComment={fragmentActionsValue?.onCommentOnBlock}
             />
@@ -788,7 +790,7 @@ export function DocumentEditor({
           <SupernumbersController
             editor={editor}
             data={blockCitations ?? null}
-            onSupernumberClick={onBlockCitationClick ? (blockId) => onBlockCitationClick(blockId) : undefined}
+            onSupernumberClick={onBlockCitationClick}
           />
           <FullBlockSelectionObserver editor={editor} onBlocksFullSelected={onBlocksFullSelected} />
         </BlockNoteView>

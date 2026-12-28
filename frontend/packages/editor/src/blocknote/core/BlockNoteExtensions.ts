@@ -157,6 +157,7 @@ export const getBlockNoteExtensions = <BSchema extends HMBlockSchema>(opts: {
         hasAnchorClass: blockStyles.hasAnchor,
         isFilterClass: blockStyles.isFilter,
         emptyGridCellClass: blockStyles.isEmptyGridCell,
+        currentEmptyBlockClass: blockStyles.isCurrentEmptyBlock,
         includeChildren: true,
         showOnlyCurrent: false,
       }),

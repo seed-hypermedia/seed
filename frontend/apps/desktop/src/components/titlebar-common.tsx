@@ -57,7 +57,6 @@ import {
   useAgentSession,
   useLocalAgentServerUrl,
 } from '@shm/ui/agents/models'
-import {useAdoptLegacyAgents} from '@shm/ui/agents/adopt-agents'
 import {ASSISTANT_TOGGLE_LABEL, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
 import {Button} from '@shm/ui/button'
 import {
@@ -83,7 +82,6 @@ import {cn} from '@shm/ui/utils'
 import {
   Bell,
   Bot,
-  Bookmark,
   ContactRound,
   Globe,
   KeyRound,
@@ -104,8 +102,7 @@ import {
   User,
 } from 'lucide-react'
 import {ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react'
-import {BookmarkButton} from './bookmarking'
-import {useBookmarksPanel} from './bookmarks-panel'
+import {PinButton} from './pinning'
 import {useCreateSpaceDialog} from './create-space-dialog'
 import {CopyReferenceButton} from './copy-reference-button'
 import {useCreateIdentityDialog, useDesktopAuthDialog} from './desktop-auth-dialog'
@@ -185,6 +182,7 @@ export function AccountProfileButton() {
   const vaultEmail = useVaultEmail({enabled: remoteVaultConnected})
   const createSpaceDialog = useCreateSpaceDialog()
   const accountHome = useResource(accountUid ? hmId(accountUid) : undefined)
+  const accountSiteUrl = useAccount(accountUid).data?.metadata?.siteUrl
   const canLogOut = vaultStatus.data?.backendMode === VaultBackendMode.REMOTE
   const [menuOpen, setMenuOpen] = useState(false)
   const requestedSyncForMenuOpen = useRef(false)
@@ -392,7 +390,6 @@ export function AccountProfileButton() {
                   onSelect={() => {
                     setMenuOpen(false)
                     setSelectedIdentity?.(option.id.uid)
-                    navigate({key: 'document', id: hmId(option.id.uid)})
                   }}
                 >
                   <AccountAvatar id={option.id} name={option.metadata?.name} icon={option.metadata?.icon} size={24} />
@@ -472,9 +469,7 @@ export function AccountProfileButton() {
             >
               <Globe className="size-5" />
               <span className="truncate">
-                {accountHome.data.document.metadata.siteUrl
-                  ? getUrlHostname(accountHome.data.document.metadata.siteUrl)
-                  : getSpaceName(accountHome.data.document.metadata)}
+                {accountSiteUrl ? getUrlHostname(accountSiteUrl) : getSpaceName(accountHome.data.document.metadata)}
               </span>
             </DropdownMenuItem>
           ) : (
@@ -521,7 +516,7 @@ export function AccountProfileButton() {
 
 /**
  * Title bar toggle for the assistant chat panel. Opening it restores the most recently used
- * agent/session (the panel resolves that itself). Styled like the bookmarks button while open.
+ * agent/session (the panel resolves that itself). Styled like the other accessory-panel buttons while open.
  */
 function AssistantChatButton() {
   const toggle = useAssistantPanelToggle()
@@ -530,9 +525,6 @@ function AssistantChatButton() {
   // start from now.
   const agentServerUrls = useAgentServerUrls()
   useAgentReadBaseline(agentServerUrls.data, agentsAccountUid)
-  // Agents from before agents were documents get a document in the account's own space, in the
-  // background. This button is in every window, so this is where that runs.
-  useAdoptLegacyAgents(agentsAccountUid)
   if (!toggle) return null
   const isActive = toggle.isOpen
   return (
@@ -555,29 +547,6 @@ function AssistantChatButton() {
   )
 }
 
-/** Space header toggle for the global bookmarks side panel. */
-export function BookmarksButton() {
-  const bookmarksPanel = useBookmarksPanel()
-  const isActive = bookmarksPanel.isOpen
-  return (
-    <Tooltip content="Bookmarks" asChild>
-      <Button
-        variant="ghost"
-        className={cn(
-          'window-no-drag relative h-8 w-8 rounded-full border p-0',
-          isActive
-            ? 'border-black/15 bg-black/10 shadow-xs hover:border-black/20 hover:bg-black/15 dark:border-white/15 dark:bg-white/10 dark:hover:border-white/20 dark:hover:bg-white/15'
-            : 'border-transparent',
-        )}
-        aria-label="Bookmarks"
-        aria-pressed={isActive}
-        onClick={isActive ? bookmarksPanel.close : bookmarksPanel.open}
-      >
-        <Bookmark className="size-4" />
-      </Button>
-    </Tooltip>
-  )
-}
 export function PageActionButtons() {
   return (
     <TitlebarSection>
@@ -587,12 +556,11 @@ export function PageActionButtons() {
   )
 }
 
-/** The space's own tools in its header: Agents, Bookmarks, the Activity bell, and the owner's settings gear. */
+/** The space's own tools in its header: Agents, the Activity bell, and the owner's settings gear. */
 export function SpaceHeaderTools() {
   return (
     <div className="flex items-center gap-1">
       <AssistantChatButton />
-      <BookmarksButton />
       <NotificationButton />
       <SpaceSettingsGear />
     </div>
@@ -752,8 +720,6 @@ function getRouteLabel(route: NavRoute): string | null {
       return 'Drafts'
     case 'contacts':
       return 'Contacts'
-    case 'bookmarks':
-      return 'Bookmarks'
     case 'settings':
       return 'Settings'
     case 'api-inspector':
@@ -845,6 +811,7 @@ function SchemaOmnibarToken({cid}: {cid?: string}) {
 function useCurrentRouteUrl(): {
   displayUrl: string | null
   copyableUrl: string | null
+  routePinVersion: string | null
 } {
   const route = useNavRoute()
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
@@ -860,7 +827,7 @@ function useCurrentRouteUrl(): {
     route.key === 'agent-session' ? route.sessionId : undefined,
   )
 
-  // Get account entity to check for siteUrl
+  // Get the account to check for its siteUrl
   const routeId = getRouteId(route)
 
   // Resolve draft (if any) attached to this route. `useExistingDraft` matches
@@ -871,9 +838,8 @@ function useCurrentRouteUrl(): {
 
   // Resolve uid for siteUrl lookup: route > draft fields
   const lookupUid = routeId?.uid || draft?.editUid || draft?.locationUid
-  const accountEntity = useResource(lookupUid ? hmId(lookupUid) : null)
-  const entitySiteUrl = accountEntity.data?.type === 'document' ? accountEntity.data.document?.metadata?.siteUrl : null
-  // Entity metadata is authoritative; otherwise consider the hostname from the current route.
+  const entitySiteUrl = useAccount(lookupUid).data?.metadata?.siteUrl || null
+  // The account's site is authoritative; otherwise consider the hostname from the current route.
   const candidateSiteUrl = entitySiteUrl || routeId?.hostname || null
   const candidateSiteHostname = getUrlHostname(candidateSiteUrl)
   const shouldValidateSiteUrl = !!candidateSiteHostname && !!lookupUid
@@ -896,6 +862,7 @@ function useCurrentRouteUrl(): {
   // whether a published document actually exists at this path — anything other
   // than `'document'` means the URL must not be copyable yet.
   const routeResource = useResource(routeId)
+  const routePinVersion = routeResource.data?.type === 'document' ? routeResource.data.document.version : null
   const hasPublishedResource = routeResource.data?.type === 'document'
 
   // Location-only draft (no `editUid`) = unpublished new doc. We use this even
@@ -905,7 +872,7 @@ function useCurrentRouteUrl(): {
 
   const draftTitle = draft?.metadata?.name
 
-  return useMemo(() => {
+  const urls = useMemo(() => {
     if (route.key === 'web') return {displayUrl: route.url, copyableUrl: route.url}
     if (route.key === 'draft') {
       const hostname = validatedSiteUrl || gwUrl
@@ -1022,6 +989,8 @@ function useCurrentRouteUrl(): {
     agentSession.data,
     isLocalAgentsRoute,
   ])
+
+  return {...urls, routePinVersion}
 }
 
 /**
@@ -1141,7 +1110,7 @@ export function Omnibar() {
   const {experiments} = useUniversalAppContext()
   const {externalOpen} = useAppContext()
   const navigate = useNavigate()
-  const {displayUrl, copyableUrl} = useCurrentRouteUrl()
+  const {displayUrl, copyableUrl, routePinVersion} = useCurrentRouteUrl()
   const localAgentServerUrl = useLocalAgentServerUrl()
   // Mirrors useCurrentRouteUrl: these routes yield no URL, so the idle bar shows a token instead.
   const isLocalAgentsRoute = isLocalAgentServer(agentRouteServerUrl(route) || '', localAgentServerUrl.data)
@@ -1316,7 +1285,7 @@ export function Omnibar() {
         </div>
         {routeId ? (
           <div className="mr-1 flex shrink-0 items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
-            <BookmarkButton id={routeId} className="size-6 min-w-6" />
+            <PinButton id={routeId} version={routePinVersion} className="size-6 min-w-6" />
             {/* Hide copy-reference when
                 the doc's URL isn't shareable */}
             {!isUnsharable && (

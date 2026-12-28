@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"seed/backend/util/sqlite/sqlitex"
+	"seed/backend/util/syncperf"
 
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/stretchr/testify/require"
@@ -195,6 +196,87 @@ func TestPerfDebugFollowStopsForNewerCapture(t *testing.T) {
 
 	require.NoError(t, <-done)
 	require.Contains(t, zipNames(t, first.path), "timeline.txt")
+}
+
+// TestPerfDebugAppFiles checks that what the desktop app recorded ends up in
+// the capture, whatever state its directory is in.
+func TestPerfDebugAppFiles(t *testing.T) {
+	rec := newPerfDebugRecorder(t.TempDir(), zap.NewNop())
+	rec.profileFor = time.Millisecond
+	rec.writeSQLite = func(io.Writer) error { return nil }
+	rec.followEvery = time.Millisecond
+	rec.followSteps = perfDebugLaterProfile
+	rec.maxApp = 1000
+
+	when := time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC)
+	ep := sqlitex.PerfDebugEvent{When: when, DetailUntil: when}
+	dir, err := rec.makeAppDir(ep)
+	require.NoError(t, err)
+
+	secret := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(secret, []byte("secret"), 0o600))
+	require.NoError(t, os.Symlink(secret, filepath.Join(dir, "link.json")))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte("{}"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "trace.json.gz"), []byte("compressed"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "half.json.gz.tmp"), []byte("half"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "huge.json.gz"), make([]byte, 1001), 0o600))
+
+	c, err := rec.capture(t.Context(), ep)
+	require.NoError(t, err)
+	require.Equal(t, "compressed", readZipFile(t, c.path, "app/trace.json.gz"))
+	require.Contains(t, readZipFile(t, c.path, "app/left-out.txt"), "huge.json.gz: too large, 1001 bytes")
+
+	names := zipNames(t, c.path)
+	require.Contains(t, names, "app/manifest.json")
+	require.NotContains(t, names, "app/half.json.gz.tmp", "a file the app is still writing")
+	require.NotContains(t, names, "app/huge.json.gz")
+	require.NotContains(t, names, "app/link.json", "only plain files")
+
+	for _, name := range []string{"cpu-2.pprof", "allocs-start.pprof", "allocs-window.pprof", "syncs.txt"} {
+		require.Positive(t, names[name], name)
+	}
+
+	require.Contains(t, readZipFile(t, c.path, "metrics-start.txt"), "go_goroutines")
+	require.Contains(t, readZipFile(t, c.path, "metrics-window.txt"), "go_goroutines")
+	require.Contains(t, names, "sqlite-start.html")
+
+	// The app goes on after the detail window.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "timeline.txt"), []byte("later"), 0o600))
+	require.NoError(t, rec.follow(t.Context(), c))
+	require.Equal(t, "later", readZipFile(t, c.path, "app/timeline.txt"))
+	require.Positive(t, zipNames(t, c.path)["cpu-3.pprof"])
+	require.Positive(t, zipNames(t, c.path)["metrics-end.txt"])
+	require.NoDirExists(t, dir, "everything in it is in the zip")
+}
+
+// TestPerfDebugPrunesAppDirs checks that a directory left by a daemon that was
+// killed goes away, and one that may still be in use does not.
+func TestPerfDebugPrunesAppDirs(t *testing.T) {
+	rec := newPerfDebugRecorder(t.TempDir(), zap.NewNop())
+	left, err := rec.makeAppDir(sqlitex.PerfDebugEvent{When: time.Unix(0, 0)})
+	require.NoError(t, err)
+
+	inUse, err := rec.makeAppDir(sqlitex.PerfDebugEvent{When: time.Unix(5000, 0)})
+	require.NoError(t, err)
+
+	old := time.Now().Add(-perfDebugAppDirAge - time.Minute)
+	require.NoError(t, os.Chtimes(left, old, old))
+	require.NoError(t, rec.prune())
+	require.NoDirExists(t, left)
+	require.DirExists(t, inUse)
+}
+
+func TestPeerSyncReport(t *testing.T) {
+	syncperf.TakePeerSyncs()
+	syncperf.RecordPeerSync(syncperf.PeerSync{
+		Start: time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC), Peer: "peer-a", Space: "space-a", Trigger: "on screen",
+		AccessChecks: 7, AccessTime: 2500 * time.Microsecond, Total: 40 * time.Millisecond, Phase: "dial", Failed: true,
+	})
+
+	report := string(peerSyncReport())
+	require.Contains(t, report, "1 syncs; 0 more were not kept")
+	require.Regexp(t, `13:00:30\.000 +40 +2\.5 +0 +7 .*on screen +dial \(failed\) +peer-a +space-a`, report)
+	require.Contains(t, string(peerSyncReport()), "0 syncs", "rows are reported once")
 }
 
 func TestWatchPerfDebugOff(t *testing.T) {

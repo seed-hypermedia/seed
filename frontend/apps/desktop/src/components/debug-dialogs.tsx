@@ -3,7 +3,7 @@ import {hmId} from '@shm/shared'
 import {IS_PROD_DESKTOP} from '@shm/shared/constants'
 import {Button} from '@shm/ui/button'
 import {useState} from 'react'
-import {usePublishSite, useRemoveSiteDialog, useSeedHostDialog} from './publish-site'
+import {usePublishSite, useSeedHostDialog} from './publish-site'
 
 // Mock data for testing - create proper UnpackedHypermediaId
 // Using a valid-looking UID that matches the expected format
@@ -19,7 +19,6 @@ export function DebugDialogs() {
   const [showDebug, setShowDebug] = useState(false)
   const publishSiteDialog = usePublishSite()
   const seedHostDialog = useSeedHostDialog()
-  const removeSiteDialog = useRemoveSiteDialog()
 
   // Don't show in production unless explicitly enabled
   if (!showDebug) {
@@ -86,10 +85,6 @@ export function DebugDialogs() {
           >
             Seed Host Published
           </Button>
-
-          <Button size="sm" variant="outline" onClick={() => removeSiteDialog.open(MOCK_DOCUMENT_ID)}>
-            Remove Space
-          </Button>
         </div>
 
         <div className="mt-2 flex flex-col gap-1">
@@ -133,7 +128,6 @@ export function DebugDialogs() {
       {/* Render dialog contents */}
       {publishSiteDialog.content}
       {seedHostDialog.content}
-      {removeSiteDialog.content}
     </>
   )
 }

@@ -7,6 +7,7 @@ import * as blobs from '@shm/shared/blobs'
 import {unpackHmId} from '@seed-hypermedia/client'
 import * as api from './api-service'
 import * as sqlite from './sqlite'
+import {fakePreparedChange} from './prepare-change-test-server'
 
 // A new typed document starts from its schema's property defaults (hypermedia/schema/property.md).
 // The type here is the library's example/task-doc: status "todo" (required), priority 2 and
@@ -55,6 +56,11 @@ function serve(accountId: string, documents: Record<string, Record<string, unkno
       publishes.push(init?.body)
       return Response.json(serialize({cids: [VERSION]}))
     }
+    // Schema-only parents now need a Card; support preparing their ordinary document update.
+    if (text.includes('/api/ListChanges'))
+      return Response.json(serialize({changes: [{id: VERSION, deps: [], author: accountId}]}))
+    if (text.includes('/api/PrepareDocumentChange'))
+      return Response.json(serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}))
     const requested = /[?&]id=hm:\/\/[^/?&]+([^?&]*)/.exec(text)?.[1] ?? ''
     const hit = requested in documents ? requested : undefined
     const id = unpackHmId(`hm://${accountId}${hit ?? '/missing'}`)
