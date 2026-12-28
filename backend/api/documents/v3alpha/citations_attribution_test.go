@@ -937,7 +937,7 @@ func TestListCitations_RedirectOnlySourceKeepsReadableRevision(t *testing.T) {
 	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
 	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", target.iri())...)
 	destination := createCitDoc(t, srv.idx, kp, "/destination", 1, clock, citBlockOps("different", "Unrelated history")...)
-	redirect, err := blob.NewRefRedirect(kp, source.generation+1, source.genesis, kp.Principal(), source.path, blob.RedirectTarget{Space: kp.Principal(), Path: destination.path}, clock.next())
+	redirect, err := blob.NewRefRedirect(kp, source.generation+1, source.genesis, kp.Principal(), source.path, blob.RedirectTarget{Space: kp.Principal(), Path: destination.path}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, redirect))
 
