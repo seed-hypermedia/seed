@@ -170,9 +170,8 @@ const DAG_CBOR_CODEC = 0x71
 const BLAKE2B_256_CODE = 0xb220
 
 const QUERY_PARAM_SERIALIZERS = {
-  Account: (input: Extract<HMRequest, {key: 'Account'}>['input']) => ({
-    id: input,
-  }),
+  Account: (id: string) => ({id}),
+  StrictAccount: (id: string) => ({id}),
   Resource: (input: Extract<HMRequest, {key: 'Resource'}>['input']) => ({
     id: packHmId(input),
   }),

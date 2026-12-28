@@ -20,13 +20,14 @@ function readDecorationRect(editor: BlockNoteEditor<any>, decorationId: string |
   return editor.domElement.querySelector(`[data-decoration-id="${decorationId}"]`)?.getBoundingClientRect()
 }
 
+/** Document mentions track the live title and retain a published version as a fallback. */
+export function documentMentionUrl(id: UnpackedHypermediaId, version = id.version) {
+  return version ? packHmId({...id, version, latest: true}) : null
+}
+
 function insertMentionItem(editor: BlockNoteEditor<any>, item: InlineMentionsResult[number]) {
-  if (item.type === 'document' && !item.id.version) return
-  const id =
-    item.type === 'account'
-      ? hmId(item.id.uid, {path: [':profile']})
-      : hmId(item.id.uid, {path: item.id.path, version: item.id.version, latest: true})
-  editor.mentionMenu?.insertMention(packHmId(id), item.type)
+  const link = item.type === 'account' ? packHmId(hmId(item.id.uid, {path: [':profile']})) : documentMentionUrl(item.id)
+  if (link) editor.mentionMenu?.insertMention(link, item.type)
 }
 
 type MentionMenuEvent =

@@ -343,7 +343,7 @@ func (n *Node) docSpaces(ctx context.Context, docs []string) map[string]string {
 }
 
 // siteNames maps space principals to their published domain, read once per page
-// fetch from the home document's siteUrl metadata. One read query on a debug
+// fetch from each space's siteUrl (see blob.SiteURLSQL). One read query on a debug
 // page render — never on the sync path.
 func (n *Node) siteNames(ctx context.Context) map[string]string {
 	out := make(map[string]string)
@@ -353,23 +353,7 @@ func (n *Node) siteNames(ctx context.Context) map[string]string {
 	}
 	defer release()
 
-	// Same shape as qLookupLocalDomainAccount in the daemon API: the instr()
-	// pair restricts to home documents (an "hm://" IRI with no path), and the
-	// correlated subquery picks the latest generation. Deliberately mirrors that
-	// proven query rather than relying on SQLite's bare-column-with-MAX()
-	// behaviour, which is easy to get subtly wrong.
-	const q = `
-		SELECT substr(r.iri, 6) AS space, COALESCE((SELECT da.value FROM document_attributes da JOIN document_attribute_keys dak ON dak.id = da.key WHERE da.resource = dg.resource AND dak.key = 'siteUrl' AND da.kind = 's'), '') AS site_url
-		FROM document_generations dg
-		JOIN resources r ON r.id = dg.resource
-		WHERE instr(r.iri, 'hm://') = 1
-			AND instr(substr(r.iri, 6), '/') = 0
-			AND dg.generation = (
-				SELECT MAX(dg2.generation)
-				FROM document_generations dg2
-				WHERE dg2.resource = dg.resource
-			)
-	`
+	q := `SELECT spaces.id, ` + blob.SiteURLSQL + ` FROM spaces`
 	if err := sqlitex.Exec(conn, q, func(stmt *sqlite.Stmt) error {
 		if url := stmt.ColumnText(1); url != "" {
 			out[stmt.ColumnText(0)] = prettyDomain(url)

@@ -1061,9 +1061,11 @@ async function queryLines(block: ResolvableBlock, ctx: ResolveContext, home?: Qu
 
     if (!results?.results?.length) return note('query results: none')
 
+    // The local directory resolver can return every row even for a limited request.
+    const rows = limit && limit > 0 ? results.results.slice(0, limit) : results.results
     return {
       label: 'query results',
-      lines: results.results.map((doc: {metadata?: HMMetadata | null; id: UnpackedHypermediaId}) => {
+      lines: rows.map((doc: {metadata?: HMMetadata | null; id: UnpackedHypermediaId}) => {
         const name = doc.metadata?.name || doc.id.path?.join('/') || doc.id.uid
         return `- [${escapeInline(name, false, false)}](${doc.id.id})`
       }),

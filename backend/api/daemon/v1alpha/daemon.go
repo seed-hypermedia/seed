@@ -1026,6 +1026,10 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
 	}
 
+	if srv.serverMode {
+		ctx = blob.WithServerMode(ctx)
+	}
+
 	space, err := core.DecodePrincipal(in.Space)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "space is required and must be an account ID: %v", err)
@@ -1105,6 +1109,10 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 
 		if errors.Is(err, blob.ErrClaimArea) {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+
+		if errors.Is(err, blob.ErrAreaDenied) {
+			return nil, status.Error(codes.PermissionDenied, err.Error())
 		}
 
 		return nil, status.Errorf(codes.Internal, "failed to store blocks: %v", err)

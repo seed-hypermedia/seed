@@ -56,6 +56,7 @@ import {captureErrorReport} from './sentry'
 import {getDiscussionNotificationReason, getNotificationDeliveryKind} from './notification-routing'
 import type {NotificationDeliveryKind} from './notification-routing'
 import {persistNotificationsForInboxAccounts} from './notification-persistence'
+import {resolveEmbeddedCommentAuthorUids} from './embedded-comment-authors'
 import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
 import {grpcClient, requestAPI} from './notify-request'
@@ -1256,8 +1257,7 @@ async function evaluateDocUpdateForNotifications(
 ) {
   for (const sub of allSubscriptions) {
     if (sub.notifyAllMentions && refEvent.newMentions[sub.id]) {
-      const subjectAccountResult = await requestAPI('Account', sub.id)
-      const subjectAccountMeta = subjectAccountResult.type === 'account' ? subjectAccountResult.metadata : null
+      const subjectAccountMeta = await getAccountMetadata(sub.id)
       appendNotification(sub, {
         reason: 'mention',
         source: 'document',
@@ -1524,10 +1524,7 @@ async function evaluateMentionEventForNotifications(
 
   if (effectiveAuthorUid === targetAccountUid) return
 
-  let siteUrl = normalizeSiteBaseUrl(targetMeta?.siteUrl)
-  if (!siteUrl) {
-    siteUrl = await getAccountSiteUrl(sourceDocId.uid)
-  }
+  const siteUrl = await getAccountSiteUrl(sourceDocId.uid)
 
   let mentionUrl: string
   let mentionComment: HMComment | undefined
@@ -1587,8 +1584,7 @@ async function evaluateMentionEventForNotifications(
 
   for (const sub of allSubscriptions) {
     if (!sub.notifyAllMentions || sub.id !== targetAccountUid) continue
-    const subjectAccountResult = await requestAPI('Account', sub.id)
-    const subjectAccountMeta = subjectAccountResult.type === 'account' ? subjectAccountResult.metadata : null
+    const subjectAccountMeta = await getAccountMetadata(sub.id)
     await appendNotification(sub, {
       reason: 'mention',
       source: isCommentMention ? 'comment' : 'document',
@@ -1648,7 +1644,6 @@ async function evaluateNewCommentForNotifications(
   let commentAuthorUid = comment.author
   let targetMeta: HMMetadata | null = null
   let targetAuthorUids: string[] = []
-  let targetDocumentSiteUrl: string | null = null
   let targetAccountSiteUrl: string | null = null
   const targetDocId = hmId(comment.targetAccount, {
     path: entityQueryPathToHmIdPath(comment.targetPath),
@@ -1669,7 +1664,6 @@ async function evaluateNewCommentForNotifications(
     targetAuthorUids = Array.isArray(targetDocument.authors)
       ? targetDocument.authors.filter((author): author is string => typeof author === 'string' && author.length > 0)
       : []
-    targetDocumentSiteUrl = normalizeSiteBaseUrl(targetMeta?.siteUrl)
   } catch (error: any) {
     reportError(`Error getting target document for ${targetDocId.id}: ${error.message}`)
   }
@@ -1684,26 +1678,24 @@ async function evaluateNewCommentForNotifications(
     }
   }
 
-  if (!targetDocumentSiteUrl) {
-    try {
-      const targetAccountResult = await requestAPI('Account', comment.targetAccount)
-      if (targetAccountResult.type === 'account') {
-        targetAccountSiteUrl = normalizeSiteBaseUrl(targetAccountResult.metadata?.siteUrl)
-      }
-    } catch (error: any) {
-      reportError(`Error getting target account ${comment.targetAccount}: ${error.message}`)
+  try {
+    const targetAccountResult = await requestAPI('Account', comment.targetAccount)
+    if (targetAccountResult.type === 'account') {
+      targetAccountSiteUrl = normalizeSiteBaseUrl(targetAccountResult.metadata?.siteUrl)
     }
+  } catch (error: any) {
+    reportError(`Error getting target account ${comment.targetAccount}: ${error.message}`)
   }
 
   // Create comment-specific URL for comment-related notifications.
-  // Prefer the target document's siteUrl; fall back to account siteUrl.
+  // The site is the one the target space's account reports.
   // Uses domain verification to produce clean URLs on live custom domains.
   const commentIdParts = comment.id.split('/')
   const commentTSID = commentIdParts[1]
   if (!commentTSID) {
     throw new Error('Invalid comment ID format: ' + comment.id)
   }
-  const commentSiteUrl = targetDocumentSiteUrl || targetAccountSiteUrl
+  const commentSiteUrl = targetAccountSiteUrl
   const commentUrl = await buildVerifiedResourceUrl(targetDocId.uid, {
     siteUrl: commentSiteUrl,
     siteOwnerUid: comment.targetAccount,
@@ -1714,6 +1706,14 @@ async function evaluateNewCommentForNotifications(
 
   // Get all mentioned users in this comment
   const mentionedUsers = extractMentionedAccountUidsFromComment(comment)
+  // Embedding someone's comment addresses them as a mention does, so its author is notified the same way.
+  const embeddedCommentAuthors = await resolveEmbeddedCommentAuthorUids(comment.content, async (commentId) => {
+    const embeddedComment = await requestAPI('Comment', commentId)
+    if (!embeddedComment?.author) return null
+    const resolvedAuthor = await resolveNotificationAccount((uid) => requestAPI('Account', uid), embeddedComment.author)
+    return resolvedAuthor.uid
+  })
+  for (const authorUid of embeddedCommentAuthors) mentionedUsers.add(authorUid)
   const resolvedNames = await resolveContentReferenceNames(comment.content)
 
   // Get the parent comment author for reply notifications
@@ -1743,6 +1743,7 @@ async function evaluateNewCommentForNotifications(
     targetAuthorUids,
     parentCommentAuthor,
     mentionedAccountUids: Array.from(mentionedUsers),
+    embeddedCommentAuthorUids: Array.from(embeddedCommentAuthors),
     candidateSubscriptions: allSubscriptions.length,
   })
 
@@ -1774,10 +1775,7 @@ async function evaluateNewCommentForNotifications(
     })
 
     if (commentReason === 'mention' && sub.notifyAllMentions) {
-      const subjectAccountResult = await requestAPI('Account', sub.id)
-      if (subjectAccountResult.type !== 'account') {
-        throw new Error(`Error getting subject account meta for ${sub.id}`)
-      }
+      const subjectAccountMeta = await getAccountMetadata(sub.id)
       await appendNotification(sub, {
         reason: 'mention',
         source: 'comment',
@@ -1787,7 +1785,7 @@ async function evaluateNewCommentForNotifications(
         targetId: targetDocId,
         url: commentUrl,
         subjectAccountId: sub.id,
-        subjectAccountMeta: subjectAccountResult.metadata,
+        subjectAccountMeta,
         comment,
         resolvedNames,
         eventId: eventMeta.eventId,
@@ -2059,14 +2057,8 @@ async function loadRefEvent(event: PlainMessage<Event>) {
   const changedDoc = await getDocument(id)
   if (!changedDoc) return null
 
-  const documentSiteUrl = normalizeSiteBaseUrl(changedDoc.metadata?.siteUrl)
-  let accountSiteUrl: string | null = null
-  if (!documentSiteUrl) {
-    const homeAccountResult = await requestAPI('Account', id.uid)
-    accountSiteUrl =
-      homeAccountResult.type === 'account' ? normalizeSiteBaseUrl(homeAccountResult.metadata?.siteUrl) : null
-  }
-  const siteUrl = documentSiteUrl || accountSiteUrl
+  // The space's site is the one its account reports; a document's own siteUrl may be stale.
+  const siteUrl = await getAccountSiteUrl(id.uid)
 
   const openUrl = await buildVerifiedResourceUrl(id.uid, {
     siteUrl,

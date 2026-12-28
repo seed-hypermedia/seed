@@ -389,7 +389,6 @@ export function registerDocumentCommands(program: Command) {
     .option('--display-publish-time <value>', 'Display publish time (YYYY-MM-DD)')
     .option('--icon <value>', 'Document icon (ipfs:// or file:// URL)')
     .option('--cover <value>', 'Cover image (ipfs:// or file:// URL)')
-    .option('--site-url <value>', 'Site URL')
     .option('--layout <value>', 'Document layout (e.g. "Seed/Experimental/Newspaper")')
     .option('--show-outline', 'Show document outline')
     .option('--no-show-outline', 'Hide document outline')
@@ -666,7 +665,6 @@ export function registerDocumentCommands(program: Command) {
     .option('--display-publish-time <value>', 'Display publish time (YYYY-MM-DD)')
     .option('--icon <value>', 'Document icon (ipfs:// or file:// URL)')
     .option('--cover <value>', 'Cover image (ipfs:// or file:// URL)')
-    .option('--site-url <value>', 'Site URL')
     .option('--layout <value>', 'Document layout')
     .option('--show-outline', 'Show document outline')
     .option('--no-show-outline', 'Hide document outline')
@@ -1246,7 +1244,6 @@ const METADATA_KEYS: (keyof HMMetadata)[] = [
   'displayPublishTime',
   'icon',
   'cover',
-  'siteUrl',
   'layout',
   'showOutline',
   'showActivity',
@@ -1315,6 +1312,8 @@ export function mergeMetadata(
     (result as Record<string, unknown>).childAttributesSchema = options.childAttributesSchema
   if (options.metadata !== undefined)
     Object.assign(result as Record<string, unknown>, parseMetadataOption(options.metadata))
+
+  if ('siteUrl' in result) throw new Error('Set siteUrl with account profile set --site-url instead.')
 
   return result
 }

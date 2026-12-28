@@ -62,6 +62,47 @@ export function useJoinSite({siteUid}: {siteUid: string}) {
 }
 
 /**
+ * Hook for leaving a joined site. Each join can leave its own contact, so every contact that joins the site is
+ * changed: one that also follows the profile keeps following it, and any other is deleted.
+ */
+export function useLeaveSite({siteUid}: {siteUid: string}) {
+  const selectedAccountId = useSelectedAccountId()
+  const selectedAccountContacts = useSelectedAccountContacts()
+  const saveContact = useSaveContact()
+  const deleteContact = useDeleteContact()
+
+  const leaveSite = async () => {
+    if (!selectedAccountId) {
+      throw new Error('No account selected')
+    }
+    const siteContacts = selectedAccountContacts.data?.filter((c) => c.subject === siteUid && c.subscribe?.site) ?? []
+    await Promise.all(
+      siteContacts.map((contact) =>
+        contact.subscribe?.profile
+          ? saveContact.mutateAsync({
+              accountUid: selectedAccountId,
+              name: contact.name,
+              subjectUid: siteUid,
+              subscribe: {profile: true},
+              editId: contact.id,
+            })
+          : deleteContact.mutateAsync({
+              id: contact.id,
+              account: contact.account,
+              subject: contact.subject,
+              signer: contact.signer,
+            }),
+      ),
+    )
+  }
+
+  return {
+    isPending: saveContact.isPending || deleteContact.isPending,
+    leaveSite,
+  }
+}
+
+/**
  * Check if a contact has profile subscription (explicit or implicit).
  * For backwards compatibility, contacts without any subscribe field are treated as having profile=true.
  */

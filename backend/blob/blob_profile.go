@@ -302,7 +302,7 @@ func applyProfileSettings(conn *sqlite.Conn, space core.Principal, c cid.Cid, v 
 		}
 	}
 
-	return applySpaceReaders(conn, space)
+	return applySpaceReaders(conn, space, nil)
 }
 
 var qSetSpacePrivate = dqb.Str(`UPDATE spaces SET private = 1 WHERE id = ?1`)

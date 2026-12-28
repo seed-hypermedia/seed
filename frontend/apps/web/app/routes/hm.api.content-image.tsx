@@ -15,6 +15,7 @@ import {
   hmIdPathToEntityQueryPath,
   hostnameStripProtocol,
 } from '@shm/shared'
+import {loadAccount} from '@shm/shared/api-account'
 import {SeedLogo} from '@shm/ui/seed-logo'
 import {prepareHMDocument} from '@shm/shared/document-utils'
 import {readFileSync} from 'fs'
@@ -49,12 +50,15 @@ function DocumentCard({
   breadcrumbs,
   icon,
   cover,
+  siteUrl,
 }: {
   document: HMDocument
   authors: {document: HMDocument; icon: string | null; id: UnpackedHypermediaId}[]
   breadcrumbs: HMMetadataPayload[]
   icon: string | null
   cover: string | null
+  /** The site of the document's space, as its account reports it. */
+  siteUrl: string | undefined
 }) {
   const title = getDocumentTitle(document) || 'Untitled document'
   const parentNames = [...breadcrumbs]
@@ -62,7 +66,7 @@ function DocumentCard({
     .map((b) => b.metadata?.name)
     .filter(Boolean)
   const context = (parentNames.length > 4 ? [parentNames[0], '…', ...parentNames.slice(-2)] : parentNames).join(' / ')
-  const domain = document.metadata.siteUrl ? hostnameStripProtocol(document.metadata.siteUrl) : ''
+  const domain = siteUrl ? hostnameStripProtocol(siteUrl) : ''
   const titleSize = cover ? (title.length > 70 ? 52 : 64) : title.length > 100 ? 60 : title.length > 70 ? 64 : 76
   const backgroundLogoHeight = 840 * 1.3
   return (
@@ -290,6 +294,8 @@ async function loadContentImage(request: Request) {
 
   const document = prepareHMDocument(rawDoc)
   if (!document) throw new Error('Document not found')
+  const spaceAccount = await loadAccount(grpcClient, space)
+  const siteUrl = spaceAccount.type === 'account' ? spaceAccount.metadata?.siteUrl : undefined
   const authors = await Promise.all(
     (document?.authors || []).map(async (authorUid) => {
       try {
@@ -354,6 +360,7 @@ async function loadContentImage(request: Request) {
       authors={processedAuthors}
       breadcrumbs={breadcrumbs}
       cover={cover}
+      siteUrl={siteUrl}
     />
   )
 

@@ -2,6 +2,7 @@ import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {defaultProps} from './blocknote/core/extensions/Blocks/api/defaultBlocks'
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
+import {blockSizeProp} from './block-size'
 import {ButtonBlockView} from './button-view'
 import type {HMBlockSchema} from './schema'
 /**
@@ -17,6 +18,10 @@ export const ButtonBlock = createReactBlockSpec({
       default: '',
     },
     name: {
+      default: '',
+    },
+    size: blockSizeProp,
+    color: {
       default: '',
     },
     alignment: {

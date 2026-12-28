@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"seed/backend/core"
+	"seed/backend/keyline"
 	"time"
 
 	"github.com/ipfs/go-cid"
@@ -331,26 +332,8 @@ func indexComment(ictx *indexingCtx, id int64, eb Encoded[*Comment]) error {
 		extraAttrs["account"] = accountID
 	}
 
-	// A Comment needs Read over its area. Everyone reads the public and
-	// default areas, whatever the Profile says, so anyone's Comment applies
-	// there. In the private area only private members comment, with their own keys.
-	if ictx.claimArea.Kind == AreaPrivate {
-		member := v.Signer.Equal(authority)
-		if member {
-			var err error
-
-			member, err = isPrivateMember(ictx.conn, v.Space(), v.Signer)
-			if err != nil {
-				return err
-			}
-		}
-
-		if !member {
-			return stashError{
-				Reason:   stashReasonPermissionDenied,
-				Metadata: stashMetadata{DeniedSigners: []core.Principal{v.Signer}},
-			}
-		}
+	if err := ictx.claimArea.checkClaimSigner(ictx.conn, v.Signer, keyline.Read); err != nil {
+		return err
 	}
 
 	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{})

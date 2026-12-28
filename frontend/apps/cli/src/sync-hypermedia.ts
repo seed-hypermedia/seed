@@ -33,7 +33,13 @@ import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-import {createSeedClient, fileToIpfsBlobs, parseMarkdown, type HMSigner} from '@seed-hypermedia/client'
+import {
+  createSeedClient,
+  fileToIpfsBlobs,
+  parseMarkdown,
+  type HMSigner,
+  type SeedClient,
+} from '@seed-hypermedia/client'
 import {runDevLoop} from './utils/dev-loop'
 import {resolveSigningKey} from './utils/keys'
 import {createSignerFromKey} from './utils/signer'
@@ -168,10 +174,34 @@ function argValue(args: string[], flag: string): string | undefined {
   return idx >= 0 ? args[idx + 1] : undefined
 }
 
-/** Add a staging label to the home document at publication time, keeping source metadata unchanged. */
-export function publicationMetadataFor(serverUrl: string): ImportOptions['metadataFor'] {
-  if (new URL(serverUrl).hostname !== 'staging.hyper.media') return undefined
-  return (file, metadata) => (file === 'index.md' ? {...metadata, name: `${metadata.name} [STAGING]`} : metadata)
+/**
+ * The web address of the site `serverUrl` serves, when the space it serves is `account`; null for any
+ * other server (a gateway reached for a space it does not serve, a local dev site). Asked of the
+ * server on every push, so a space is never given the address of a site that serves another space.
+ */
+export async function registeredSiteUrl(
+  client: Pick<SeedClient, 'request'>,
+  serverUrl: string,
+  account: string,
+): Promise<string | null> {
+  const {hostname, origin} = new URL(serverUrl)
+  const info = await client.request('GetDomain', {domain: hostname}).catch(() => null)
+  return info?.registeredAccountUid === account ? origin : null
+}
+
+/**
+ * The home document's metadata as it is published to one server, keeping the source unchanged: the
+ * `siteUrl` of the site that serves the space (which is what lets an app show `hyper.media/tool`
+ * rather than the gateway form of the address), and a staging label on the staging site. A `siteUrl`
+ * in the source is dropped: the folder never names the site it publishes to.
+ */
+export function publicationMetadataFor(serverUrl: string, siteUrl?: string | null): ImportOptions['metadataFor'] {
+  const staging = new URL(serverUrl).hostname === 'staging.hyper.media'
+  return (file, metadata) => {
+    if (file !== 'index.md') return metadata
+    const {siteUrl: _source, ...rest} = metadata
+    return {...rest, ...(staging ? {name: `${metadata.name} [STAGING]`} : {}), ...(siteUrl ? {siteUrl} : {})}
+  }
 }
 
 /** Publish the schema and icon blobs, then import hypermedia/ into `account` on `client`. */
@@ -187,6 +217,8 @@ async function pushTo(serverUrl: string, signer: HMSigner, account: string, dryR
     for (const blob of blobs) await client.putBlob(blob, {space: account, area: 'default'})
     console.log('  done.\n')
   }
+  const siteUrl = await registeredSiteUrl(client, serverUrl, account)
+  console.log(siteUrl ? `Site:    ${siteUrl}\n` : `Site:    ${serverUrl} does not serve this space; no siteUrl is set.\n`)
   const result = await importSpace({
     client,
     signer,
@@ -194,7 +226,7 @@ async function pushTo(serverUrl: string, signer: HMSigner, account: string, dryR
     dir: SCHEMAS_DIR,
     layout,
     dryRun,
-    metadataFor: publicationMetadataFor(serverUrl),
+    metadataFor: publicationMetadataFor(serverUrl, siteUrl),
     movedFromFor: movedDocsPaths,
     log: (line) => console.log('  ' + line),
   })

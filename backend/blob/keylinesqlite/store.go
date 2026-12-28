@@ -124,6 +124,7 @@ var (
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
 	sqliteReplaceDelegation = dqb.Str(`UPDATE keyline_delegations SET issuer = ?, audience = ?, subject = ?, power = ?
 		WHERE id = ? AND blob_id IS NULL`)
+	sqliteDeleteImplied    = dqb.Str(`DELETE FROM keyline_delegations WHERE id = ? AND blob_id IS NULL`)
 	sqliteInsertRevocation = dqb.Str(`INSERT INTO keyline_revocations(id, issuer, target, blob_id)
 		VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
 	sqliteHasRevocations = dqb.Str(`SELECT EXISTS (SELECT 1 FROM keyline_revocations)`)
@@ -137,15 +138,14 @@ var (
 	sqliteDeleteEdge = dqb.Str(`DELETE FROM keyline_edges
 		WHERE subject = (SELECT id FROM keyline_nodes WHERE name = ?)
 		AND audience = (SELECT id FROM keyline_nodes WHERE name = ?)`)
-	// Subjects whose delegations may lead to any of the named nodes, themselves
-	// included when they have delegations.
+	// Include the named nodes even if their last implied grant just disappeared:
+	// their old edges still need clearing.
 	sqliteSubjectsReaching = dqb.Str(`WITH RECURSIVE backward(n) AS (
 			SELECT id FROM keyline_nodes WHERE name IN (SELECT value FROM json_each(?))
 			UNION
 			SELECT d.subject FROM keyline_delegations AS d JOIN backward AS b ON d.audience = b.n
 		)
-		SELECT name FROM keyline_nodes
-		WHERE id IN (SELECT n FROM backward) AND id IN (SELECT subject FROM keyline_delegations)`)
+		SELECT name FROM keyline_nodes WHERE id IN (SELECT n FROM backward)`)
 	// Subjects that may lead to ?1 and hold a delegation whose issuer ?2 may
 	// lead to: the subjects whose edges a changed edge from ?1 to ?2 can change.
 	sqliteSubjectsThrough = dqb.Str(`WITH RECURSIVE
@@ -289,6 +289,23 @@ func (s Store) Apply(ctx context.Context, batch keyline.Batch) (changed bool, er
 // failure rolls back this batch while preserving the caller's earlier writes.
 // Storage errors and cancellation may abort the whole transaction; see Tx.
 func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err error) {
+	return tx.apply(ctx, batch, nil)
+}
+
+// UpdateImplied replaces derived grants and withdraws obsolete ones in the
+// same savepoint as their evaluated edges. Signed facts cannot be withdrawn.
+func (tx Tx) UpdateImplied(ctx context.Context, grants []keyline.Delegation, obsolete []keyline.ID) error {
+	for _, d := range grants {
+		if !d.Implied() {
+			return fmt.Errorf("%w: delegation %q is signed", keyline.ErrConflict, d.ID)
+		}
+	}
+
+	_, err := tx.apply(ctx, keyline.Batch{Delegations: grants}, obsolete)
+	return err
+}
+
+func (tx Tx) apply(ctx context.Context, batch keyline.Batch, obsolete []keyline.ID) (changed bool, err error) {
 	defer func() {
 		if err != nil {
 			changed = false
@@ -406,6 +423,29 @@ func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err 
 		shrink = true
 		stale[old.Subject] = true
 		stale[d.Subject] = true
+	}
+
+	for _, id := range obsolete {
+		old, found, err := tx.Delegation(ctx, id)
+		if err != nil {
+			return false, err
+		}
+
+		if !found {
+			continue
+		}
+
+		if _, keep := staged[id]; keep || !old.Implied() {
+			return false, fmt.Errorf("%w: cannot withdraw delegation %q", keyline.ErrConflict, id)
+		}
+
+		if err := sqlitex.Exec(tx.Conn, sqliteDeleteImplied(), nil, id); err != nil {
+			return false, err
+		}
+
+		changed = true
+		shrink = true
+		stale[old.Subject] = true
 	}
 
 	for _, r := range batch.Revocations {

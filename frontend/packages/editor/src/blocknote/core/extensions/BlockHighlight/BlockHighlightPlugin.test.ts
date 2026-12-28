@@ -112,7 +112,12 @@ describe('createBlockHighlightPlugin (table cells)', () => {
     state = state.apply(
       state.tr.setMeta(blockHighlightPluginKey, {type: 'rangeFocus', blockId: 'cell-1', start: 0, end: 5}),
     )
-    expect(blockHighlightPluginKey.getState(state)?.find()).toHaveLength(1)
+    expect(
+      blockHighlightPluginKey
+        .getState(state)
+        ?.find()
+        .filter((decoration) => (decoration.type as any).attrs.class),
+    ).toHaveLength(1)
   })
 
   test('range-highlights a comment fragment inside a tableHeader', () => {
@@ -122,7 +127,12 @@ describe('createBlockHighlightPlugin (table cells)', () => {
     state = state.apply(
       state.tr.setMeta(blockHighlightPluginKey, {type: 'rangeFocus', blockId: 'head-1', start: 0, end: 3}),
     )
-    expect(blockHighlightPluginKey.getState(state)?.find()).toHaveLength(1)
+    expect(
+      blockHighlightPluginKey
+        .getState(state)
+        ?.find()
+        .filter((decoration) => (decoration.type as any).attrs.class),
+    ).toHaveLength(1)
   })
 
   test('block-focuses a whole tableCell by id', () => {
@@ -130,11 +140,34 @@ describe('createBlockHighlightPlugin (table cells)', () => {
     let state = EditorState.create({doc, plugins: [createBlockHighlightPlugin()]})
 
     state = state.apply(state.tr.setMeta(blockHighlightPluginKey, {type: 'focus', blockId: 'cell-1'}))
-    expect(blockHighlightPluginKey.getState(state)?.find()).toHaveLength(1)
+    expect(
+      blockHighlightPluginKey
+        .getState(state)
+        ?.find()
+        .filter((decoration) => (decoration.type as any).attrs.class),
+    ).toHaveLength(1)
   })
 })
 
 describe('createBlockHighlightPlugin', () => {
+  test('marks the resolved range separately from citation highlights for source navigation', () => {
+    const doc = blockSchema.nodes.doc.create(
+      null,
+      blockSchema.nodes.blockNode.create(
+        {id: 'block-1'},
+        blockSchema.nodes.blockContent.create(null, [blockSchema.text('hello world')]),
+      ),
+    )
+    let state = EditorState.create({doc, plugins: [createBlockHighlightPlugin()]})
+    state = state.apply(
+      state.tr.setMeta(blockHighlightPluginKey, {type: 'rangeFocus', blockId: 'block-1', start: 6, end: 11}),
+    )
+    const decorations = blockHighlightPluginKey.getState(state)!.find()
+    expect(decorations.map((decoration) => (decoration.type as any).attrs)).toEqual(
+      expect.arrayContaining([{'data-block-range': '6:11'}, expect.objectContaining({'data-range-focus': 'true'})]),
+    )
+  })
+
   test('clears fragment highlight when the user selects other text', () => {
     const doc = blockSchema.nodes.doc.create(
       null,
@@ -153,7 +186,12 @@ describe('createBlockHighlightPlugin', () => {
         end: 5,
       }),
     )
-    expect(blockHighlightPluginKey.getState(state)?.find()).toHaveLength(1)
+    expect(
+      blockHighlightPluginKey
+        .getState(state)
+        ?.find()
+        .filter((decoration) => (decoration.type as any).attrs.class),
+    ).toHaveLength(1)
 
     state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 3, 8)))
     expect(blockHighlightPluginKey.getState(state)?.find()).toHaveLength(0)

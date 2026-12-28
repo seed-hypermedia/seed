@@ -103,6 +103,27 @@ test.describe('Image caption selection', () => {
     expect(selection.blockType).toBe('image')
   })
 
+  test('converting a linked caption to a button keeps the image and caption', async ({editorHelpers, page}) => {
+    await insertImageBlock(page, editorHelpers, 'caption-link.gif')
+    const caption = page.locator('.image-caption').first()
+    await caption.click()
+    await page.keyboard.type('Test')
+    for (let i = 0; i < 'Test'.length; i++) await page.keyboard.press('Shift+ArrowLeft')
+    await page.getByTestId('link-button').click()
+    const destination = page.getByTestId('link-search-input')
+    await destination.fill('https://example.com')
+    await destination.press('Enter')
+    await caption.locator('a').click()
+    await page.getByRole('button', {name: /Show as/}).click()
+    await page.getByRole('menuitem', {name: 'Button'}).click()
+
+    await expect(caption).toHaveText('Test')
+    await expect(caption.locator('a')).toHaveCount(0)
+    const blocks = await editorHelpers.getAllBlocks()
+    expect(blocks[1]).toMatchObject({type: 'image', props: {name: 'caption-link.gif'}})
+    expect(blocks[2]).toMatchObject({type: 'button', props: {url: 'https://example.com', name: 'Test'}})
+  })
+
   test('applies bold to a caption selection', async ({editorHelpers, page}) => {
     await insertImageBlock(page, editorHelpers, 'caption-bold.gif')
 
@@ -112,8 +133,9 @@ test.describe('Image caption selection', () => {
     await page.keyboard.type('Bold caption')
 
     await page.keyboard.press('Home')
-    await page.keyboard.press('Shift+ControlOrMeta+ArrowRight')
-    await page.waitForTimeout(100)
+    // Cmd+Shift+Right selects to the end of the line on macOS.
+    for (let i = 0; i < 'Bold'.length; i++) await page.keyboard.press('Shift+ArrowRight')
+    await expect.poll(async () => (await getSelectionInfo(page)).text).toBe('Bold')
     await page.keyboard.press('ControlOrMeta+B')
     await page.waitForTimeout(100)
 

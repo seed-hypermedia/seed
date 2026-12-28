@@ -1,7 +1,6 @@
 import {
   HMDocumentInfo,
   HMQuery,
-  HMQueryFilter,
   HMQueryResult,
   UnpackedHypermediaId,
   normalizeQuerySort,
@@ -13,15 +12,7 @@ import {entityQueryPathToHmIdPath, hmId} from '../utils'
 import {LIST_PAGE_SIZE, listAllPages} from '../list-all-pages'
 import {hmIdPathToEntityQueryPath} from '../utils/path-api'
 import {prepareHMDocumentInfo} from './entity'
-
-function filterQueryResults(entries: HMDocumentInfo[], filters: HMQueryFilter[] | undefined): HMDocumentInfo[] {
-  if (!filters?.length) return entries
-
-  const authorUids = filters.map((filter) => filter.uid).filter(Boolean)
-  if (!authorUids.length) return entries
-
-  return entries.filter((entry) => authorUids.some((uid) => entry.authors.includes(uid)))
-}
+import {filterQueryResults} from './query-block-filter'
 
 function createDirectoryResolver(client: GRPCClient) {
   async function getDirectory(

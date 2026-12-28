@@ -35,7 +35,7 @@
       "value": {
         "type": "hm://hyper.media/url"
       },
-      "description": "The web address a space is published at; set on the home document when a site is registered."
+      "description": "Legacy address on a public home document, used only until a profile names the site. Set new addresses on the profile."
     },
     "appEnvironmentUrl": {
       "value": {
@@ -142,7 +142,7 @@
           "L"
         ]
       },
-      "description": "Width of the content column: `S`, `M` or `L`."
+      "description": "Width of the content column: `S`, `M` or `L`. Older place for a space's width: read only when the home document's `theme.contentWidth` is absent."
     },
     "childrenType": {
       "value": {
@@ -162,6 +162,42 @@
               ]
             },
             "description": "Space header layout: `Center` or empty for the default."
+          },
+          "fonts": {
+            "value": {
+              "type": "hm://hyper.media/struct",
+              "properties": {
+                "heading": {
+                  "value": {
+                    "anyOf": [
+                      "sans",
+                      "serif"
+                    ]
+                  },
+                  "description": "Font of the space's document titles and headings: `sans` or `serif`. Absent means `sans`."
+                },
+                "body": {
+                  "value": {
+                    "anyOf": [
+                      "sans",
+                      "serif"
+                    ]
+                  },
+                  "description": "Font of the space's document body text: `sans` or `serif`. Absent means `serif`."
+                }
+              }
+            },
+            "description": "Fonts of the space's document content."
+          },
+          "contentWidth": {
+            "value": {
+              "anyOf": [
+                "S",
+                "M",
+                "L"
+              ]
+            },
+            "description": "Width of the content column of the space's documents: `S`, `M` or `L`. Absent means the top-level `contentWidth`, then `M`."
           }
         }
       },

@@ -13,6 +13,7 @@ Checks enforce most repository rules. This file holds only what they cannot catc
   adding its source files there for a future release.
 - `AGENTS.local.md` files, if present, are local instructions and take precedence.
 - A directory with its own `AGENTS.md` has rules for files under it; read it before editing there.
+- When discussing Keyline, use [certflow for a snapshot and rain for changes over time](backend/keyline/README.md#reading-authority-diagrams). Check [Seed's graph](backend/blob/keyline.md#graph-mapping) before applying an upstream pattern.
 
 ## Review existing behavior before implementation
 

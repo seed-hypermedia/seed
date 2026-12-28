@@ -31,15 +31,6 @@ describe('WebResourcePage restore action wiring', () => {
     expect(source).toContain('draftId: draftMoveId')
   })
 
-  it('provides a query block document search input on web', () => {
-    const source = readFileSync(join(__dirname, 'web-resource-page.tsx'), 'utf8')
-
-    expect(source).toContain("import {QuerySearchInputProvider} from '@shm/editor/query-search-context'")
-    expect(source).toContain("import {WebQuerySearchInput} from './web-query-search-input'")
-    expect(source).toContain('<QuerySearchInputProvider value={WebQuerySearchInput}>')
-    expect(source).toContain('</QuerySearchInputProvider>')
-  })
-
   it('connects file-browser intent to Remix document prefetching', () => {
     const source = readFileSync(join(__dirname, 'web-resource-page.tsx'), 'utf8')
 

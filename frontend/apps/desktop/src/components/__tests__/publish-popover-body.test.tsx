@@ -82,7 +82,6 @@ vi.mock('@shm/editor/blocknote/core', () => ({BlockNoteEditor: class {}}))
 vi.mock('@shm/editor/hypermedia-link-plugin', () => ({createHypermediaDocLinkPlugin: vi.fn()}))
 vi.mock('@shm/editor/slash-menu-items', () => ({getSlashMenuItems: () => []}))
 vi.mock('@shm/editor/document-editor', () => ({DocumentEditor: () => null}))
-vi.mock('@shm/editor/query-search-context', () => ({QuerySearchInputProvider: ({children}: any) => children}))
 
 // `delete-draft-dialog` imports `@/models/documents`, which transitively
 // imports the BlockNote editor (via slash-menu, draft-machine, etc.). The

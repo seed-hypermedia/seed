@@ -71,7 +71,6 @@ import {
   Grid3X3,
   History,
   Import as ImportIcon,
-  Layers,
   LayoutList,
   KeyRound,
   ListChecks,
@@ -140,12 +139,6 @@ export function useWebMenuItems(docId: UnpackedHypermediaId, options?: {includeI
             panel: createDocumentVersionsPanelRoute(docId),
           })
         },
-      },
-      {
-        key: 'directory',
-        label: 'Sub documents',
-        icon: <Layers className="size-4" />,
-        onClick: () => navigate({key: 'directory', id: docId}),
       },
       {
         key: 'all-documents',

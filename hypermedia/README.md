@@ -4,6 +4,8 @@ This folder is the source of the Seed developer docs and the Hypermedia Schemas 
 
 Publishing to `staging.hyper.media` adds ` [STAGING]` to the home document's name (for example, `Hypermedia [STAGING]`). This happens during import, leaving `index.md` and all other page titles unchanged. Tagged production releases use the original name without the suffix.
 
+Publishing also sets the home document's `siteUrl` to the site that serves the space: `https://hyper.media` in production, `https://staging.hyper.media` on staging, and nothing on a dev site. The push asks the server which space it serves, so `index.md` never names a site, and a `siteUrl` written there is ignored. With it set, an app shows a page as `hyper.media/tool` and not as the gateway address `hyper.media/hm/<account>/tool`.
+
 The pages are markdown in the lossless dialect of `@seed-hypermedia/client` (`blocksToMarkdown` and `parseMarkdown`). Every block type, annotation, attribute and metadata key survives a round trip. Block ids ride in trailing `<!-- id:… -->` comments. Links between pages are relative `.md` links, so they work on GitHub and become `hm://` links when published.
 
 ## Layout

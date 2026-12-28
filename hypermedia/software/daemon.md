@@ -104,13 +104,11 @@ A daemon that has been slow also has a `debug/perf_debug` directory with the cap
 
 The schema in `backend/storage/schema.sql` is the source of truth, and migrations only go forward. A reindex rebuilds everything the daemon derives from the blobs. It can take a long time on a large node. A debug flag forces a reindex with profiling. <!-- id:VHdZ4OXj -->
 
-To reindex without starting the daemon, stop it and run `seedx reindex -data-dir <dir>`. The data directory and the log level can also come from `SEED_DATA_DIR` and `SEED_LOG_LEVEL`. The data directory must be set explicitly in one of those ways: the default one is never reindexed by accident. It runs the same reindex as the daemon and prints its progress every 15 seconds. If the data directory needs a migration, it says so and asks before it migrates. `-allow-migrations` skips that question. `-profile-dir <dir>` writes CPU, trace, heap and other runtime profiles of the run. The reindex is one transaction, so an interrupted run leaves the old index in place.
+Besides running the daemon, `seedx` has commands that work on a data directory and with peers. `seedx -h` lists its commands, and `-h` after a command explains it. The common ones:
 
-`seedx pull <url>...` pulls resources from the network into the data directory: a [document](../protocol/documents.md) with its [comments](../protocol/comments.md), with `-r` the documents below it too, and with `-space` its whole [space](../protocol/spaces.md). A URL is `hm://<account>/path`, `hm://<site>/path`, or a web URL of a document, `https://<gateway>/hm/<account>/path` or `https://<site>/path`. `seedx resolve <url>...` prints the `hm://` form of each. Pull asks the peers the daemon asks for a resource: the site a web URL names, the server of the resource's space, the bootstrap peers, and then peers the data directory stores. `-peer <peer>` adds one, and repeats. `seedx push <peer> <url>...` pushes the same sets to one peer. A peer is a site URL, a multiaddr ending in `/p2p/<peer-id>`, or a peer ID, dialed at the addresses the data directory stores for it. Both commands run their own short-lived node, so the daemon may keep running. That node listens on no port, so it reaches only peers it can dial directly, and never a peer behind NAT through a relay.
-
-`seedx ping <target>` checks that a peer can be reached, where the target is a site URL or a multiaddr ending in `/p2p/<peer-id>`. It prints the address it connected at. Then it names the peer's software, says whether `seedx pull` and `seedx push` can sync with it, and pings it once a second. `-c <n>` stops after n replies. Peers sync only when they speak the same protocol version on the same network. `-p2p.testnet-name`, or `SEED_P2P_TESTNET_NAME`, sets the network, and direnv sets that variable to `dev` in the Seed repository. Pull and push check this before they sync, and fail with the reason.
-
-`seedx sql` opens an interactive SQL shell with our custom SQLite extensions loaded. Without arguments it opens an in-memory database. With an explicit data directory (`-data-dir` or `SEED_DATA_DIR`) it opens that directory's database, and a path argument opens that file. It doesn't migrate or check the schema, and it runs writes too.
+- `seedx db reindex --data-dir <dir>` reindexes a stopped daemon's data directory.
+- `seedx pull <url>...` and `seedx push <peer> <url>...` sync resources with peers, and `seedx ping <peer>` checks that a peer can be reached and can sync.
+- `seedx sql` opens a SQLite shell with Seed's extensions.
 
 # Running it
 

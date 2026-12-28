@@ -10,6 +10,8 @@ import (
 
 	"seed/backend/core"
 	"seed/backend/ipfs"
+	"seed/backend/keyline"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -52,12 +54,18 @@ type Send struct {
 // ErrClaimArea fails a whole send that carries a claim naming another area.
 var ErrClaimArea = errors.New("a claim in the send names another area")
 
+// ErrAreaDenied rejects a local publication outside the signer's areas.
+var ErrAreaDenied = errors.New("signing key cannot publish in this area")
+
 // claimRule says where a claim belongs. Assets (Changes and files) name no
 // area, and go wherever someone sends them.
 type claimRule struct {
 	claim bool
 	// home is the area the claim applies in.
 	home Area
+	// Keep the signed targets for server-side publication checks.
+	ref     *Ref
+	comment *Comment
 	// also lists other areas the claim may sit in without applying there,
 	// where it's live all the same: a writer Capability's copy in the
 	// private area of the account it names, an agent Capability's copy in
@@ -70,6 +78,124 @@ type claimRule struct {
 	// public. Sent anywhere, they're placed in their home area.
 	public bool
 }
+
+// checkPublication runs on server uploads after applying any grants sent
+// with them. Naming an open area doesn't authorize replacing a closed
+// document or commenting on it. Sync and replay must not depend on which
+// other Refs have arrived; their indexers check the signed area itself.
+func (r claimRule) checkPublication(conn *sqlite.Conn) error {
+	var signer core.Principal
+	var path string
+	var power keyline.Power
+
+	switch {
+	case r.ref != nil:
+		signer, path, power = r.ref.Signer, r.ref.Path, keyline.Write
+	case r.comment != nil:
+		signer, path, power = r.comment.Signer, r.comment.Path, keyline.Read
+	default:
+		return nil
+	}
+
+	check := func(a Area) error {
+		ok, err := a.allows(conn, power, keyNode(signer))
+		if err == nil && !ok {
+			return ErrAreaDenied
+		}
+
+		return err
+	}
+	if err := check(r.home); err != nil {
+		return err
+	}
+
+	if r.comment != nil {
+		if err := r.comment.checkPublicationInputs(conn); err != nil {
+			return err
+		}
+	}
+
+	iri, err := NewIRI(r.home.Space, path)
+	if err != nil {
+		return err
+	}
+
+	res, err := dbResourcesLookupID(conn, string(iri))
+	if err != nil {
+		return err
+	}
+
+	vis, closed, err := documentAccess(conn, res.ResourcesID)
+	if err != nil || !closed {
+		return err
+	}
+
+	current, err := areaForVisibility(r.home.Space, vis)
+	if err != nil || current.Equal(r.home) {
+		return err
+	}
+
+	return check(current)
+}
+
+// Comments follow their target version across moves, and edits can retarget
+// a comment. Check the inputs themselves, not just the advertised path.
+func (c *Comment) checkPublicationInputs(conn *sqlite.Conn) error {
+	areas, err := sqlitex.QueryOne[string](conn, qReadableAreas(), string(keyNode(c.Signer)), int(keyline.Read))
+	if err != nil {
+		return err
+	}
+
+	if c.ID != "" {
+		denied, err := sqlitex.QueryOne[int](conn, qClosedOriginalComment(), []byte(c.Authority()), string(c.ID), areas)
+		if err != nil {
+			return err
+		}
+
+		if denied != 0 {
+			return ErrAreaDenied
+		}
+	}
+
+	for _, target := range append(slices.Clip(c.Version), c.ThreadRoot, c.ReplyParent_) {
+		if !target.Defined() {
+			continue
+		}
+
+		denied, err := sqlitex.QueryOne[int](conn, qClosedCommentTarget(), []byte(target.Hash()), areas)
+		if err != nil {
+			return err
+		}
+
+		if denied != 0 {
+			return ErrAreaDenied
+		}
+	}
+
+	return nil
+}
+
+// An earlier comment in this batch can already be the current version in
+// comments_live. Check access to its area, since markLive runs at batch end.
+var qClosedOriginalComment = dqb.Str(`
+	SELECT EXISTS (
+		SELECT 1 FROM comments_live l
+		WHERE l.authority = (SELECT id FROM public_keys WHERE principal = ?1) AND l.tsid = ?2
+		AND NOT EXISTS (
+			SELECT 1 FROM blob_placements p
+			JOIN areas a ON a.id = p.area
+			WHERE p.blob = l.blob_id
+			AND (` + sqlAreaOpen("a.node") + ` OR p.area IN (SELECT value FROM json_each(?3)))
+		)
+	)`)
+
+// The same upload may carry a new version that isn't live yet.
+var qClosedCommentTarget = dqb.Str(`
+	SELECT EXISTS (
+		SELECT 1 FROM blobs b WHERE b.multihash = ?1
+		AND EXISTS (SELECT 1 FROM blob_placements p WHERE p.blob = b.id AND p.live)
+		AND NOT ` + sqlaccess.BlobReadable("b.id", "?2") + `
+	)`)
 
 func (r claimRule) accepts(a Area) bool {
 	if r.home.Equal(a) {
@@ -113,7 +239,7 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 		}
 
 		home, err := areaForVisibility(v.Space(), v.Visibility)
-		return claimRule{claim: true, home: home}, err
+		return claimRule{claim: true, home: home, ref: v}, err
 	case TypeComment:
 		v := &Comment{}
 		if err := cbornode.DecodeInto(data, v); err != nil {
@@ -121,7 +247,7 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 		}
 
 		home, err := areaForVisibility(v.Space(), v.Visibility)
-		return claimRule{claim: true, home: home}, err
+		return claimRule{claim: true, home: home, comment: v}, err
 	case TypeProfile:
 		v := &Profile{}
 		if err := cbornode.DecodeInto(data, v); err != nil {
@@ -526,17 +652,14 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 
 	var history []cid.Cid
 
-	// A server takes Refs from anyone, so there a Ref brings along only the
-	// history its uploader could have sent: what already sits in the Ref's
-	// space, and what everyone reads.
-	query := qLocalHistory()
-	if IsServerMode(ctx) {
-		query = qLocalHistoryServer()
-	}
-
 	if err := idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err := ReadableAreas(ctx, conn, IsServerMode(ctx))
+		if err != nil {
+			return err
+		}
+
 		for _, root := range roots {
-			if err := sqlitex.Exec(conn, query, func(stmt *sqlite.Stmt) error {
+			if err := sqlitex.Exec(conn, qLocalHistory(), func(stmt *sqlite.Stmt) error {
 				c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)) //nolint:gosec
 				if _, ok := have[string(c.Hash())]; ok {
 					return nil
@@ -545,7 +668,7 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 				have[string(c.Hash())] = struct{}{}
 				history = append(history, c)
 				return nil
-			}, []byte(root.Hash()), []byte(space)); err != nil {
+			}, []byte(root.Hash()), []byte(space), areas); err != nil {
 				return err
 			}
 		}
@@ -559,11 +682,7 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 		return blks, nil
 	}
 
-	// The node reads the history for itself, to place it. Most of it isn't
-	// live yet, because the Ref being placed is what makes it live, so a
-	// server would refuse it to the caller. The query above has already
-	// chosen what the caller may bring along.
-	held, err := idx.GetMany(serverModeCtxKey.WithValue(ctx, false), history)
+	held, err := idx.GetMany(ctx, history)
 	if err != nil {
 		return nil, err
 	}
@@ -577,31 +696,11 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 // are, so signing a Ref never moves another space's private files. The CROSS
 // JOIN drives the query from the history, which otherwise SQLite looks up for
 // every row of blobs, and blobs_metadata holds what it needs in fewer pages.
+// On a server, copy only open history or history live in a readable area
+// of this space. Sharing a space with a public Ref doesn't make a closed
+// Change readable. Blobs already in the destination need no new placement.
 var qLocalHistory = dqb.Q(func() string {
-	return localHistoryQuery(false)
-})
-
-// qLocalHistory for a server, which places history for callers it doesn't
-// trust: it keeps only the blobs placed in an area of the space ?2, live or
-// not, and the blobs everyone reads. Without that, a Ref naming another
-// space's private Change would publish it.
-var qLocalHistoryServer = dqb.Q(func() string {
-	return localHistoryQuery(true)
-})
-
-func localHistoryQuery(server bool) string {
-	inSpace := func(blob string) string {
-		return `EXISTS (
-			SELECT 1
-			FROM blob_placements p
-			JOIN areas a ON a.id = p.area
-			JOIN public_keys pk ON pk.id = a.space
-			WHERE p.blob = ` + blob + `
-			AND pk.principal = ?2
-		)`
-	}
-
-	q := `
+	return `
 	WITH RECURSIVE history (id) AS (
 		SELECT id FROM blobs WHERE multihash = ?1 AND size >= 0
 		UNION
@@ -613,21 +712,27 @@ func localHistoryQuery(server bool) string {
 			AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
 			AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
 		WHERE bl.target_type = 'Change'
-		OR ` + inSpace("bl.target") + `
+		OR EXISTS (
+			SELECT 1 FROM blob_placements p
+			JOIN areas a ON a.id = p.area
+			JOIN public_keys pk ON pk.id = a.space
+			WHERE p.blob = bl.target AND pk.principal = ?2
+		)
 		OR ` + SQLBlobOpen("bl.target") + `
 	)
 	SELECT b.codec, b.multihash
 	FROM history h
 	CROSS JOIN blobs b INDEXED BY blobs_metadata ON b.id = h.id AND b.size >= 0
-`
-	if server {
-		q += `	WHERE ` + inSpace("h.id") + `
+	WHERE ?3 IS NULL
 	OR ` + SQLBlobOpen("h.id") + `
-`
-	}
-
-	return q
-}
+	OR EXISTS (
+		SELECT 1 FROM blob_placements p
+		JOIN areas a ON a.id = p.area
+		JOIN public_keys pk ON pk.id = a.space
+		WHERE p.blob = h.id AND pk.principal = ?2
+		AND p.live AND p.area IN (SELECT value FROM json_each(?3))
+	)`
+})
 
 // HeldFiles loads the blobs this node holds under the roots, following the
 // links of UnixFS directories and chunked files, so a whole file can be

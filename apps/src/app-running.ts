@@ -213,8 +213,8 @@ async function discoverDocument(client: SeedClient, id: UnpackedHypermediaId, ti
 
 /**
  * The server an app runs on, as the app itself says: its `appEnvironmentUrl` (an agent's
- * `agentServerUrl`), else the app environment the site of its space advertises (the space home's
- * `siteUrl`, whose `/hm/api/config` names it). Null when neither names one: the app runs nowhere.
+ * `agentServerUrl`), else the app environment the site of its space advertises (the `siteUrl` its
+ * space's account reports, whose `/hm/api/config` names it). Null when neither names one: the app runs nowhere.
  */
 export async function appServerUrl(
   deps: AppRunDeps,
@@ -224,9 +224,9 @@ export async function appServerUrl(
   const {appEnvironmentUrl, agentServerUrl} = app.metadata as {appEnvironmentUrl?: unknown; agentServerUrl?: unknown}
   if (typeof appEnvironmentUrl === 'string' && appEnvironmentUrl) return appEnvironmentUrl
   if (typeof agentServerUrl === 'string' && agentServerUrl) return agentServerUrl
-  const home = await deps.client.request('Resource', unpackHmId(`hm://${appId.uid}`)!).catch(() => null)
-  const siteUrl = home?.type === 'document' ? home.document.metadata.siteUrl : undefined
-  if (typeof siteUrl !== 'string' || !siteUrl) return null
+  const account = await deps.client.request('Account', appId.uid).catch(() => null)
+  const siteUrl = account?.type === 'account' ? account.metadata?.siteUrl : undefined
+  if (!siteUrl) return null
   try {
     const response = await fetch(`${siteUrl.replace(/\/$/, '')}/hm/api/config`)
     if (!response.ok) return null

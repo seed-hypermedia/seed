@@ -1,13 +1,15 @@
-import {fetchResource} from '@/models/entities'
+import {grpcClient} from '@/grpc-client'
 import {CodeStartResponse, HostInfoResponse, useHostSession} from '@/models/host'
-import {useRemoveSite, useSiteRegistration} from '@/models/site'
+import {useSiteRegistration} from '@/models/site'
 import {useNavigate} from '@/utils/useNavigate'
 import {zodResolver} from '@hookform/resolvers/zod'
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId, hostnameStripProtocol} from '@shm/shared'
 import {SEED_HOST_URL, VERSION} from '@shm/shared/constants'
 import {getDocumentTitle} from '@shm/shared/content'
-import {useResource} from '@shm/shared/models/entity'
+import {loadAccount} from '@shm/shared/api-account'
+import {useAccount, useResource} from '@shm/shared/models/entity'
+import {reservedSiteSetupUrl} from '@shm/shared/site-hostname'
 import {validateDomain} from '@shm/shared/utils/path'
 import {Button} from '@shm/ui/button'
 import {FormInput, FormPathInput} from '@shm/ui/form-input'
@@ -29,12 +31,6 @@ import {useEffect, useRef, useState} from 'react'
 import {SubmitHandler, useForm} from 'react-hook-form'
 import {z} from 'zod'
 
-import {
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@shm/ui/components/alert-dialog'
 import {ExpiryHint} from '@shm/ui/components/change-email-dialog'
 import {CodeInput} from '@shm/ui/components/code-input'
 import {DialogFooter} from '@shm/ui/components/dialog'
@@ -42,44 +38,6 @@ import {useAppDialog} from '@shm/ui/universal-dialog'
 
 export function usePublishSite() {
   return useAppDialog(PublishSiteDialog, {className: publishDialogClassName})
-}
-
-export function useRemoveSiteDialog() {
-  return useAppDialog(RemoveSiteDialog, {isAlert: true})
-}
-
-function RemoveSiteDialog({onClose, input}: {onClose: () => void; input: UnpackedHypermediaId}) {
-  const removeSite = useRemoveSite(input)
-  return (
-    <div className="flex flex-col gap-4 rounded-lg p-4">
-      <AlertDialogTitle>Remove Space</AlertDialogTitle>
-      <AlertDialogDescription>
-        Remove this space URL from the entity? Your space will still exist until you delete the server.
-      </AlertDialogDescription>
-
-      <div className="flex justify-end gap-3">
-        <AlertDialogCancel asChild>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              onClose()
-            }}
-          >
-            Cancel
-          </Button>
-        </AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onClick={() => {
-            removeSite.mutate()
-            onClose()
-          }}
-        >
-          Remove Space
-        </AlertDialogAction>
-      </div>
-    </div>
-  )
 }
 
 /** The publishing dialog: choose a domain, then the hosting for it. */
@@ -96,20 +54,23 @@ export function PublishSiteDialog({
   const {hostInfo} = useHostSession()
   const entity = useResource(id)
   const document = entity.data?.type === 'document' ? entity.data.document : undefined
+  const account = useAccount(id.uid).data
+  const siteUrl = account?.metadata?.siteUrl
   const register = useSiteRegistration(id.uid)
   const spawn = useNavigate('spawn')
   return (
     <PublishSiteFlow
       key={`${id.id}:${initialStep || 'choose'}`}
       hostDomain={hostInfo.data?.hostDomain || 'hyper.media'}
-      documentTitle={getDocumentTitle(document)}
+      documentTitle={document ? getDocumentTitle(document) : account?.metadata?.name}
+      isPrivate={account?.isPrivate}
       initialStep={initialStep}
       onClose={onClose}
       onOpenSetupGuide={() => spawn(setupGuideRoute)}
       onRegister={(url) => register.mutateAsync({url})}
       setDialogCloseProtection={setDialogCloseProtection}
       renderHosting={({customDomain, onBack, onClose}) =>
-        customDomain && !!document?.metadata.siteUrl ? (
+        customDomain && !!siteUrl ? (
           <SeedHostRegisterCustomDomain id={id} onClose={onClose} onBack={onBack} />
         ) : (
           <SeedHostContent id={id} onClose={onClose} onBack={onBack} />
@@ -331,8 +292,9 @@ function SeedHostRegisterSubdomain({
   subdomain: string
   onSubdomainChange: (subdomain: string) => void
 }) {
-  const {loggedIn, email, createSite, logout} = useHostSession({})
+  const {loggedIn, email, createSite, logout, sites} = useHostSession({includeSites: true})
   const register = useSiteRegistration(id.uid)
+  const reserved = useRef<{subdomain: string; setupUrl: string} | null>(null)
 
   const {
     control,
@@ -349,23 +311,21 @@ function SeedHostRegisterSubdomain({
     setFocus('subdomain')
   }, [setFocus])
   if (!loggedIn) return null
-  function onSubmit({subdomain}: RegisterSubdomainFields) {
+  async function onSubmit({subdomain}: RegisterSubdomainFields) {
     onSubdomainChange(subdomain)
-    createSite
-      .mutateAsync({subdomain})
-      .then(async ({setupUrl, host}) => {
-        await register.mutateAsync({
-          url: setupUrl,
-        })
-        return {host}
-      })
-      .then(({host}) => {
-        onPublished(host)
-      })
+    try {
+      // Retrying a failed Profile publication or sync must not reserve the same name again.
+      const reservation = sites.data?.find((site) => site.name === subdomain)
+      const cached = reserved.current?.subdomain === subdomain ? reserved.current.setupUrl : undefined
+      const setupUrl =
+        reservedSiteSetupUrl(reservation, id.uid) ?? cached ?? (await createSite.mutateAsync({subdomain})).setupUrl
+      reserved.current = {subdomain, setupUrl}
+      onPublished(await register.mutateAsync({url: setupUrl}))
+    } catch {
       // The mutation state renders failures; authentication failures open the login step.
-      .catch(() => {})
+    }
   }
-  const isSubmitting = register.isLoading || createSite.isLoading
+  const isSubmitting = sites.isInitialLoading || register.isLoading || createSite.isLoading
 
   // @ts-expect-error
   const errorText = register.error?.message || createSite.error?.message
@@ -451,10 +411,9 @@ export function useSeedHostDialog() {
         if (activelyWatchedDomainIds.has(watchingDomain.domainId)) {
           return
         }
-        fetchResource(hmId(watchingDomain.siteUid))
-          .then((entity: Awaited<ReturnType<typeof fetchResource>>) => {
-            const siteDocument = entity?.type === 'document' ? entity.document : undefined
-            const siteUrl = siteDocument?.metadata?.siteUrl
+        loadAccount(grpcClient, watchingDomain.siteUid)
+          .then((account) => {
+            const siteUrl = account.type === 'account' ? account.metadata?.siteUrl : undefined
             if (siteUrl && siteUrl === `https://${watchingDomain.hostname}`) {
               open({
                 id: hmId(watchingDomain.siteUid),
@@ -463,7 +422,7 @@ export function useSeedHostDialog() {
             }
           })
           .catch((e) => {
-            console.error('Pending Domain released, failed to load entity', e)
+            console.error('Pending Domain released, failed to load account', e)
           })
       }
     })
@@ -516,13 +475,12 @@ function SeedHostRegisterCustomDomain({
   } = useForm<RegisterCustomDomainFields>({
     resolver: zodResolver(RegisterCustomDomainSchema as any),
   })
-  const entity = useResource({...id, version: null, latest: true})
+  const account = useAccount(id.uid, {subscribe: true})
   const [localPendingDomain, setPendingDomain] = useState<{
     hostname: string
     domainId: string
   } | null>(null)
-  const document = entity.data?.type === 'document' ? entity.data.document : undefined
-  const siteUrl = document?.metadata?.siteUrl
+  const siteUrl = account.data?.metadata?.siteUrl
   function onSubmit({domain}: RegisterCustomDomainFields) {
     if (!siteUrl) throw new Error('Space URL not found')
     createDomain

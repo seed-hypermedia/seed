@@ -39,6 +39,16 @@
               "type": "hm://hyper.media/block/embed-view"
             },
             "description": "How the target renders: its content, a card, its comments or a plain link."
+          },
+          "size": {
+            "value": {
+              "anyOf": [
+                "S",
+                "M",
+                "L"
+              ]
+            },
+            "description": "Display size for the Card view. Defaults to M."
           }
         },
         "values": {

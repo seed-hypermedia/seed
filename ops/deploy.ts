@@ -2849,7 +2849,7 @@ export async function deploy(
     for (const line of bootstrapLines) log(line)
   }
 
-  // A hostname change leaves the space's home document naming the old
+  // A hostname change leaves the space's profile naming the old
   // address; the web app republishes it now that it answers on the new one.
   let siteUrlLines: string[] = []
   if (isEnterprise(config) && !isFirstDeploy && previousDomain && previousDomain !== config.domain) {
@@ -3856,7 +3856,7 @@ export function enterpriseIsolationChecks(shell: ShellRunner, config: SeedConfig
     }
   }
 
-  // 2b. The space's home document still names this hostname.
+  // 2b. The space's site, as its account reports it, is still this hostname.
   const siteUrlRaw = shell.runSafe(`curl -sS --max-time 10 "${config.domain}/hm/api/site-url" 2>/dev/null`)
   if (siteUrlRaw) {
     try {
@@ -3914,17 +3914,17 @@ export function enterpriseIsolationChecks(shell: ShellRunner, config: SeedConfig
 
 /**
  * Doctor lines comparing the hostname the web app serves with the `siteUrl`
- * the space's home document carries (both from /hm/api/site-url). They drift
+ * the space's account reports (both from /hm/api/site-url). They drift
  * apart when config.json's domain was changed without `set-hostname`.
  */
 export function siteUrlCheck(siteConfig: {hostname?: string; siteUrl?: unknown}): string[] {
   if (typeof siteConfig.siteUrl !== 'string' || !siteConfig.hostname) return []
   if (siteConfig.siteUrl === siteConfig.hostname) {
-    return [`  ✔ Site URL       the space's home document points at ${siteConfig.hostname}`]
+    return [`  ✔ Site URL       the space's site is ${siteConfig.hostname}`]
   }
   return [
-    `  ⚠ Site URL       the space's home document points at ${siteConfig.siteUrl}, the site is ${siteConfig.hostname}`,
-    `      └ republish it with '${cmd(`set-hostname ${siteConfig.hostname}`)}'`,
+    `  ⚠ Site URL       the space's site is ${siteConfig.siteUrl}, this server is ${siteConfig.hostname}`,
+    `      └ update it with '${cmd(`set-hostname ${siteConfig.hostname}`)}'`,
   ]
 }
 
@@ -4145,17 +4145,17 @@ async function bootstrapAfterDeploy(
 export type SiteUrlResult = {
   accountUid: string
   siteUrl: string
-  /** False when the home document already pointed at this hostname. */
+  /** False when the profile already pointed at this hostname. */
   changed: boolean
   previousSiteUrl: string | null
 }
 
 /**
- * Ask the web app to republish the organization's home document with
+ * Ask the web app to republish the organization's profile with
  * `siteUrl` = the site's current hostname (`POST /hm/api/enterprise-site-url`,
  * authorized by the vault admin secret). The deploy rewrites the Caddyfile and
  * the containers' env on a hostname change, but the space's own record of its
- * address lives in that document. Idempotent: an up-to-date document answers
+ * address lives in that profile. Idempotent: an up-to-date profile answers
  * `changed: false`.
  */
 export async function setSiteUrl(config: SeedConfig, io: BootstrapIo = {}): Promise<SiteUrlResult> {
@@ -4198,7 +4198,7 @@ export function describeSiteUrl(result: SiteUrlResult): string[] {
     return [`The space ${result.accountUid} already points at ${result.siteUrl}; nothing to republish.`]
   }
   return [
-    `Republished the home document of ${result.accountUid}: siteUrl is now ${result.siteUrl}` +
+    `Republished the profile of ${result.accountUid}: siteUrl is now ${result.siteUrl}` +
       (result.previousSiteUrl ? ` (was ${result.previousSiteUrl}).` : '.'),
     'Passkeys are bound to the hostname: people who registered one on the old address',
     'sign in with their password and add a new passkey in the vault.',
@@ -4220,7 +4220,7 @@ async function syncSiteUrlAfterDeploy(config: SeedConfig, progress: (msg: string
 /**
  * `set-hostname https://new.example.org` — move an enterprise node to a new
  * public hostname: rewrite the config, redeploy (Caddyfile, certificates,
- * every container's env), then republish the space's home document so its
+ * every container's env), then republish the space's profile so its
  * `siteUrl` follows. The DNS record must point at this server before this
  * runs, or the proxy cannot get a certificate for the new name.
  */
@@ -4308,21 +4308,28 @@ async function cmdRegister(paths: DeployPaths, args: string[]): Promise<void> {
   const siteResponse = await fetch(configUrl)
   if (!siteResponse.ok) throw new Error(`${configUrl} → HTTP ${siteResponse.status}`)
   const siteConfig = (await siteResponse.json()) as {peerId?: string; registeredAccountUid?: string}
-  if (siteConfig.registeredAccountUid) {
+  if (siteConfig.registeredAccountUid && siteConfig.registeredAccountUid !== accountUid) {
     console.error(`This site is already registered to ${siteConfig.registeredAccountUid}.`)
     console.error(`To re-register, reset web/config.json as described in the self-hosting guide and restart.`)
     process.exit(1)
   }
   if (!siteConfig.peerId) throw new Error(`${configUrl} did not report a peerId; is the daemon running?`)
 
-  const result = await postJson(`${config.domain}/hm/api/register`, {
-    registrationSecret: config.link_secret,
-    accountUid,
-    peerId: siteConfig.peerId,
-    addrs: [],
-  })
-  console.log(JSON.stringify(result, null, 2))
+  if (!siteConfig.registeredAccountUid) {
+    const result = await postJson(`${config.domain}/hm/api/register`, {
+      registrationSecret: config.link_secret,
+      accountUid,
+      peerId: siteConfig.peerId,
+      addrs: [],
+    })
+    console.log(JSON.stringify(result, null, 2))
+  }
   console.log(`\nRegistered ${accountUid} at ${config.domain}.`)
+  if (isEnterprise(config)) {
+    for (const line of describeSiteUrl(await setSiteUrl(config))) console.log(line)
+  } else {
+    console.log(`As the space owner, confirm ${config.domain} in Space settings → Web Domain to publish the address.`)
+  }
 }
 
 /** Pull invitation links out of whatever shape the vault's admin API returns. */

@@ -1,5 +1,6 @@
-import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {hmIdPathToEntityQueryPath} from '@shm/shared'
+import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {
   BetweenHorizontalEnd,
   Circle,
@@ -7,18 +8,21 @@ import {
   Columns3,
   FileText,
   FolderUp,
+  Grid3X3,
   Image as ImageIcon,
   LogIn,
   Radical,
   Table as TableIcon,
   Video,
 } from 'lucide-react'
+import {nanoid} from 'nanoid'
 import {Node} from 'prosemirror-model'
 import {NodeSelection, TextSelection} from 'prosemirror-state'
-import {RiGridFill, RiHeading, RiText, RiWindow2Fill} from 'react-icons/ri'
+import {RiHeading, RiText} from 'react-icons/ri'
 import {BlockNoteEditor, BlockSpec, insertOrUpdateBlock, PartialBlock, PropSchema} from './blocknote/core'
 import {getBlockInfoFromPos} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
 import {isInGridContainer} from './blocknote/core/extensions/Blocks/nodes/BlockChildren'
+import {insertEmptyEmbed} from './embed-insertion'
 import {HMBlockSchema} from './schema'
 
 function selectInsertedBlock(editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) {
@@ -43,32 +47,26 @@ function selectInsertedBlock(editor: BlockNoteEditor<Record<string, BlockSpec<st
 }
 
 export function getSlashMenuItems({
-  showQuery = true,
   docId,
   onCreateInlineDraft,
 }: {
-  showQuery?: boolean
   docId?: UnpackedHypermediaId
-  /** Provided by the host app (desktop). Creates a child
-   * draft under docId and returns its id. */
-  onCreateInlineDraft?: (
-    parentId: UnpackedHypermediaId,
-    options?: import('./draft-actions-context').CreateInlineDraftOptions,
-  ) => Promise<{draftId: string; draftPath: string[]}>
+  onCreateInlineDraft?: import('./draft-actions-context').DraftActions['onCreateInlineDraft']
 } = {}) {
   const slashMenuItems = []
 
-  // Embeds
+  const inDocument = (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) =>
+    editor.renderType === 'document' && !editor.commentEditor
   if (onCreateInlineDraft && docId) {
-    slashMenuItems.push({
-      name: 'New document',
-      aliases: ['document', 'new', 'subdoc', 'child', 'draft'],
-      group: 'Embeds',
-      icon: <FileText size={18} />,
-      hint: 'Insert a new child document',
-      execute: async (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
+    const createChild =
+      (kind: 'document' | 'collection') =>
+      async (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
         try {
-          const {draftId} = await onCreateInlineDraft(docId)
+          const seed = kind === 'collection' ? buildCollectionDraftSeed(nanoid(8)) : null
+          const {draftId} = await onCreateInlineDraft(
+            docId,
+            seed ? {metadata: seed.metadata, initialContent: editorBlocksToHMBlockNodes(seed.content)} : undefined,
+          )
           insertOrUpdateBlock(editor, {
             type: 'embed',
             props: {draftId, url: '', view: 'Card'},
@@ -76,47 +74,34 @@ export function getSlashMenuItems({
         } catch (err) {
           console.error('Failed to create inline draft:', err)
         }
-      },
+      }
+    slashMenuItems.push({
+      name: 'Document',
+      aliases: ['document', 'new', 'subdoc', 'child', 'draft'],
+      group: 'New',
+      icon: <FileText size={18} />,
+      hint: 'Create a new document here',
+      execute: createChild('document'),
+    })
+    slashMenuItems.push({
+      name: 'Collection',
+      aliases: ['collection'],
+      group: 'New',
+      icon: <Grid3X3 size={18} />,
+      hint: 'Create a new collection here',
+      isAvailable: inDocument,
+      execute: createChild('collection'),
     })
   }
   slashMenuItems.push({
     name: 'Embed',
     aliases: ['embed'],
-    group: 'Embeds',
+    group: 'New',
     icon: <BetweenHorizontalEnd size={18} />,
     hint: 'Insert a Hypermedia Embed',
     execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
-      insertOrUpdateBlock(
-        editor,
-        {
-          type: 'embed',
-          props: {
-            link: '',
-          },
-        } as PartialBlock<HMBlockSchema>,
-        true,
-      )
-      selectInsertedBlock(editor)
-    },
-  })
-  slashMenuItems.push({
-    name: 'Card',
-    aliases: ['card'],
-    group: 'Embeds',
-    icon: <RiWindow2Fill size={18} />,
-    hint: 'Insert a Hypermedia Card Embed',
-    execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
-      insertOrUpdateBlock(
-        editor,
-        {
-          type: 'embed',
-          props: {
-            link: '',
-            view: 'Card',
-          },
-        } as PartialBlock<HMBlockSchema>,
-        true,
-      )
+      if (inDocument(editor)) return insertEmptyEmbed(editor)
+      insertOrUpdateBlock(editor, {type: 'embed', props: {view: 'Content'}}, true)
       selectInsertedBlock(editor)
     },
   })
@@ -388,6 +373,7 @@ export function getSlashMenuItems({
     icon: <Circle size={18} />,
     hint: 'Insert a button block',
     execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
+      if (inDocument(editor)) return insertEmptyEmbed(editor, 'Button')
       insertOrUpdateBlock(
         editor,
         {
@@ -401,43 +387,5 @@ export function getSlashMenuItems({
       selectInsertedBlock(editor)
     },
   })
-  if (showQuery) {
-    slashMenuItems.push({
-      name: 'Query',
-      aliases: ['query'],
-      group: 'Layout',
-      icon: <RiGridFill size={18} />,
-      hint: 'Insert a Query Block',
-      execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
-        insertOrUpdateBlock(
-          editor,
-          {
-            type: 'query',
-            props: {
-              style: 'Card',
-              columnCount: '3',
-              queryLimit: '',
-              queryIncludes: JSON.stringify(
-                docId
-                  ? [
-                      {
-                        space: docId.uid,
-                        path: hmIdPathToEntityQueryPath(docId.path).slice(1),
-                        mode: 'Children',
-                      },
-                    ]
-                  : [],
-              ),
-              querySort: '[{"term": "updated", "reverse": true}]',
-              defaultOpen: 'true',
-            },
-          } as PartialBlock<HMBlockSchema>,
-          true,
-        )
-        selectInsertedBlock(editor)
-      },
-    })
-  }
-
   return slashMenuItems
 }

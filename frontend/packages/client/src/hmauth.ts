@@ -9,10 +9,11 @@
  * lives in the web app's auth-session module.
  */
 
-import type {CID} from 'multiformats/cid'
+import {CID} from 'multiformats/cid'
 import * as base64 from './base64'
 import * as blobs from './blobs'
 import * as cbor from './cbor'
+import {validateSiteUrl} from './profile'
 
 /** Configuration for the Hypermedia auth client. */
 export interface HypermediaAuthConfig {
@@ -499,6 +500,157 @@ export async function buildCallbackUrl(
   url.searchParams.set(PARAM_DATA, base64.encode(compressed))
   url.searchParams.set(PARAM_STATE, state)
   return url.toString()
+}
+
+/** Vault route path for asking the account's own key to name the site of its space. */
+export const SITE_PATH = '/site'
+
+/** URL parameter name for the account whose space the site request is about. */
+export const PARAM_ACCOUNT = 'account'
+
+/** URL parameter name for the requested site URL. */
+export const PARAM_SITE_URL = 'site_url'
+
+/** URL parameter name for the CID of the signed blob returned in `data`. */
+export const PARAM_CID = 'cid'
+
+/**
+ * A request for the vault to sign a Profile that names the site serving the account's space.
+ * Only the account's own key can sign its Profile, so a site signed in with a delegated session key
+ * sends the person to the vault with this request, and gets the signed Profile back.
+ */
+export interface SiteRequest {
+  /** Account principal (base58btc) whose Profile names the site. */
+  account: string
+  /** The site URL, such as `https://example.com`. */
+  siteUrl: string
+  /** Where the vault sends the result. Its origin is the requesting site. */
+  redirectUri: string
+  /** Opaque correlation state from the requesting site, returned unchanged. */
+  state: string
+}
+
+/** The vault's answer to a site request: the signed Profile, or why there is none. */
+export type SiteCallback =
+  | {state: string; profile: blobs.Encoded<blobs.Profile>; error?: undefined}
+  | {state: string; error: string; profile?: undefined}
+
+function validateSiteRedirectUri(redirectUri: string): void {
+  let parsed: URL
+  try {
+    parsed = new URL(redirectUri)
+  } catch {
+    throw new Error(`Invalid ${PARAM_REDIRECT_URI}: not a valid URL: ${redirectUri}`)
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new Error(`Invalid ${PARAM_REDIRECT_URI}: must be an http(s) URL without credentials: ${redirectUri}`)
+  }
+}
+
+function validateSiteRequest(request: SiteRequest): void {
+  try {
+    blobs.principalFromString(request.account)
+  } catch {
+    throw new Error(`Invalid ${PARAM_ACCOUNT}: ${request.account}`)
+  }
+  validateSiteUrl(request.siteUrl)
+  validateSiteRedirectUri(request.redirectUri)
+  validateState(request.state)
+}
+
+/** Build the vault URL that asks the account's own key to name `siteUrl` as the site of its space. */
+export function buildSiteRequestUrl(vaultUrl: string, request: SiteRequest): string {
+  validateSiteRequest(request)
+  const url = new URL(vaultUrl)
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}${SITE_PATH}`
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set(PARAM_ACCOUNT, request.account)
+  url.searchParams.set(PARAM_SITE_URL, request.siteUrl)
+  url.searchParams.set(PARAM_REDIRECT_URI, request.redirectUri)
+  url.searchParams.set(PARAM_STATE, request.state)
+  return url.toString()
+}
+
+/**
+ * Parse a site request from the vault URL's search params.
+ * Returns null when the URL has none of its params; throws when they are present but invalid.
+ */
+export function parseSiteRequest(url: URL | string): SiteRequest | null {
+  const params = new URL(url).searchParams
+  if (!params.has(PARAM_ACCOUNT) && !params.has(PARAM_SITE_URL)) return null
+  for (const name of [PARAM_ACCOUNT, PARAM_SITE_URL, PARAM_REDIRECT_URI, PARAM_STATE]) {
+    if (!params.has(name)) throw new Error(`Missing required parameter: ${name}`)
+  }
+  const request: SiteRequest = {
+    account: params.get(PARAM_ACCOUNT)!,
+    siteUrl: params.get(PARAM_SITE_URL)!,
+    redirectUri: params.get(PARAM_REDIRECT_URI)!,
+    state: params.get(PARAM_STATE)!,
+  }
+  validateSiteRequest(request)
+  return request
+}
+
+/** Build the URL that returns the signed Profile to the requesting site: its bytes in `data` and its CID in `cid`. */
+export function buildSiteCallbackUrl(request: SiteRequest, profile: blobs.Encoded<blobs.Profile>): string {
+  const url = new URL(request.redirectUri)
+  url.searchParams.set(PARAM_DATA, base64.encode(profile.data))
+  url.searchParams.set(PARAM_CID, profile.cid.toString())
+  url.searchParams.set(PARAM_STATE, request.state)
+  return url.toString()
+}
+
+/** Build the URL that tells the requesting site the person declined, or the request failed. */
+export function buildSiteErrorUrl(request: SiteRequest, error = 'access_denied'): string {
+  const url = new URL(request.redirectUri)
+  url.searchParams.set(PARAM_ERROR, error)
+  url.searchParams.set(PARAM_STATE, request.state)
+  return url.toString()
+}
+
+/**
+ * Parse the vault's answer to a site request. Returns null when the URL has no answer.
+ * Throws when the answer is malformed or its blob doesn't match its CID. The caller still checks
+ * the Profile with `verifySiteProfile` and matches `state` to its request.
+ */
+export function parseSiteCallback(url: URL | string): SiteCallback | null {
+  const params = new URL(url).searchParams
+  const data = params.get(PARAM_DATA)
+  const error = params.get(PARAM_ERROR)
+  if (!data && !error) return null
+  const state = params.get(PARAM_STATE)
+  if (!state) throw new Error('Missing callback state')
+  if (error) return {state, error}
+  const cid = params.get(PARAM_CID)
+  if (!cid) throw new Error(`Missing required parameter: ${PARAM_CID}`)
+  let parsedCid: CID
+  try {
+    parsedCid = CID.parse(cid)
+  } catch {
+    throw new Error(`Invalid ${PARAM_CID}: ${cid}`)
+  }
+  const profile = blobs.decodeBlob<blobs.Profile>(base64.decode(data!), parsedCid)
+  return {state, profile}
+}
+
+/**
+ * Throws unless `profile` is a Profile signed by the account's own key that names `siteUrl`,
+ * which is what a site request asked the vault for.
+ */
+export function verifySiteProfile(profile: blobs.Profile, account: string, siteUrl: string): void {
+  if (profile.type !== 'Profile') throw new Error('The vault returned a blob that is not a Profile')
+  if (!blobs.principalEqual(profile.signer, blobs.principalFromString(account))) {
+    throw new Error('The returned Profile is not signed by this account')
+  }
+  if (profile.account !== undefined || profile.alias !== undefined) {
+    throw new Error('The returned Profile is not the account’s own Profile')
+  }
+  validateSiteUrl(siteUrl)
+  if (profile.siteUrl !== siteUrl) {
+    throw new Error('The returned Profile names a different site')
+  }
+  if (!blobs.verify(profile)) throw new Error('The returned Profile has an invalid signature')
 }
 
 /**

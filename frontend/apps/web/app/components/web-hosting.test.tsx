@@ -13,8 +13,8 @@ const state = vi.hoisted(() => ({
   identity: {} as any,
   identityLoaded: true,
   resource: {} as any,
+  account: {} as any,
   register: vi.fn(),
-  remove: vi.fn(),
   update: vi.fn(),
   navigate: vi.fn(),
   redirectToVault: vi.fn(),
@@ -32,7 +32,6 @@ vi.mock('@/models/host', async (importOriginal) => {
 })
 vi.mock('@/models/site', () => ({
   useSiteRegistration: () => ({mutateAsync: state.register}),
-  useRemoveSite: () => ({mutateAsync: state.remove}),
   updateMovedSitePublication: (...args: unknown[]) => state.update(...args),
 }))
 vi.mock('@/auth', () => ({
@@ -43,7 +42,7 @@ vi.mock('@/auth', () => ({
 }))
 vi.mock('@/document-edit/use-web-can-edit', () => ({useWebCanEdit: () => state.permission}))
 vi.mock('@shm/shared/utils/navigation', () => ({useNavigate: () => state.navigate}))
-vi.mock('@shm/shared/models/entity', () => ({useResource: () => state.resource}))
+vi.mock('@shm/shared/models/entity', () => ({useResource: () => state.resource, useAccount: () => state.account}))
 vi.mock('@shm/ui/toast', () => ({toast: {success: vi.fn()}}))
 vi.mock('@shm/ui/button', () => ({
   Button: ({loading, variant, children, ...props}: any) => (
@@ -124,8 +123,9 @@ beforeEach(() => {
   state.permission = {canEdit: false, signingAccountId: 'space', capabilitiesLoading: false}
   state.identity = {id: 'browser-key', delegatedAccountUid: 'space', capabilityCid: 'owner-delegation'}
   state.resource = {
-    data: {type: 'document', document: {metadata: {siteUrl: 'https://old.seed.host'}, visibility: 'DEFAULT'}},
+    data: {type: 'document', document: {metadata: {}, visibility: 'DEFAULT'}},
   }
+  state.account = {data: {id: {uid: 'space'}, metadata: {siteUrl: 'https://old.seed.host'}}}
   state.host = {
     loggedIn: true,
     isSessionLoaded: true,
@@ -190,11 +190,11 @@ describe('browser hosting workflows', () => {
   })
   it('lets a delegated owner manage hosting when the current site excludes them from editing', () => {
     render(<WebDomainSettings siteId={id} />)
-    expect(container.textContent).toContain('Change Space Address')
+    expect(container.textContent).toContain('Rename Seed Subdomain')
     expect(container.textContent).not.toContain('Sign in as the space owner')
   })
   it('lets a delegated owner start hosting immediately after first publication on another site', () => {
-    state.resource.data.document.metadata = {}
+    state.account.data.metadata = {}
     render(<WebHostingDialog input={{id}} onClose={vi.fn()} />)
     expect(container.textContent).not.toContain('Sign in as the space owner')
     expect(container.textContent).toContain('Publish')
@@ -285,7 +285,7 @@ describe('browser hosting workflows', () => {
   it('only shows rename and transfer for a site owned by the signed-in hosting account', () => {
     state.host.sites.data[0].activeConfig.registeredAccountUid = 'other-space'
     render(<WebDomainSettings siteId={id} />)
-    expect(container.textContent).not.toContain('Change Space Address')
+    expect(container.textContent).not.toContain('Rename Seed Subdomain')
     expect(container.textContent).not.toContain('Transfer Hosting')
     expect(container.textContent).not.toContain('Publish Custom Domain')
   })
@@ -313,7 +313,7 @@ describe('browser hosting workflows', () => {
     expect(container.textContent).toContain('Email Address')
   })
   it('retries publication without creating another hosting site', async () => {
-    state.resource.data.document.metadata.siteUrl = ''
+    state.account.data.metadata = {}
     state.host.createSite.mutateAsync.mockResolvedValue({setupUrl: 'https://new.seed.host?secret=123'})
     state.register
       .mockRejectedValueOnce(new Error('Temporary publication failure'))
@@ -352,10 +352,20 @@ describe('browser hosting workflows', () => {
     expect(state.update).toHaveBeenCalledWith(id, 'https://old.seed.host', 'https://new.seed.host')
     expect(state.host.clearPendingSiteMove).toHaveBeenCalledWith('hostsite')
   })
+  it('finishes a rename after the vault confirms the new hosted address', () => {
+    state.host.pendingSiteMoves = [{id: 'hostsite', siteUid: 'space', newName: 'new', email: state.host.email}]
+    Object.assign(state.host.sites.data[0], {name: 'new', url: 'https://new.seed.host'})
+    render(<WebDomainSettings siteId={id} />)
+    expect(state.host.clearPendingSiteMove).not.toHaveBeenCalled()
+    state.account.data.metadata.siteUrl = 'https://new.seed.host'
+    render(<WebDomainSettings siteId={id} />)
+    expect(state.host.clearPendingSiteMove).toHaveBeenCalledWith('hostsite')
+    expect(state.host.recoverSiteMove.mutateAsync).not.toHaveBeenCalled()
+  })
   it('disables ownership transfer while a paid service is active', () => {
     state.host.sites.data[0].services = [{serviceEnd: null, plan: {dedicatedServerType: 'server'}}]
     render(<WebDomainSettings siteId={id} />)
-    for (const label of ['Transfer Hosting', 'Change Space Address'])
+    for (const label of ['Transfer Hosting', 'Rename Seed Subdomain'])
       expect(
         [...container.querySelectorAll('button')].find(
           (button) => button.textContent?.startsWith(label) || button.getAttribute('aria-label') === label,
@@ -369,7 +379,7 @@ describe('hosting ownership mutations', () => {
     state.host.renameSite.mutateAsync.mockResolvedValue({url: 'https://new.seed.host'})
     state.update.mockRejectedValueOnce(new Error('Publication offline')).mockResolvedValueOnce(undefined)
     render(<WebDomainSettings siteId={id} />)
-    await click('Change Space Address')
+    await click('Rename Seed Subdomain')
     await input('New subdomain', 'new')
     await input('Type old to confirm', 'old')
     await submit()
@@ -400,11 +410,11 @@ describe('hosting ownership mutations', () => {
 
 describe('hosting recovery after reopening', () => {
   it('offers custom domain replacement for an owned site already using a custom domain', () => {
-    state.resource.data.document.metadata.siteUrl = 'https://existing.example.com'
+    state.account.data.metadata.siteUrl = 'https://existing.example.com'
     state.host.sites.data[0].customDomains = ['existing.example.com']
     render(<WebDomainSettings siteId={id} />)
     expect(container.textContent).toContain('Publish Custom Domain')
-    expect(container.textContent).toContain('Change Space Address')
+    expect(container.textContent).toContain('Rename Seed Subdomain')
   })
   it('shows the domain publication error and retries without creating a new domain', async () => {
     state.host.pendingDomains = [
@@ -426,7 +436,7 @@ describe('hosting recovery after reopening', () => {
 
 describe('hosting navigation and polling errors', () => {
   it('replaces a custom domain using the managed site for the API and DNS target', async () => {
-    state.resource.data.document.metadata.siteUrl = 'https://current.example.com'
+    state.account.data.metadata.siteUrl = 'https://current.example.com'
     state.host.sites.data[0].customDomains = ['current.example.com']
     state.host.createDomain.mutateAsync.mockResolvedValue({hostname: 'next.example.com'})
     render(<WebHostingDialog input={{id, step: 'seed-host-custom-domain'}} onClose={vi.fn()} />)
@@ -486,7 +496,7 @@ describe('hosting navigation and polling errors', () => {
   })
 
   it('discards another hosting account’s reserved setup URL and form values', async () => {
-    state.resource.data.document.metadata.siteUrl = ''
+    state.account.data.metadata = {}
     state.host.createSite.mutateAsync.mockResolvedValue({setupUrl: 'https://reserved.seed.host?secret=first-account'})
     state.register.mockRejectedValueOnce(new Error('Temporary publication failure'))
     render(<WebHostingDialog input={{id, step: 'seed-host-subdomain'}} onClose={vi.fn()} />)
@@ -668,8 +678,53 @@ it('uses the email fallback without a Vault redirect loop when no proof is avail
   expect(state.host.startEmailCode.mutateAsync).not.toHaveBeenCalled()
 })
 
+it('offers registration to change the published address', async () => {
+  render(<WebDomainSettings siteId={id} />)
+  await click('Change Web Address')
+  await click('Custom domain')
+  await click('Paste a Hosting Setup URL')
+  await input('Space Setup URL', 'https://existing.example')
+  await submit()
+  expect(state.register).toHaveBeenCalledExactlyOnceWith({url: 'https://existing.example'})
+})
+
+it('offers registration for a private space without requiring a public home', () => {
+  state.account.data.isPrivate = true
+  state.account.data.metadata = {}
+  state.resource.data = {type: 'not-found'}
+  render(<WebDomainSettings siteId={id} />)
+  expect(container.textContent).toContain('space stays private')
+  expect(container.textContent).toContain('Publish to Web Domain')
+})
+
+it.each(['Team', undefined])('sets up a private server without a home, with Profile name %s', async (name) => {
+  state.account.data.isPrivate = true
+  state.account.data.metadata = {name}
+  state.resource.data = {type: 'not-found'}
+  render(<WebHostingDialog input={{id}} onClose={vi.fn()} />)
+  await click('Custom domain')
+  await click('Paste a Hosting Setup URL')
+  expect(container.textContent).toContain(name ? 'Set up a server for “Team”' : 'Set up a server')
+  expect(container.textContent).not.toContain('Error: document not found')
+  expect(container.textContent).toContain('Connect server')
+  await input('Space Setup URL', 'https://existing.example')
+  await submit()
+  expect(state.register).toHaveBeenCalledExactlyOnceWith({url: 'https://existing.example'})
+})
+
+it('resumes a registered site after leaving the vault without publishing', async () => {
+  state.account.data.metadata = {}
+  state.host.sites.data[0].name = 'reserved'
+  state.register.mockResolvedValue('https://old.seed.host')
+  render(<WebHostingDialog input={{id, step: 'seed-host-subdomain'}} onClose={vi.fn()} />)
+  await input('Subdomain', 'reserved')
+  await submit()
+  expect(state.host.createSite.mutateAsync).not.toHaveBeenCalled()
+  expect(state.register).toHaveBeenCalledExactlyOnceWith({url: 'https://old.seed.host'})
+})
+
 it('resumes an owned unregistered address after reopening the publishing dialog', async () => {
-  state.resource.data.document.metadata.siteUrl = ''
+  state.account.data.metadata = {}
   state.host.sites.data = [
     {
       id: 'reserved-id',
@@ -693,7 +748,7 @@ it('resumes an owned unregistered address after reopening the publishing dialog'
 })
 
 it('does not reuse an address already registered to another space', async () => {
-  state.resource.data.document.metadata.siteUrl = ''
+  state.account.data.metadata = {}
   state.host.sites.data = [
     {
       id: 'reserved-id',
@@ -739,7 +794,7 @@ describe('durable custom-domain page', () => {
     expect(state.navigate).toHaveBeenCalledWith({key: 'site-settings', id, tab: 'web-domain'})
   })
   it('restores Ready from the owned server domain after the pending record has been removed', () => {
-    state.resource.data.document.metadata.siteUrl = 'https://www.example.com'
+    state.account.data.metadata.siteUrl = 'https://www.example.com'
     state.host.sites.data[0].customDomains = ['www.example.com']
     state.host.sites.data[0].domainDetails = [{id: 'domain-id', hostname: 'www.example.com', status: 'Active'}]
     render(<WebDomainSetupPage siteId={id} hostname="www.example.com" />)
@@ -777,7 +832,7 @@ describe('durable custom-domain page', () => {
     expect(container.textContent).not.toContain('private-target')
   })
   it('provides a settings reentry link for a completed domain', async () => {
-    state.resource.data.document.metadata.siteUrl = 'https://www.example.com'
+    state.account.data.metadata.siteUrl = 'https://www.example.com'
     state.host.sites.data[0].customDomains = ['www.example.com']
     state.host.sites.data[0].domainDetails = [{id: 'domain-id', hostname: 'www.example.com', status: 'Active'}]
     render(<WebDomainSettings siteId={id} />)
@@ -818,7 +873,7 @@ it('makes server-only pending domain recovery discoverable from Space Settings',
 it.each(['WaitingForDNS', 'Initializing', 'Error'])(
   'never shows Ready from metadata alone while the server reports %s',
   (status) => {
-    state.resource.data.document.metadata.siteUrl = 'https://www.example.com'
+    state.account.data.metadata.siteUrl = 'https://www.example.com'
     state.host.sites.data[0].customDomains = ['www.example.com']
     state.host.sites.data[0].domainDetails = [{id: 'domain-id', hostname: 'www.example.com', status}]
     render(<WebDomainSetupPage siteId={id} hostname="www.example.com" />)
@@ -835,7 +890,7 @@ it('waits for publication metadata after pending completion before showing Ready
   state.host.pendingDomains = []
   render(<WebDomainSetupPage siteId={id} hostname="www.example.com" />)
   expect(container.textContent).not.toContain('Your domain is ready')
-  state.resource.data.document.metadata.siteUrl = 'https://www.example.com'
+  state.account.data.metadata.siteUrl = 'https://www.example.com'
   render(<WebDomainSetupPage siteId={id} hostname="www.example.com" />)
   expect(container.textContent).toContain('Your domain is ready')
 })

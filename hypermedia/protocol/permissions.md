@@ -48,9 +48,9 @@ Only the space owner's key can sign a capability for that space. For any other k
 
 ## The two roles <!-- id:rM5UCVUd -->
 
-**WRITER** may publish [Refs](../ref.md), the blobs that set a document's current [version](./documents.md), at the capability's path and at every path beneath it. That includes creating, forking, moving, deleting and redirecting documents under that path. A WRITER on the root of the space may also read private content over HTTP. A WRITER on a sub-path may not. Private [peer sync](./network.md) works the other way round: a WRITER at any path receives the private blobs of the whole space. [Privacy](./privacy.md) explains both differences. <!-- id:EUqg3D6C -->
+**WRITER** may publish [Refs](../ref.md), the blobs that set a document's current [version](./documents.md), at the capability's path and beneath it in areas the signer can write to. That includes creating, forking, moving, deleting and redirecting documents. A root WRITER grant also makes the delegate's key a [private member](./privacy.md). A path grant alone gives no private access over HTTP or [peer sync](./network.md). <!-- id:EUqg3D6C -->
 
-**AGENT** lets the delegate write as the issuer's key. It must have an empty path, and the indexer rejects an AGENT capability with a path. An AGENT may write wherever the issuer may write: the issuer's own space and every space or path the issuer was granted. It may publish an alias profile that points at the issuer, but it can't set the issuer's [profile](../profile.md): readers ignore profiles that any key other than the account's own signs for it. Chains have no hop limit: an AGENT of an AGENT also writes where the account can. An AGENT never gets the issuer's ownership, so it cannot administer the issuer's key or space. Sign-in publishes AGENT capabilities both ways, from the account to the session key and back, and each means the same thing for its own issuer. This role links devices and browser sessions to an account. The name does not come from AI agents. [Seed Agents](../agent.md) also use this role when an account lets an agent act for it. <!-- id:jHa_qoWo -->
+**AGENT** lets the delegate act for the issuer's account. It must have an empty path. Chains have no hop limit and pass on document writing authority, but neither ownership nor private membership. The signer still needs Write on the area to publish a Ref. It may publish an alias profile that points at the issuer, but it can't set the issuer's [profile](../profile.md). Sign-in publishes AGENT capabilities both ways, from the account to the session key and back. This role links devices and browser sessions to an account. The name does not come from AI agents. [Seed Agents](../agent.md) also use this role when an account lets an agent act for it. <!-- id:jHa_qoWo -->
 
 Only `WRITER` and `AGENT` exist in the network. There is no editor role and no read-only role. So the roles cannot express a grant to read, a share link or an invitation. Owner, Admin, Follower, Member and Subscriber are not capability roles. <!-- id:8ZcoKlsh -->
 
@@ -60,12 +60,12 @@ A capability covers its path and everything under it. The match is by whole path
 
 ## The authorization rule <!-- id:JxRtSA4- -->
 
-A node decides when it indexes a Ref. The indexer asks: "may the key that signed this Ref write at [`hm://<space>/<path>`](./urls.md)?". It evaluates the capabilities it has stored as an authority graph, using the [Keyline](https://github.com/inkandswitch/keyhive) rules. <!-- id:1EHgGLy2 -->
-  1. Each key has three nodes: the account itself, the members of its space, and documents inside that space. `hm://alice/team/notes` is the document node `alice/team/notes`, and `hm://alice` is Alice's space node. <!-- id:fK73npYt -->
-  2. Ownership and path scope need no capability. The space's owner key administers the space, the space administers each top-level document, and each document administers the documents beneath it. These edges follow from the names, so they are never signed. The index records them as implied edges that no blob carries. <!-- id:Z1htJJtY -->
-  3. A **WRITER** capability lets the delegate write the capability's document node, so everything beneath it too. An **AGENT** capability lets the delegate write as the signer's key. <!-- id:4vXZT6MC -->
-  4. Authority composes. Whoever may write as a key may write wherever that key may write, and the weakest link in a chain bounds what it conveys. <!-- id:UaamB9AE -->
-  5. If the signer reaches the target with at least write authority, yes. Otherwise, no. <!-- id:BdCoPBm9 -->
+A node checks each Ref using Seed's authority graph, inspired by [Keyline](https://github.com/inkandswitch/keyhive/tree/main/design/keyline). Ink & Switch's [certflow diagrams](https://www.inkandswitch.com/keyhive/notebook/07/) show who holds power over what. [Rain diagrams](https://www.inkandswitch.com/keyhive/notebook/08/) show how that changes over time. <!-- id:1EHgGLy2 -->
+  1. The graph distinguishes accounts, signing keys, document scopes, space membership and areas. Even the root document and its space's membership are separate nodes. <!-- id:fK73npYt -->
+  2. A document scope grants its owner's account Admin. The account and the space each grant Admin to the owner's signing key. Seed derives these grants from names. <!-- id:Z1htJJtY -->
+  3. A **WRITER** grant supplies document authority to an account. A root grant also supplies space membership to its key. **AGENT** grants connect accounts. Signing keys have no outgoing grants. <!-- id:4vXZT6MC -->
+  4. Each path carries at most the power of its weakest grant. For [`hm://alice/team/notes`](./urls.md), the indexer checks the root document, `/team` and `/team/notes`. The root grants Admin to Alice's account even before she delegates anything. The indexer doesn't store a grant between each parent and child. <!-- id:UaamB9AE -->
+  5. The signing key needs Write on both a covering document scope and the Ref's area. An open area satisfies only the area check. Only writers can publish documents there. <!-- id:BdCoPBm9 -->
 
 The index stores the evaluated authority graph: for each node, the nodes it can act for and with which power. Checking a Ref is a reachability query over those stored edges. When a capability is indexed, only the edges it can affect are evaluated again. <!-- id:Q8HD0tE_ -->
 
@@ -73,7 +73,7 @@ The rule never looks at timestamps. A capability issued after a Ref still makes 
 
 ## Worked example: Alice, Bob and Bob's laptop <!-- id:AXCcgV8n -->
 
-Alice owns `hm://alice`. She publishes one capability, and Bob publishes one of his own: <!-- id:emP3O3Wg -->
+Alice owns `hm://alice`. The Refs below are in an open area. She publishes one capability, and Bob publishes one of his own: <!-- id:emP3O3Wg -->
   - `Cap1`: signer alice, delegate bob, path `/team`, role WRITER <!-- id:wRvEgMda -->
   - `Cap2`: signer bob, delegate bobLaptop, path empty, role AGENT <!-- id:5zSC0qkE -->
 
@@ -90,7 +90,7 @@ The node keeps a Ref that fails the rule. The bytes stay in the blob store. The 
 
 If `Cap1` arrives after bobLaptop's Ref in the example above, the retry covers bobLaptop, because bobLaptop writes as bob. A delegated profile waiting for its AGENT capability is stashed and retried the same way. <!-- id:54Myv9kJ -->
 
-Two more facts follow. Nothing checks who may write a Change. The node stores a [Change](../change.md) signed by anyone, and the Change becomes part of a document only when an authorized Ref points at it. No permission is needed to [comment](./comments.md) either. Any key may attach a public comment to any document under its own name, and the `capability` field on comments is deprecated. A comment that speaks for another account needs an AGENT capability from that account to its signer, and is stashed and retried like a Ref until it arrives. Comment moderation is left to clients. <!-- id:dRcP68Ae -->
+The node stores a [Change](../change.md) signed by anyone. It becomes part of a document only when an authorized Ref points at it. A [comment](./comments.md) requires Read on its area, so anyone can comment in an open area. A comment that speaks for another account also needs an AGENT capability from that account to its signer, and is stashed and retried like a Ref until it arrives. The `capability` field on comments is deprecated. Comment moderation is left to clients. <!-- id:dRcP68Ae -->
 
 ## Where the check runs <!-- id:fr2j0riR -->
 
@@ -106,7 +106,7 @@ What exists: <!-- id:81qBa4vR -->
   1. **Capabilities**: grants of WRITER or AGENT, signed by the owner. They never end and cannot be taken back. They cover a path and everything under it, and AGENT chains compose. <!-- id:xz0DsMVr -->
   2. **Profile aliases**: a key may declare "I am really account X", accepted only if the key writes as X through AGENT capabilities. See [Identity](./identity.md). <!-- id:3JULU_K6 -->
   3. **[Contacts](./contacts.md)**: public names and follow flags. They give no permission. Only a key that may write the root of the account's space can sign one. <!-- id:80OBnH9u -->
-  4. **Peer and site trust for delivery**: the server named in a space's `siteUrl`, and peers that authenticate as a WRITER, may receive that space's private blobs. <!-- id:m6ufd9Zf -->
+  4. **Peer and site trust for delivery**: the server named in a space's `siteUrl`, and peers that authenticate as private members, may receive that space's private blobs. <!-- id:m6ufd9Zf -->
   5. **Bearer identity over HTTP** for reading private content on server-mode nodes. <!-- id:KoG640ys -->
 
 What does not exist: trust scores, trust passed on through contacts, friend-of-friend reads, reputation, endorsements, moderation or spam filtering based on contacts, key rotation or recovery, revocation, expiry, an EDITOR role or a read-only role. The phrase "web of trust" does not appear in the daemon or the SDK. The code has a system of grants issued by owners, plus a separate public address book. No code path lets one user's trust in another change what a third party may read or write. <!-- id:jhiOpTff -->

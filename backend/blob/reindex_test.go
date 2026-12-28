@@ -140,7 +140,7 @@ func TestRedirectRefNeedsNoPlacedGenesis(t *testing.T) {
 	}}, clock.MustNow()))
 	ref := must.Do2(NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault))
 	redirect := must.Do2(NewRefRedirect(bob.Account, 0, change.CID, bob.Account.Principal(), "/moved",
-		RedirectTarget{Space: alice.Account.Principal(), Path: "/doc", Republish: true}, clock.MustNow()))
+		RedirectTarget{Space: alice.Account.Principal(), Path: "/doc", Republish: true}, clock.MustNow(), VisibilityDefault))
 
 	db := storage.MakeTestDB(t)
 	idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))
@@ -167,7 +167,7 @@ func TestRedirectRefNeedsNoPlacedGenesis(t *testing.T) {
 	// alice's document, not part of what carol publishes.
 	carol := coretest.NewTester("carol")
 	local := must.Do2(NewRefRedirect(carol.Account, 0, change.CID, carol.Account.Principal(), "/also",
-		RedirectTarget{Space: alice.Account.Principal(), Path: "/doc", Republish: true}, clock.MustNow()))
+		RedirectTarget{Space: alice.Account.Principal(), Path: "/doc", Republish: true}, clock.MustNow(), VisibilityDefault))
 	require.NoError(t, idx.PlaceLocal(t.Context(), local))
 	requireIndexed()
 	placed, err := sqlitex.QueryOnePool[int](t.Context(), db, `SELECT count(*) FROM blob_placements p

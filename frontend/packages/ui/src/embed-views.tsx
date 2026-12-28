@@ -1,3 +1,4 @@
+import {isCollectionContent} from '@seed-hypermedia/client/document-placement'
 import type {HMResource} from '@seed-hypermedia/client/hm-types'
 import {
   HMBlock,
@@ -18,6 +19,7 @@ import {
   queryResource,
   RenderResourceProvider,
   shouldBlockEmbeddedResource,
+  useContainingDocumentId,
   useRenderResourceStack,
   useRouteLink,
   useUniversalClient,
@@ -37,7 +39,7 @@ import {Discussions} from './comments'
 import {ContentEmbed} from './content-embed'
 import {copyUrlToClipboardWithFeedback} from './copy-to-clipboard'
 import {EmbedWrapper, getEmbedDocumentRoute} from './embed-wrapper'
-import {DocumentCard} from './newspaper'
+import {DocumentCard, type DocumentCardMenuProps} from './newspaper'
 import {useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
@@ -139,18 +141,17 @@ export function BlockEmbedCard({
   parentBlockId,
   openOnClick = true,
   titleLinkOnly = false,
-  hideInlineActions = false,
+  renderMenu,
 }: BlockContentProps<HMBlockEmbed> & {
   openOnClick?: boolean
   titleLinkOnly?: boolean
-  hideInlineActions?: boolean
+  renderMenu?: (props: DocumentCardMenuProps) => ReactNode
 }) {
   const resolved = useResolvedHmId(block.link)
   const id = resolved.id ?? undefined
   const currentRoute = useNavRoute()
   const documentRoute = useMemo(() => (id ? getEmbedDocumentRoute(id, currentRoute) : undefined), [id, currentRoute])
-  const renderResourceStack = useRenderResourceStack()
-  const parentDocumentId = [...renderResourceStack].reverse().find((resource) => resource.kind === 'document')?.id
+  const parentDocumentId = useContainingDocumentId()
   const doc = useResource(id, {subscribed: true})
   // Check tombstone on latest version for version-pinned embeds.
   // Version-specific fetches skip the backend's tombstone check.
@@ -158,37 +159,49 @@ export function BlockEmbedCard({
   const latestCheck = useResource(latestCheckId)
   const document = doc.data?.type === 'document' ? doc.data.document : undefined
   const authors = useResources(document?.authors.map((uid: string) => hmId(uid)) || [])
+  const relocationOrigin = parentDocumentId ? {parentDocumentId, embedBlockId: block.id} : undefined
+  const menu = id && renderMenu?.({docId: id, doc: document, relocationOrigin})
+  // Keep the editor's view switcher available even when there is no card to host it.
+  const fallback = (content: ReactNode) =>
+    menu ? (
+      <div className="group/item flex items-center gap-2">
+        <div className="min-w-0 flex-1">{content}</div>
+        {menu}
+      </div>
+    ) : (
+      content
+    )
   const isDeleted =
     doc.isTombstone ||
     doc.data?.type === 'tombstone' ||
     latestCheck.data?.type === 'tombstone' ||
     latestCheck.isTombstone
-  if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
+  if (resolved.error) return fallback(<ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />)
   if (resolved.isLoading || doc.isInitialLoading)
-    return (
+    return fallback(
       <div className="flex items-center justify-center">
         <Spinner />
-      </div>
+      </div>,
     )
   // No content available at all — banner without toggle
   if (doc.data?.type === 'tombstone') {
-    return <DeletedEmbedBanner />
+    return fallback(<DeletedEmbedBanner />)
   }
   if (doc.data?.type === 'not-found') {
     if (doc.isDiscovering) {
-      return (
+      return fallback(
         <div className="flex items-center justify-center gap-2 p-4">
           <Spinner className="size-4" />
           <SizableText className="text-muted-foreground font-sans">Looking for this content…</SizableText>
-        </div>
+        </div>,
       )
     }
-    return <ErrorBlock message="Could not load embed" />
+    return fallback(<ErrorBlock message="Could not load embed" />)
   }
   if (doc.data?.type === 'error') {
-    return <ErrorBlock message={doc.data.message} />
+    return fallback(<ErrorBlock message={doc.data.message} />)
   }
-  if (doc.isError || !doc.data) return <ErrorBlock message="Could not load embed" />
+  if (doc.isError || !doc.data) return fallback(<ErrorBlock message="Could not load embed" />)
 
   const accountsMetadata = Object.fromEntries(
     authors
@@ -225,8 +238,11 @@ export function BlockEmbedCard({
         accountsMetadata={accountsMetadata}
         navigate={openOnClick && !titleLinkOnly}
         titleLinkOnly={titleLinkOnly}
-        hideInlineActions={hideInlineActions}
-        relocationOrigin={parentDocumentId ? {parentDocumentId, embedBlockId: block.id} : undefined}
+        embedded
+        isCollection={isCollectionContent(document?.content, id)}
+        embedSize={block.attributes.size}
+        menu={menu}
+        relocationOrigin={relocationOrigin}
         showSummary
       />
     </EmbedWrapper>

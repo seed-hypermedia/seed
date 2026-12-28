@@ -1,3 +1,10 @@
+/* Touch screens need a visible trigger. Portaled menus keep their trigger expanded. */
+@media (hover: hover) {
+  .bn-hover-menus:not(:hover) .bn-block-menu:not(:focus-within):not(:has([aria-expanded='true'])) {
+    opacity: 0;
+  }
+}
+
 .bn-media-selected {
   outline: 3px solid #3b82f6;
   outline-offset: 2px;

@@ -4,7 +4,7 @@ import {useNavigate} from '@/utils/useNavigate'
 import type {HMMetadataPayload, HMSiteMember, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {useAddCapabilities, useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
-import {useResource, useSiteMembers} from '@shm/shared/models/entity'
+import {useAccount, useResource, useSiteMembers} from '@shm/shared/models/entity'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import type {SiteSettingsTab} from '@shm/shared/routes'
 import {Button} from '@shm/ui/button'
@@ -39,14 +39,13 @@ export function MembersSettings({siteId, activeTab}: {siteId: UnpackedHypermedia
   const {isSiteOwner, isLoading: isOwnerLoading} = useIsSiteOwner(siteId.uid)
   const {accounts, grantedMembers, members, isInitialLoading} = useSiteMembers(siteId)
   const signAs = useSelectedAccountId()
-  const metadataSiteUrl = document?.metadata?.siteUrl
+  const siteUrl = useAccount(siteId.uid).data?.metadata?.siteUrl
 
   // Only query when the siteUrl exists
   const subscribers = useQuery({
-    queryKey: [queryKeys.SITE_EMAIL_SUBSCRIBERS, metadataSiteUrl ?? null, siteId.uid, signAs],
-    queryFn: () =>
-      client.sites.getEmailSubscribers.query({siteUrl: metadataSiteUrl, accountUid: siteId.uid, signAs: signAs!}),
-    enabled: !!signAs && isSiteOwner && !!metadataSiteUrl,
+    queryKey: [queryKeys.SITE_EMAIL_SUBSCRIBERS, siteUrl ?? null, siteId.uid, signAs],
+    queryFn: () => client.sites.getEmailSubscribers.query({siteUrl, accountUid: siteId.uid, signAs: signAs!}),
+    enabled: !!signAs && isSiteOwner && !!siteUrl,
     retry: false,
   })
 
@@ -130,7 +129,7 @@ export function MembersSettings({siteId, activeTab}: {siteId: UnpackedHypermedia
       {subTab === 'writers' && <WritersPane people={writersList} accounts={accounts} isLoading={isInitialLoading} />}
       {subTab === 'email-subscribers' && (
         <div className="py-2">
-          {metadataSiteUrl ? (
+          {siteUrl ? (
             <SiteEmailSubscribersList
               subscribers={subscribers.data?.subscribers}
               isLoading={subscribers.isLoading}

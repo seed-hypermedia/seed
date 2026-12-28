@@ -305,7 +305,8 @@ async function prefetchResourceData(
       // key won't match and the prefetched data is never found (SSR renders
       // an empty query block and the client refetches).
       ...queryBlocks.map((block) => {
-        const input = getQueryBlockInput(hmBlockToEditorBlock(block).props as any, docId)
+        const editorBlock = hmBlockToEditorBlock(block)
+        const input = editorBlock.type === 'query' ? getQueryBlockInput(editorBlock.props, docId) : null
         if (!input) return Promise.resolve()
         return instrument(ctx || noopCtx, 'prefetchQueryBlock', () =>
           prefetchCtx.queryClient.prefetchQuery(queryQueryBlock(client, input)),

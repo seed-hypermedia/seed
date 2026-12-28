@@ -360,7 +360,7 @@ export function SiteFileBrowser({
                     type="button"
                     aria-expanded={draftsExpanded}
                     aria-controls={draftsListId}
-                    className="text-muted-foreground hover:bg-accent/60 focus-visible:ring-ring flex h-7 w-full items-center gap-1 rounded-md pr-2 text-left text-xs outline-none focus-visible:ring-2"
+                    className="text-icon hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-1 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-2"
                     onClick={() => setDraftsExpanded(!draftsExpanded)}
                   >
                     <span className="flex w-5 shrink-0 items-center justify-center">
@@ -529,9 +529,18 @@ function CardNavigationEntry({
   parent?: UnpackedHypermediaId
   isRootChild?: boolean
   info: HMDocumentInfo | null
-  onRetry: () => void
+  onRetry: () => Promise<void>
   homeIsDraft?: boolean
 }) {
+  const [retrying, setRetrying] = useState(false)
+  async function retry() {
+    setRetrying(true)
+    try {
+      await onRetry()
+    } finally {
+      setRetrying(false)
+    }
+  }
   // A move opens its target; a republish keeps presenting its own address.
   const navigationId = walk.republishedAt ? latestId(walk.republishedAt) : id
   const branchIds = [...ancestors, ...walk.visited, navigationId.id]
@@ -562,8 +571,8 @@ function CardNavigationEntry({
       ) : unavailable ? (
         <div role="status" className="text-muted-foreground py-2 pl-5 text-xs">
           Could not load {isRoot ? 'navigation' : 'page'}.
-          <button type="button" className="ml-1 underline" onClick={onRetry}>
-            Retry
+          <button type="button" className="ml-1 underline disabled:no-underline" disabled={retrying} onClick={retry}>
+            {retrying ? 'Retrying…' : 'Retry'}
           </button>
         </div>
       ) : (

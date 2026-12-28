@@ -4,6 +4,7 @@ import {
   documentHasSelfQuery,
   parentPlacementStatus,
   queryIncludeTargetsDocument,
+  resolveQueryInclude,
 } from '@seed-hypermedia/client/document-placement'
 import {
   type HMBlockNode,
@@ -230,28 +231,33 @@ export function getDirectChildrenLosingReferences(
   after: HMBlockNode[],
 ): UnpackedHypermediaId[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
+  return directChildrenLosingLinks(parent, getDocumentReferenceLinks(before), getDocumentReferenceLinks(after, parent))
+}
+
+function directChildrenLosingLinks(
+  parent: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
+  before: string[],
+  after: string[],
+) {
   const parentPath = parent.path || []
-  function collect(nodes: HMBlockNode[], references: Map<string, UnpackedHypermediaId>) {
-    for (const node of nodes) {
-      for (const link of directBlockLinks(node.block)) {
-        const id = unpackHmId(link)
-        const path = id?.path || []
-        if (
-          id?.uid !== parent.uid ||
-          path.length !== parentPath.length + 1 ||
-          !parentPath.every((segment, index) => path[index] === segment)
-        )
-          continue
-        const documentId = documentIdForPath(id.uid, path)
-        references.set(documentId, unpackHmId(documentId)!)
-      }
-      collect(node.children || [], references)
+  function collect(links: string[]) {
+    const references = new Map<string, UnpackedHypermediaId>()
+    for (const link of links) {
+      const id = unpackHmId(link)
+      const path = id?.path || []
+      if (
+        id?.uid !== parent.uid ||
+        path.length !== parentPath.length + 1 ||
+        !parentPath.every((segment, index) => path[index] === segment)
+      )
+        continue
+      const documentId = documentIdForPath(id.uid, path)
+      references.set(documentId, unpackHmId(documentId)!)
     }
+    return references
   }
-  const previous = new Map<string, UnpackedHypermediaId>()
-  const current = new Map<string, UnpackedHypermediaId>()
-  collect(before, previous)
-  collect(after, current)
+  const previous = collect(before)
+  const current = collect(after)
   return Array.from(previous).flatMap(([id, target]) => (current.has(id) ? [] : [target]))
 }
 
@@ -851,16 +857,33 @@ export function getRemovedChildReferenceTargets(
   after: HMBlockNode[],
 ): string[] {
   if (hasSelfQueryBlock(after, documentIdForPath(parent.uid, parent.path || []))) return []
-  const remaining = new Set(getDocumentReferenceLinks(after))
+  const previous = getDocumentReferenceLinks(before)
+  const current = getDocumentReferenceLinks(after, parent)
+  const remaining = new Set(current)
   return Array.from(
     new Set([
-      ...getDirectChildrenLosingReferences(parent, before, after).map((id) => id.id),
-      ...getDocumentReferenceLinks(before).filter((link) => !remaining.has(link)),
+      ...directChildrenLosingLinks(parent, previous, current).map((id) => id.id),
+      ...previous.filter((link) => !remaining.has(link)),
     ]),
   )
 }
 
-/** Lists authored reference destinations recursively, excluding query results. */
-export function getDocumentReferenceLinks(nodes: HMBlockNode[]): string[] {
-  return nodes.flatMap((node) => [...directBlockLinks(node.block), ...getDocumentReferenceLinks(node.children || [])])
+/**
+ * When checking remaining references, a Query protects its source document.
+ * Removing the Query alone does not imply deleting that source. Never expand results here.
+ */
+export function getDocumentReferenceLinks(
+  nodes: HMBlockNode[],
+  queryContainer?: Pick<UnpackedHypermediaId, 'uid' | 'path'>,
+): string[] {
+  return nodes.flatMap(({block, children}) => {
+    const links = directBlockLinks(block)
+    if (queryContainer && block.type === 'Query') {
+      for (const include of block.attributes?.query?.includes ?? []) {
+        const source = resolveQueryInclude(include, queryContainer)
+        if (source) links.push(documentIdForPath(source.uid, source.path ?? []))
+      }
+    }
+    return [...links, ...getDocumentReferenceLinks(children ?? [], queryContainer)]
+  })
 }

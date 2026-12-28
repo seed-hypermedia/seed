@@ -39,7 +39,11 @@ function nonEmptyProfileField(value: string | undefined): string | undefined {
 }
 
 export function accountMetadataFromAccount(account: AccountMetadataInput): HMMetadata {
-  const metadata = parseDocumentMetadata(account.homeDocumentInfo?.metadata || account.metadata)
+  // The space's site comes from the account, whose siteUrl the daemon takes from the Profile, falling back
+  // to the home document only for legacy public spaces. The home document's own value may be stale.
+  const {siteUrl: _homeSiteUrl, ...metadata} = parseDocumentMetadata(
+    account.homeDocumentInfo?.metadata || account.metadata,
+  )
   const siteUrl = account.metadata?.fields.siteUrl?.kind
 
   return {

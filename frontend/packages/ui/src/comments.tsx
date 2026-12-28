@@ -37,7 +37,7 @@ import {
 } from '@shm/shared/models/comments'
 import {useAccount, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
-import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
+import {CommentContentContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
@@ -489,7 +489,9 @@ export function BlockDiscussions({
 
   if (targetId.blockRef && doc.data?.type == 'document' && doc.data.document) {
     quotedContent = (
-      <QuotedDocBlock docId={targetId} blockId={targetId.blockRef} doc={doc.data.document} blockRange={blockRange} />
+      <CommentContentContext.Provider value={true}>
+        <QuotedDocBlock docId={targetId} blockId={targetId.blockRef} doc={doc.data.document} blockRange={blockRange} />
+      </CommentContentContext.Provider>
     )
   } else if (doc.isInitialLoading) {
     quotedContent = (
@@ -990,10 +992,9 @@ export function CommentContent({
 }) {
   const Viewer = useReadOnlyViewer()
   const currentRoute = useNavRoute()
-  const targetHomeEntity = useResource(hmId(comment.targetAccount))
-  const targetHomeDoc = targetHomeEntity.data?.type === 'document' ? targetHomeEntity.data.document : undefined
+  const targetAccount = useAccount(comment.targetAccount)
   const targetDocId = getCommentTargetId(comment)
-  const siteUrl = targetHomeDoc?.metadata?.siteUrl as string | undefined
+  const siteUrl = targetAccount.data?.metadata?.siteUrl
   const textUnit = size === 'sm' ? 12 : 14
   const layoutUnit = size === 'sm' ? 14 : 16
 

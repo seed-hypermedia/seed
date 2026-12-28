@@ -13,6 +13,9 @@ import {
 } from '../models/domain-publishing-invitation'
 
 const {openPublish} = vi.hoisted(() => ({openPublish: vi.fn()}))
+vi.mock('@shm/shared/models/entity', () => ({
+  useAccount: (uid?: string) => ({data: {isPrivate: uid === 'private-space'}}),
+}))
 vi.mock('@/components/publish-site', () => ({
   usePublishSite: () => ({open: openPublish, content: null}),
 }))
@@ -63,6 +66,12 @@ describe('first space publication invitation', () => {
     click('Publish to a Domain')
     expect(openPublish).toHaveBeenCalledWith({id})
     expect(domainPublishingInvitation.get()).toBeNull()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('does not show a queued publication prompt for a private space', () => {
+    render()
+    act(() => inviteToPublishDomain(hmId('private-space')))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
