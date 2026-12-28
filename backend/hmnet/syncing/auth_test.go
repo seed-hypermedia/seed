@@ -252,7 +252,7 @@ func TestPullAsksAboutClosedAreasOnlyPeersThatReadThem(t *testing.T) {
 }
 
 // recordingSyncingClient records which areas each peer is asked about, and
-// answers as a peer that lets the caller read none of them.
+// answers as a peer that only allows reads of the public area.
 type recordingSyncingClient struct {
 	mu    sync.Mutex
 	asked map[peer.ID][]blob.AreaKind
@@ -272,7 +272,13 @@ func (c recordingPeerClient) Summarize(_ context.Context, in *p2p.SummarizeReque
 	out := &p2p.SummarizeResponse{}
 	for _, check := range in.Checks {
 		c.record(check.Range.Area)
-		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
+
+		status := p2p.Summary_DENIED
+		if check.Range.Area.Name == string(blob.AreaPublic) {
+			status = p2p.Summary_EQUAL
+		}
+
+		out.Summaries = append(out.Summaries, &p2p.Summary{Status: status})
 	}
 
 	return out, nil
@@ -417,11 +423,7 @@ func (f *fakeAuthIndex) FindProvidersAsync(context.Context, cid.Cid, int) <-chan
 	panic("unexpected FindProvidersAsync call")
 }
 
-// TestPullStopsAskingAboutAreasThatClose checks that the requester asks again
-// whether it pulls an area each round. Here the peer sends a Profile that
-// makes the space private, which closes its default area to that peer, so
-// the requester must stop sending what it holds there.
-func TestPullStopsAskingAboutAreasThatClose(t *testing.T) {
+func TestPullChecksProfileBeforeDefaultArea(t *testing.T) {
 	alice := coretest.NewTester("alice")
 	self := coretest.NewTester("bob").Device.PeerID()
 	stranger := coretest.NewTester("carol").Device.PeerID()
@@ -456,14 +458,27 @@ func TestPullStopsAskingAboutAreasThatClose(t *testing.T) {
 		},
 	}
 
-	pf := startPersistFeeder(t.Context(), idx, zap.NewNop())
 	eids := map[string]entityScope{"hm://" + alice.Account.Principal().String(): {}}
+	t.Run("failed Profile placement", func(t *testing.T) {
+		pf := startPersistFeeder(t.Context(), failingPlacement{idx}, zap.NewNop())
+		defer close(pf.ch)
+		require.ErrorContains(t, svc.syncWithPeer(t.Context(), stranger, eids, &Progress{}, nil, nil, &sync.Map{}, pf), "placement failed")
+		require.Zero(t, peerClient.defaultChecks)
+	})
+	pf := startPersistFeeder(t.Context(), idx, zap.NewNop())
+	defer close(pf.ch)
 	require.NoError(t, svc.syncWithPeer(t.Context(), stranger, eids, &Progress{}, nil, nil, &sync.Map{}, pf))
 
 	open, err := idx.IsOpen(t.Context(), blob.Area{Space: alice.Account.Principal(), Kind: blob.AreaDefault})
 	require.NoError(t, err)
 	require.False(t, open, "the Profile must have closed the default area")
-	require.Equal(t, 1, peerClient.defaultChecks, "after the area closed, the peer must not be asked about it again")
+	require.Zero(t, peerClient.defaultChecks, "the peer must never be asked about the closed area")
+}
+
+type failingPlacement struct{ Index }
+
+func (failingPlacement) Place(context.Context, blob.Send, []blocks.Block) error {
+	return fmt.Errorf("placement failed")
 }
 
 // A sync follows everyone who signed something in the space, so what it does
@@ -471,62 +486,126 @@ func TestPullStopsAskingAboutAreasThatClose(t *testing.T) {
 // When nothing is new, more people must not mean more reads.
 func TestSyncReadsDontGrowWithSigners(t *testing.T) {
 	readsWith := func(signers int) uint64 {
-		alice := coretest.NewTester("alice").Account
-		self := coretest.NewTester("bob").Device.PeerID()
+		svc, eids := newSignerSync(t, signers, signers)
 		peerID := coretest.NewTester("carol").Device.PeerID()
-		clock := cclock.New()
-
-		db := storage.MakeTestDB(t)
-		idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
-		require.NoError(t, err)
-		idx.PlaceOnPutForTests()
-
-		change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
-		require.NoError(t, err)
-		ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
-		require.NoError(t, err)
-
-		blks := []blocks.Block{change, ref}
-
-		for range signers {
-			kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
-			require.NoError(t, err)
-
-			profile, err := blob.NewProfile(kp, "Someone", "", "", blob.ProfileSettings{}, clock.MustNow())
-			require.NoError(t, err)
-			comment, err := blob.NewComment(kp, "", kp.Principal(), alice.Principal(), "", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
-				[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
-			require.NoError(t, err)
-
-			blks = append(blks, profile, comment)
-		}
-
-		require.NoError(t, idx.PutMany(t.Context(), blks))
-
 		client := &recordingSyncingClient{asked: make(map[peer.ID][]blob.AreaKind)}
-		svc := &Service{
-			cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
-			log:         zap.NewNop(),
-			db:          db,
-			index:       idx,
-			host:        &fakeSelfHost{id: self},
-			peerBackoff: newPeerBackoff(),
-			rbsrClient: func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
-				return client.forPeer(pid), nil
-			},
+		svc.rbsrClient = func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			return client.forPeer(pid), nil
 		}
-
 		before := sqlitex.ReadsForTests()
-		eids := map[string]entityScope{"hm://" + alice.Principal().String(): {Recursive: true}}
 		require.NoError(t, svc.syncWithPeer(t.Context(), peerID, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
-
 		require.Greater(t, len(client.asked[peerID]), signers, "the sync must have followed every signer")
-
 		return sqlitex.ReadsForTests() - before
 	}
 
 	few, many := readsWith(2), readsWith(60)
 	require.Equal(t, few, many, "a sync that finds nothing new must not read more because more people signed")
+}
+
+func newSignerSync(t testing.TB, signers, profiles int) (*Service, map[string]entityScope) {
+	t.Helper()
+	alice := coretest.NewTester("alice").Account
+	self := coretest.NewTester("bob").Device.PeerID()
+	clock := cclock.New()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
+
+	change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+
+	blks := []blocks.Block{change, ref}
+
+	for i := range signers {
+		kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+		require.NoError(t, err)
+
+		if i < profiles {
+			profile, err := blob.NewProfile(kp, "Someone", "", "", blob.ProfileSettings{}, clock.MustNow())
+			require.NoError(t, err)
+			blks = append(blks, profile)
+		}
+		comment, err := blob.NewComment(kp, "", kp.Principal(), alice.Principal(), "", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+			[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
+		require.NoError(t, err)
+
+		blks = append(blks, comment)
+	}
+
+	require.NoError(t, idx.PutMany(t.Context(), blks))
+
+	svc := &Service{
+		cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
+		log:         zap.NewNop(),
+		db:          db,
+		index:       idx,
+		host:        &fakeSelfHost{id: self},
+		peerBackoff: newPeerBackoff(),
+	}
+
+	eids := map[string]entityScope{"hm://" + alice.Principal().String(): {Recursive: true}}
+	return svc, eids
+}
+
+// One iteration is a full round across the listed peers, without transport or responder costs.
+func BenchmarkUnchangedSignerSync(b *testing.B) {
+	for _, profiles := range []int{60, 55, 0} {
+		for _, peers := range []int{1, 10} {
+			b.Run(fmt.Sprintf("profiles=%d/peers=%d", profiles, peers), func(b *testing.B) {
+				svc, eids := newSignerSync(b, 60, profiles)
+				client := &unchangedPeer{}
+				svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+					return client, nil
+				}
+				ids := make([]peer.ID, peers)
+				for i := range ids {
+					ids[i] = peer.ID(fmt.Sprintf("peer-%d", i))
+				}
+
+				round := func() {
+					var claimed sync.Map
+
+					for _, id := range ids {
+						if err := svc.syncWithPeer(b.Context(), id, eids, &Progress{}, nil, nil, &claimed, nil); err != nil {
+							b.Fatal(err)
+						}
+					}
+				}
+				round()
+				*client = unchangedPeer{}
+				before := sqlitex.ReadsForTests()
+				for b.Loop() {
+					round()
+				}
+
+				b.ReportMetric(float64(sqlitex.ReadsForTests()-before)/float64(b.N), "reads/op")
+				b.ReportMetric(float64(client.fetches)/float64(b.N), "fetch/op")
+				b.ReportMetric(float64(client.summaries)/float64(b.N), "summarize/op")
+				b.ReportMetric(float64(client.ranges)/float64(b.N), "checks/op")
+			})
+		}
+	}
+}
+
+type unchangedPeer struct {
+	equalPeerClient
+	fetches, summaries, ranges int
+}
+
+func (c *unchangedPeer) Summarize(ctx context.Context, in *p2p.SummarizeRequest, opts ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	c.summaries++
+	c.ranges += len(in.Checks)
+	c.checks = c.checks[:0]
+	return c.equalPeerClient.Summarize(ctx, in, opts...)
+}
+
+func (c *unchangedPeer) Fetch(context.Context, *p2p.FetchRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	c.fetches++
+	return emptyFetch{}, nil
 }
 
 // closingPeerClient answers a sync as a peer whose public area holds a
@@ -542,6 +621,11 @@ func (c *closingPeerClient) Summarize(_ context.Context, in *p2p.SummarizeReques
 	for _, check := range in.Checks {
 		sum := &p2p.Summary{Status: p2p.Summary_DENIED}
 
+		if check.Range.Area.Name == string(blob.AreaPublic) && bytes.Equal(check.Range.Start, blob.SyncIndexKey(blob.IndexID, "")) {
+			keys := &p2p.IndexKeys{Index: check.Range.Start, Items: [][]byte{blob.SyncItemTail(1, c.profile.Cid())}}
+			sum = &p2p.Summary{Status: p2p.Summary_OK, Buckets: []*p2p.Bucket{{Count: 1, Keys: []*p2p.IndexKeys{keys}}}}
+		}
+
 		if check.Range.Area.Name == string(blob.AreaDefault) {
 			c.defaultChecks++
 			sum = &p2p.Summary{Status: p2p.Summary_OK, Buckets: []*p2p.Bucket{{Count: 5, Fingerprint: []byte("never equal")}}}
@@ -554,9 +638,14 @@ func (c *closingPeerClient) Summarize(_ context.Context, in *p2p.SummarizeReques
 }
 
 func (c *closingPeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
-	for _, r := range in.Ranges {
-		if r.Area.Name == string(blob.AreaPublic) {
+	for _, b := range in.Blocks {
+		if b.Area.Name == string(blob.AreaPublic) && bytes.Equal(b.Cid, c.profile.Cid().Bytes()) {
 			return &oneBlockFetch{blk: c.profile}, nil
+		}
+	}
+	for _, r := range in.Ranges {
+		if r.Area.Name == string(blob.AreaDefault) {
+			c.defaultChecks++
 		}
 	}
 
@@ -709,7 +798,7 @@ func TestFollowUpsAskOnlyAboutAreasStillOpen(t *testing.T) {
 	require.Zero(t, leaked, "a peer that doesn't read a closed area must not learn the CIDs its writes name")
 }
 
-// wavePeerClient denies every check, records what it's asked to fetch, and
+// wavePeerClient reports equal ranges, records what it's asked to fetch, and
 // runs onFirstFetch on the first Fetch, as if another peer synced meanwhile.
 type wavePeerClient struct {
 	p2p.SyncingClient
@@ -725,7 +814,7 @@ func (c *wavePeerClient) Summarize(_ context.Context, in *p2p.SummarizeRequest, 
 
 	out := &p2p.SummarizeResponse{}
 	for range in.Checks {
-		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
+		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_EQUAL})
 	}
 
 	return out, nil

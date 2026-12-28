@@ -146,6 +146,10 @@ type requester struct {
 	site    string
 	log     *zap.Logger
 
+	// Public identity is a prerequisite. Don't skip an advertised block just
+	// because another peer has started fetching it but hasn't committed it.
+	checkingIdentity bool
+
 	// done holds the ranges reconciled in this sync, so follow-ups skip them.
 	done map[string]bool
 
@@ -246,7 +250,8 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 
 				// A range we hold nothing in comes whole, once. It's checked
 				// next round, in case the server stopped at its limit.
-				if sum.count == 0 && !rq.fetchedWhole[r.id()] {
+				// Compare identity first: legacy spaces often have no Profile.
+				if !rq.checkingIdentity && sum.count == 0 && !rq.fetchedWhole[r.id()] {
 					rq.fetchedWhole[r.id()] = true
 					node := string(r.area.Node())
 					whole[node] = append(whole[node], r.toProto())
@@ -283,6 +288,9 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 
 			for i, sum := range resp.Summaries {
 				r := checked[i]
+				if rq.checkingIdentity && sum.Status == p2p.Summary_DENIED {
+					return fmt.Errorf("peer denied public identity for %s", r.area)
+				}
 
 				more, lacks, err := rq.compare(ctx, r, sum)
 				if err != nil {
@@ -416,25 +424,33 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 	}
 
 	if len(known) > 0 {
-		var wg sync.WaitGroup
+		var wg persistResult
 
 		rq.pf.submit(&wg, rq.pid, a, rq.site, known)
 		wg.Wait()
-	}
 
-	// Skip blocks another sync is fetching for the area right now.
-	claimed := wants[:0]
-	for _, w := range wants {
-		if _, dup := rq.s.inflight.LoadOrStore(claimKey(w, a), struct{}{}); !dup {
-			claimed = append(claimed, w)
+		if wg.err != nil {
+			return wg.err
 		}
 	}
 
-	defer func() {
-		for _, w := range claimed {
-			rq.s.inflight.Delete(claimKey(w, a))
+	// A concurrent fetch isn't proof that a Profile has committed. Only
+	// deduplicate across peers once we start pulling content.
+	claimed := wants
+	if !rq.checkingIdentity {
+		claimed = wants[:0]
+		for _, w := range wants {
+			if _, dup := rq.s.inflight.LoadOrStore(claimKey(w, a), struct{}{}); !dup {
+				claimed = append(claimed, w)
+			}
 		}
-	}()
+
+		defer func() {
+			for _, w := range claimed {
+				rq.s.inflight.Delete(claimKey(w, a))
+			}
+		}()
+	}
 
 	rq.wants += len(claimed)
 	rq.prog.BlobsDiscovered.Add(int32(len(claimed))) //nolint:gosec
@@ -444,14 +460,8 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 	// serve.
 	rest := claimed
 	for len(rest) > 0 {
-		before := rq.prog.BlobsDownloaded.Load()
-
 		if err := rq.fetch(ctx, a, rest[:min(len(rest), maxFetchBlocks)], nil, nil); err != nil {
 			return err
-		}
-
-		if rq.prog.BlobsDownloaded.Load() == before {
-			return nil
 		}
 
 		var next []cid.Cid
@@ -467,6 +477,16 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 			}
 		}
 
+		// Downloads by other peers count toward shared progress, but only
+		// placements in this area can satisfy this request.
+		if len(next) == len(rest) {
+			if rq.checkingIdentity {
+				return fmt.Errorf("missing advertised identity blocks for %s", a)
+			}
+
+			return nil
+		}
+
 		rest = next
 	}
 
@@ -480,7 +500,7 @@ const persistBatchSize = 100
 // fetch takes blocks of one area from the peer and places them there. Every
 // block must match its CID. When only CIDs are asked for, every block must be
 // one of them.
-func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ranges []*p2p.Range, files []*p2p.FileCut) error {
+func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ranges []*p2p.Range, files []*p2p.FileCut) (err error) {
 	if len(cids) == 0 && len(ranges) == 0 && len(files) == 0 {
 		return nil
 	}
@@ -499,11 +519,17 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 	}
 
 	var (
-		wg    sync.WaitGroup
+		wg    persistResult
 		batch []blocks.Block
 	)
 
-	defer wg.Wait()
+	defer func() {
+		wg.Wait()
+
+		if err == nil {
+			err = wg.err
+		}
+	}()
 
 	flush := func() {
 		if len(batch) == 0 {
@@ -543,8 +569,10 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 		}
 
 		// Another peer of this sync already got the block for the area.
-		if _, dup := rq.claimed.LoadOrStore(claimKey(c, a), struct{}{}); dup {
-			continue
+		if !rq.checkingIdentity {
+			if _, dup := rq.claimed.LoadOrStore(claimKey(c, a), struct{}{}); dup {
+				continue
+			}
 		}
 
 		blk, err := blocks.NewBlockWithCid(msg.Data, c)
@@ -1147,29 +1175,6 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		return pull, nil
 	}
 
-	var ranges []syncRange
-
-	for _, ss := range spaces {
-		for _, kind := range syncAreaKinds {
-			a := blob.Area{Space: ss.space, Kind: kind}
-
-			ok, err := pullable(a)
-			if err != nil {
-				return err
-			}
-
-			if !ok {
-				continue
-			}
-
-			ranges = append(ranges, identityRanges(a, contacts)...)
-
-			for _, p := range ss.prefixes {
-				ranges = append(ranges, syncRange{area: a, start: p, end: prefixEnd(p)})
-			}
-		}
-	}
-
 	rq := &requester{
 		s:       s,
 		pid:     pid,
@@ -1186,6 +1191,12 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		fetchedWhole: make(map[string]bool),
 	}
 
+	var identities, located []syncRange
+
+	for _, ss := range spaces {
+		identities = append(identities, identityRanges(blob.Area{Space: ss.space, Kind: blob.AreaPublic}, false)...)
+	}
+
 	// A comment's ID names neither its document nor its space, so the peer's
 	// read model points at the ranges that hold it.
 	if len(comments) > 0 {
@@ -1196,20 +1207,55 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			return err
 		}
 
-		for _, r := range found {
-			ok, err := pullable(r.area)
-			if err != nil {
-				return err
-			}
-
-			if ok {
-				ranges = append(ranges, r)
-			}
+		located = found
+		for _, r := range located {
+			identities = append(identities, identityRanges(blob.Area{Space: r.area.Space, Kind: blob.AreaPublic}, false)...)
 		}
 	}
 
 	lastPhase = "reconcile_rpc"
 	reconcileStart := time.Now()
+
+	// A space's Profile decides whether its default area is open. Finish
+	// the public identity ranges before even computing content fingerprints.
+	rq.checkingIdentity = true
+	if err := rq.reconcile(ctx, identities); err != nil {
+		return err
+	}
+
+	rq.checkingIdentity = false
+
+	var ranges []syncRange
+
+	for _, ss := range spaces {
+		for _, kind := range syncAreaKinds {
+			a := blob.Area{Space: ss.space, Kind: kind}
+
+			ok, err := pullable(a)
+			if err != nil {
+				return err
+			}
+
+			if !ok {
+				continue
+			}
+
+			ranges = append(ranges, identityRanges(a, contacts)...)
+			for _, p := range ss.prefixes {
+				ranges = append(ranges, syncRange{area: a, start: p, end: prefixEnd(p)})
+			}
+		}
+	}
+	for _, r := range located {
+		ok, err := pullable(r.area)
+		if err != nil {
+			return err
+		}
+
+		if ok {
+			ranges = append(ranges, r)
+		}
+	}
 
 	if perf != nil {
 		perf.Areas, perf.Ranges = len(areas), len(ranges)

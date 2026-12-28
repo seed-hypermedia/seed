@@ -166,21 +166,21 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 		// hold need their readers again. Profiles indexed below replace
 		// them where they say more.
 		if err := sqlitex.Exec(conn, `SELECT DISTINCT pk.principal FROM areas a JOIN public_keys pk ON pk.id = a.space`, func(stmt *sqlite.Stmt) error {
-			return applySpaceReaders(conn, core.Principal(stmt.ColumnBytes(0)))
+			return initSpaceAuthority(conn, core.Principal(stmt.ColumnBytes(0)))
 		}); err != nil {
 			return err
 		}
 
-		// Two passes over the same rows. The first indexes only capabilities,
+		// Two passes over the same rows. The first indexes Profiles and capabilities,
 		// then fills the members cache once, so the second pass authorizes
 		// every other blob against complete grants instead of stashing blobs
 		// signed before their capability's blob ID and evaluating the
 		// authority graph per capability. A reset leaves no blob types, so the
 		// first pass sniffs decompressed bytes, which costs well under a second.
-		// See mayBeCapability.
+		// See isIdentityBlob.
 		scratch := make([]byte, 0, 1024*1024) // 1MB preallocated slice to reuse for decompressing.
 		blobLoopStart := time.Now()
-		for _, capabilities := range []bool{true, false} {
+		for _, identities := range []bool{true, false} {
 			if err := sqlitex.ExecTransient(conn, q, func(stmt *sqlite.Stmt) error {
 				codec := stmt.ColumnInt64(stmt.ColumnIndex(storage.BlobsCodec.ShortName()))
 
@@ -197,7 +197,7 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 					return fmt.Errorf("failed to decompress block: %w", err)
 				}
 
-				if mayBeCapability(multicodec.Code(codec), scratch) != capabilities {
+				if isIdentityBlob(multicodec.Code(codec), scratch) != identities {
 					return nil
 				}
 
@@ -228,7 +228,7 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 
 			// Every placement the reindex didn't make may continue a walk:
 			// what the claims reach in their areas is live again.
-			if !capabilities {
+			if !identities {
 				if err := sqlitex.Exec(conn, `SELECT blob, area FROM blob_placements`, func(stmt *sqlite.Stmt) error {
 					batch.placed = append(batch.placed, placement{blob: stmt.ColumnInt64(0), area: stmt.ColumnInt64(1)})
 					return nil

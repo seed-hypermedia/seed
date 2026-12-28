@@ -288,7 +288,7 @@ func buildIndexingCorpus(t *testing.T) []blocks.Block {
 	// A redirect from an old path, and a private document.
 	o1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Old"))
 	add(o1, ref(alice.Account, 0, o1.CID, "/old", VisibilityDefault, o1.CID))
-	add(must.Do2(NewRefRedirect(alice.Account, 0, o1.CID, space, "/old", RedirectTarget{Path: "/doc"}, clock.MustNow())))
+	add(must.Do2(NewRefRedirect(alice.Account, 0, o1.CID, space, "/old", RedirectTarget{Path: "/doc"}, clock.MustNow(), VisibilityDefault)))
 	p1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Secret"), block("s1", "hidden"))
 	add(p1, ref(alice.Account, 0, p1.CID, "/private", VisibilityPrivate, p1.CID))
 

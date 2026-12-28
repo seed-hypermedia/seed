@@ -212,13 +212,17 @@ func inspectSpaceInfo(conn *sqlite.Conn, out io.Writer, space core.Principal) er
 			members.AppendRow(table.Row{describeNode(string(n)), edges[n], member})
 		}
 
-		// Agent Capabilities give their delegates power over the key they act for, not over the space.
-		keyEdges, err := tx.StoredEdges(context.Background(), blob.KeyNode(space))
+		// An account delegates to other accounts and to its own signing key.
+		keyEdges, err := tx.StoredEdges(context.Background(), blob.AccountNode(space))
 		if err != nil {
 			return err
 		}
 
 		for _, n := range sortedNodes(keyEdges) {
+			if n == blob.KeyNode(space) {
+				continue
+			}
+
 			agents.AppendRow(table.Row{describeNode(string(n)), keyEdges[n]})
 		}
 

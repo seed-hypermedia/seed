@@ -15,6 +15,7 @@ import (
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/storage"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/attrkey"
 	"seed/backend/util/cclock"
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/invopop/validation"
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"go.uber.org/zap"
@@ -59,7 +61,7 @@ var serverModeListVisibilityFilter = `NOT ` + blob.SQLDocumentClosed("dg.resourc
 
 var authenticatedListVisibilityFilter = `(
 	NOT ` + blob.SQLDocumentClosed("dg.resource") + `
-	OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
+	OR ` + blob.SQLCanReadPrivateByOwnerID("r.owner") + `
 )`
 
 // Server implements Documents API v3.
@@ -2973,7 +2975,7 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			Republish: rt.Redirect.Republish,
 		}
 
-		refBlob, err = blob.NewRefRedirect(kp, in.Generation, genesis, ns, in.Path, target, ts)
+		refBlob, err = blob.NewRefRedirect(kp, in.Generation, genesis, ns, in.Path, target, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
@@ -2981,11 +2983,21 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, fmt.Errorf("BUG: unhandled ref target type %T", rt)
 	}
 
-	if err := srv.idx.PlaceLocal(ctx, refBlob); err != nil {
+	if err := srv.publishClaim(ctx, refBlob); err != nil {
 		return nil, err
 	}
 
 	return refToProto(refBlob.CID, refBlob.Decoded)
+}
+
+// Use the same area and history checks as an upload of an already signed claim.
+func (srv *Server) publishClaim(ctx context.Context, claim blocks.Block) error {
+	err := srv.idx.PlaceLocal(srv.blobReadContext(ctx), claim)
+	if errors.Is(err, blob.ErrAreaDenied) {
+		return status.Error(codes.PermissionDenied, err.Error())
+	}
+
+	return err
 }
 
 // latestRefAtPath returns the timestamp of the newest Ref this node has indexed for the resource,
@@ -3029,15 +3041,13 @@ func (srv *Server) GetRef(ctx context.Context, in *documents.GetRefRequest) (*do
 		return nil, status.Errorf(codes.InvalidArgument, "failed to parse Ref ID: %v", err)
 	}
 
-	ref, err := srv.getRef(ctx, c)
-	if err != nil {
-		return nil, err
+	ref, err := srv.getRef(srv.blobReadContext(ctx), c)
+	if blob.IsServerModeDenied(err) {
+		return nil, status.Error(codes.PermissionDenied, "access to private documents is not allowed")
 	}
 
-	if ref.Value.Visibility == blob.VisibilityPrivate {
-		if err := srv.denyPrivateDocument(ctx, ref.Value.Space(), ref.Value.Path); err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 
 	return refToProto(ref.CID, ref.Value)
@@ -3061,7 +3071,12 @@ func (srv *Server) ListRefs(ctx context.Context, in *documents.ListRefsRequest) 
 
 	var refCIDs []cid.Cid
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) (err error) {
-		rows, discard, check := sqlitex.Query(conn, qListRefsForDocument(), iri).All()
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return err
+		}
+
+		rows, discard, check := sqlitex.Query(conn, qListRefsForDocument(), iri, areas).All()
 		defer discard(&err)
 
 		for row := range rows {
@@ -3086,12 +3101,6 @@ func (srv *Server) ListRefs(ctx context.Context, in *documents.ListRefsRequest) 
 			return nil, err
 		}
 
-		if ref.Value.Visibility == blob.VisibilityPrivate {
-			if err := srv.denyPrivateDocument(ctx, ref.Value.Space(), ref.Value.Path); err != nil {
-				continue
-			}
-		}
-
 		pb, err := refToProto(ref.CID, ref.Value)
 		if err != nil {
 			return nil, err
@@ -3110,6 +3119,7 @@ var qListRefsForDocument = dqb.Str(`
 	JOIN blobs b ON b.id = sb.id
 	WHERE sb.type = 'Ref'
 	AND r.iri = ?
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY CAST(COALESCE(sb.extra_attrs->>'generation', '0') AS INTEGER) DESC, sb.ts DESC, sb.id DESC
 `)
 
@@ -3402,6 +3412,15 @@ func (srv *Server) applyListVisibilityFilter(ctx context.Context, qb *dqb.Select
 	qb.Having(serverModeListVisibilityFilter)
 }
 
+// Direct RPC calls don't pass through the HTTP server-mode middleware.
+func (srv *Server) blobReadContext(ctx context.Context) context.Context {
+	if srv.cfg.ServerMode {
+		return blob.WithServerMode(ctx)
+	}
+
+	return ctx
+}
+
 func (srv *Server) canReadPrivate(ctx context.Context, account core.Principal, path string) (bool, error) {
 	if !srv.cfg.ServerMode {
 		return true, nil
@@ -3412,7 +3431,7 @@ func (srv *Server) canReadPrivate(ctx context.Context, account core.Principal, p
 		return false, nil
 	}
 
-	return srv.idx.IsValidWriter(ctx, account, "", caller)
+	return srv.idx.CanRead(ctx, blob.Area{Space: account, Kind: blob.AreaPrivate}, blob.KeyNode(caller))
 }
 
 // canReadPrivateConn is canReadPrivate on a connection the caller already holds.
@@ -3429,16 +3448,7 @@ func (srv *Server) canReadPrivateConn(ctx context.Context, conn *sqlite.Conn, ac
 		return false, nil
 	}
 
-	if account.Equal(caller) {
-		return true, nil
-	}
-
-	iri, err := blob.NewIRI(account, "")
-	if err != nil {
-		return false, err
-	}
-
-	return blob.IsValidWriterInDB(conn, iri, caller)
+	return blob.CanReadInDB(conn, blob.Area{Space: account, Kind: blob.AreaPrivate}, blob.KeyNode(caller))
 }
 
 func (srv *Server) shouldFilterPrivate(ctx context.Context, account core.Principal, path string) (bool, error) {
@@ -3477,33 +3487,6 @@ func (srv *Server) denyPrivateDocumentConn(ctx context.Context, conn *sqlite.Con
 
 	if filterPrivate {
 		return status.Errorf(codes.PermissionDenied, "access to private documents is not allowed")
-	}
-
-	return nil
-}
-
-func (srv *Server) denyPrivateComment(ctx context.Context, account core.Principal, path string) error {
-	filterPrivate, err := srv.shouldFilterPrivate(ctx, account, path)
-	if err != nil {
-		return err
-	}
-
-	if filterPrivate {
-		return status.Errorf(codes.PermissionDenied, "access to private comments is not allowed")
-	}
-	return nil
-}
-
-// denyPrivateCommentConn rejects reading a private comment in account's space
-// unless the caller may read it, on a connection the caller already holds.
-func (srv *Server) denyPrivateCommentConn(ctx context.Context, conn *sqlite.Conn, account core.Principal) error {
-	filterPrivate, err := srv.shouldFilterPrivateConn(ctx, conn, account)
-	if err != nil {
-		return err
-	}
-
-	if filterPrivate {
-		return status.Errorf(codes.PermissionDenied, "access to private comments is not allowed")
 	}
 
 	return nil

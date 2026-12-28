@@ -128,11 +128,7 @@ func (srv *Server) GetDocumentChange(ctx context.Context, in *documents.GetDocum
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode change ID '%s': %v", in.Id, err)
 	}
 
-	if srv.cfg.ServerMode {
-		ctx = blob.WithServerMode(ctx)
-	}
-
-	blk, err := srv.idx.Get(ctx, c)
+	blk, err := srv.idx.Get(srv.blobReadContext(ctx), c)
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "change '%s' not found: %v", in.Id, err)
 	}

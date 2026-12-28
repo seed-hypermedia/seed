@@ -9,6 +9,7 @@ import (
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/ipfs"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/cclock"
 	"seed/backend/util/dqb"
@@ -98,7 +99,7 @@ func (srv *Server) CreateComment(ctx context.Context, in *documents.CreateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
+	if err := srv.publishClaim(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -164,9 +165,36 @@ func (srv *Server) GetComment(ctx context.Context, in *documents.GetCommentReque
 	return resp.Comments[0], nil
 }
 
+// Check the winning version's actual placement. An unmarked comment in a
+// private space is closed, too. Filtering before picking the winner could
+// bring an older version back.
+func checkCommentRead(conn *sqlite.Conn, id int64, areas any) error {
+	if areas == nil {
+		return nil
+	}
+
+	ok, err := sqlitex.QueryOne[int](conn, qCommentReadable(), areas, id)
+	if err != nil {
+		return err
+	}
+
+	if ok == 0 {
+		return status.Error(codes.PermissionDenied, "access to private comments is not allowed")
+	}
+
+	return nil
+}
+
+var qCommentReadable = dqb.Str(`SELECT ` + sqlaccess.BlobReadable("?2", "?1"))
+
 // BatchGetComments implements Comments API.
 func (srv *Server) BatchGetComments(ctx context.Context, in *documents.BatchGetCommentsRequest) (*documents.BatchGetCommentsResponse, error) {
 	return sqlitex.Read(ctx, srv.db, func(conn *sqlite.Conn) (resp *documents.BatchGetCommentsResponse, err error) {
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return nil, err
+		}
+
 		resp = &documents.BatchGetCommentsResponse{
 			Comments: make([]*documents.Comment, len(in.Ids)),
 		}
@@ -177,10 +205,8 @@ func (srv *Server) BatchGetComments(ctx context.Context, in *documents.BatchGetC
 				return nil, err
 			}
 
-			if icmt.Comment.Visibility == blob.VisibilityPrivate {
-				if err := srv.denyPrivateCommentConn(ctx, conn, icmt.Comment.Space()); err != nil {
-					return nil, err
-				}
+			if err := checkCommentRead(conn, icmt.DBID, areas); err != nil {
+				return nil, err
 			}
 
 			pb, err := commentToProto(lookup, icmt.CID, icmt.Comment, icmt.TSID)
@@ -210,14 +236,11 @@ func (srv *Server) ListComments(ctx context.Context, in *documents.ListCommentsR
 		resp = &documents.ListCommentsResponse{}
 		lookup := blob.NewLookupCache(conn)
 
-		q := qIterComments()
-
-		if filterPrivate, err := srv.shouldFilterPrivateConn(ctx, conn, acc); err != nil {
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
 			return nil, err
-		} else if filterPrivate {
-			q = qIterCommentsServerMode()
 		}
-		comments, discard, check := sqlitex.QueryType(conn, srv.commentDBMapper(), q, iri).All()
+		comments, discard, check := sqlitex.QueryType(conn, srv.commentDBMapper(), qIterComments(), iri, areas).All()
 		defer discard(&err)
 		for comment := range comments {
 			pb, err := commentToProto(lookup, comment.CID, comment.Comment, comment.TSID)
@@ -374,21 +397,7 @@ var qIterComments = dqb.Str(targetGenesisCTE + `
 	JOIN structural_blobs sb ON sb.id = l.blob_id
 	JOIN blobs b ON b.id = l.blob_id
 	WHERE l.genesis IN (SELECT genesis FROM target_genesis)
-	ORDER BY l.ts, l.hash
-`)
-
-var qIterCommentsServerMode = dqb.Str(targetGenesisCTE + `
-	SELECT
-		sb.id,
-		b.codec,
-		b.multihash,
-		b.data,
-		sb.extra_attrs->>'tsid' AS tsid
-	FROM comments_live l
-	JOIN structural_blobs sb ON sb.id = l.blob_id
-	JOIN blobs b ON b.id = l.blob_id
-	WHERE l.genesis IN (SELECT genesis FROM target_genesis)
-	AND EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
+	AND ` + sqlaccess.BlobReadable("sb.id", ":readable_areas") + `
 	ORDER BY l.ts, l.hash
 `)
 
@@ -460,7 +469,7 @@ var qIterCommentsByAuthorAuthenticated = dqb.Str(`
 	AND sb.extra_attrs->>'deleted' IS NULL
 	AND (
 		EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
-		OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
+		OR ` + blob.SQLCanReadPrivateByOwnerID("r.owner") + `
 	)
 	AND sb.id < :afterID
 	ORDER BY sb.id DESC
@@ -572,6 +581,7 @@ WITH targets AS MATERIALIZED (
    WHERE bl.target IN (SELECT id FROM targets)
    AND bl.type IN ('comment/reply-parent', 'comment/thread-root')
    AND src.extra_attrs->>'deleted' is not true
+   AND ` + sqlaccess.BlobReadable("src.id", ":readable_areas") + `
 ), replying AS (
    SELECT DISTINCT authority, tsid FROM matching
 )
@@ -815,7 +825,7 @@ func (srv *Server) UpdateComment(ctx context.Context, in *documents.UpdateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
+	if err := srv.publishClaim(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -882,8 +892,8 @@ func (srv *Server) DeleteComment(ctx context.Context, in *documents.DeleteCommen
 		return nil, status.Errorf(codes.Internal, "failed to delete comment: %v", err)
 	}
 
-	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to store comment deletion: %v", err)
+	if err := srv.publishClaim(ctx, eb); err != nil {
+		return nil, err
 	}
 
 	return &emptypb.Empty{}, nil
@@ -897,20 +907,25 @@ func (srv *Server) GetCommentReplyCount(ctx context.Context, in *documents.GetCo
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode comment ID: %v", err)
 	}
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return err
+		}
+
 		if srv.cfg.ServerMode {
 			icmt, err := srv.getComment(conn, in.Id)
 			if err != nil {
 				return err
 			}
-			if icmt.Comment.Visibility == blob.VisibilityPrivate {
-				return srv.denyPrivateCommentConn(ctx, conn, icmt.Comment.Space())
+
+			if err := checkCommentRead(conn, icmt.DBID, areas); err != nil {
+				return err
 			}
 		}
 		if err := sqlitex.Exec(conn, qGetReplyCountByID(), func(stmt *sqlite.Stmt) error {
 			resp.ReplyCount = stmt.ColumnInt64(0)
 			return nil
-
-		}, rid.Authority, rid.TSID.String()); err != nil {
+		}, rid.Authority, rid.TSID.String(), areas); err != nil {
 			return err
 		}
 		return nil
@@ -936,6 +951,11 @@ func (srv *Server) ListCommentVersions(ctx context.Context, in *documents.ListCo
 		resp := &documents.ListCommentVersionsResponse{}
 		lookup := blob.NewLookupCache(conn)
 
+		areas, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return nil, err
+		}
+
 		versions, discard, check := sqlitex.QueryType(conn, srv.commentDBMapper(), qListCommentVersions(), rid.Authority, rid.TSID.String()).All()
 		defer discard(&err)
 
@@ -945,10 +965,8 @@ func (srv *Server) ListCommentVersions(ctx context.Context, in *documents.ListCo
 				continue
 			}
 
-			if v.Comment.Visibility == blob.VisibilityPrivate {
-				if err := srv.denyPrivateCommentConn(ctx, conn, v.Comment.Space()); err != nil {
-					return nil, err
-				}
+			if err := checkCommentRead(conn, v.DBID, areas); err != nil {
+				return nil, err
 			}
 
 			pb, err := commentToProto(lookup, v.CID, v.Comment, v.TSID)
