@@ -103,7 +103,7 @@ func TestPutNewDocument(t *testing.T) {
 			if path == "/deleted" {
 				marker = must.Do2(NewRef(alice, at.UnixMilli(), genesis, alice.Principal(), path, nil, later, VisibilityPublic))
 			} else {
-				marker = must.Do2(NewRefRedirect(alice, at.UnixMilli(), genesis, alice.Principal(), path, RedirectTarget{Path: "/target", Space: alice.Principal()}, later))
+				marker = must.Do2(NewRefRedirect(alice, at.UnixMilli(), genesis, alice.Principal(), path, RedirectTarget{Path: "/target", Space: alice.Principal()}, later, VisibilityDefault))
 			}
 
 			require.NoError(t, idx.PlaceLocal(ctx, marker))
