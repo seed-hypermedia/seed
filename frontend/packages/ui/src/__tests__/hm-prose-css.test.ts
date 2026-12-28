@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
+import {SPACE_THEME_DEFAULTS, THEME_FONT_STACKS} from '@shm/shared/space-theme'
 import {describe, expect, it} from 'vitest'
 
 const css = readFileSync(resolve(__dirname, '../hm-prose.css'), 'utf8')
@@ -53,5 +54,25 @@ describe('hm-prose video chrome', () => {
     const wrapperChromeSelector = /\.hm-prose\s+\[data-content-type='video'\]\s*\{/
     const wrapperChromeRuleStart = css.search(wrapperChromeSelector)
     expect(wrapperChromeRuleStart).toBe(-1)
+  })
+})
+
+describe('hm-prose space theme fonts', () => {
+  // Collapses the CSS formatting so a declaration compares to a plain font stack.
+  const compact = (value: string) => value.replace(/\s+/g, ' ').replace(/\(\s/g, '(').replace(/\s\)/g, ')').trim()
+
+  it('falls back to the default font stacks, so a space without a theme renders as before', () => {
+    expect(compact(getDeclarations(/\.hm-prose\s*\{/))).toContain(
+      `font-family: var(--font-body, ${THEME_FONT_STACKS[SPACE_THEME_DEFAULTS.fonts.body]});`,
+    )
+    expect(compact(getDeclarations(/\.hm-prose h1,/))).toContain(
+      `font-family: var(--font-heading, ${THEME_FONT_STACKS[SPACE_THEME_DEFAULTS.fonts.heading]});`,
+    )
+  })
+
+  it('keeps comments out of the space theme', () => {
+    const declarations = compact(getDeclarations(/:scope\.is-comment,\s*:scope \.is-comment \{\s*--font-heading/))
+    expect(declarations).toContain('--font-heading: initial;')
+    expect(declarations).toContain('--font-body: initial;')
   })
 })

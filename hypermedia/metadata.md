@@ -36,10 +36,10 @@ A value that names an [account](./protocol/identity.md) or a document is a link.
 | `showConversations` | boolean | whether readers may start and join conversations on the space's documents; set on a space home document, absent means they may |
 | `showDocumentBrowser` | boolean | whether the sidebar with the space's document browser starts open when readers arrive; when false it starts collapsed and readers can still open it; set on a space home document, absent means it starts open |
 | `showCollectionControls` | boolean | whether collections offer readers search, filter, sort and view controls; set on a space home document, absent means they do |
-| `contentWidth` | `S`, `M` or `L` | the width of the content column <!-- id:hwmbFhVl --> |
+| `contentWidth` | `S`, `M` or `L` | the width of the content column; the older place for a space's width, read only when its home document has no `theme.contentWidth` <!-- id:hwmbFhVl --> |
 | `childrenType` | string | the layout of the root-level [blocks](./protocol/blocks.md), a [children type](./block/children-type.md) <!-- id:hwzmGVIF --> |
 | `layout` | `Seed/Experimental/Newspaper` or `""` | a legacy space header layout <!-- id:O2Gr-cFN --> |
-| `theme` | map | visual settings for a space; `theme.headerLayout` is `Center` or `""` <!-- id:nhgEOEF4 --> |
+| `theme` | map | visual settings for a space, set on its home document; `theme.headerLayout` is `Center` or `""`; `theme.fonts.heading` and `theme.fonts.body` are `sans` or `serif` and set the font of the space's document titles and headings, and of their body text; absent means sans headings over serif body text; `theme.contentWidth` is `S`, `M` or `L` and sets the width of the space's documents, falling back to the top-level `contentWidth`, then `M` <!-- id:nhgEOEF4 --> |
 | `seedExperimentalLogo` | `ipfs://` | a logo shown in the space header <!-- id:80rBAuwB --> |
 | `seedExperimentalHomeOrder` | `UpdatedFirst` or `CreatedFirst` | a legacy ordering of a space's home listing <!-- id:MLR7Eoo_ --> |
 | `importCategories` | string | comma-separated categories kept from an external import such as WordPress <!-- id:71nMVZJ7 --> |

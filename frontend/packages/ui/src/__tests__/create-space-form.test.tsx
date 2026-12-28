@@ -139,6 +139,31 @@ describe('CreateSpaceForm', () => {
     })
   })
 
+  it('starts the fonts at the defaults and collects the picked ones', () => {
+    const onComplete = vi.fn()
+    renderForm({onComplete, initialState: {name: 'Alberti studio'}})
+    clickButton('Continue')
+    clickButton('Skip for now')
+
+    const group = (label: string) => container.querySelector(`[role="radiogroup"][aria-label="${label}"]`)!
+    const checked = (label: string) => group(label).querySelector('[aria-checked="true"]')!.textContent
+    expect(checked('Heading font')).toBe('Sans')
+    expect(checked('Body font')).toBe('Serif')
+
+    const pick = (label: string, font: string) =>
+      act(() => {
+        Array.from(group(label).querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+          .find((radio) => radio.textContent === font)!
+          .click()
+      })
+    pick('Heading font', 'Serif')
+    pick('Body font', 'Sans')
+    expect(checked('Heading font')).toBe('Serif')
+
+    clickButton('Create space')
+    expect(onComplete.mock.calls[0]?.[0]).toMatchObject({headingFont: 'serif', bodyFont: 'sans'})
+  })
+
   it('goes back to the previous step and keeps what was entered', () => {
     renderForm({onComplete: () => {}, initialState: {name: 'Alberti studio'}})
     clickButton('Continue')

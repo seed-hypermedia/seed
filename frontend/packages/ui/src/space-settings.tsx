@@ -282,8 +282,8 @@ export function SpaceSettingsBackLink({onClick, className}: {onClick: () => void
   )
 }
 
-/** A tooltip for a space settings switch */
-function SettingHint({label, hint}: {label: string; hint: string}) {
+/** A hint tooltip for a space setting. */
+export function SettingHint({label, hint}: {label: string; hint: string}) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const wasOpenOnPress = useRef(false)
