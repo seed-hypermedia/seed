@@ -12,6 +12,12 @@ export type AgentDocumentViewProps = {
   contentMaxWidth?: number
   /** Renders document chrome with the server-confirmed registration state instead of an agent pane. */
   children?: (hasAgent: boolean) => ReactNode
+  /**
+   * Renders only what the agent's Home must say when the server has no agent here for the viewer:
+   * a pending invite for anyone, and the reason for someone who can edit the document. Nothing
+   * when the agent is there, and nothing for a reader, who came for the document.
+   */
+  homeNotice?: {canEdit: boolean}
 }
 const DefaultAgentDocumentView = lazy(() => import('./agents/document'))
 /** Web supplies a client-only view that registers its signing and editor adapter. */
@@ -24,7 +30,7 @@ export function AgentDocumentView(props: AgentDocumentViewProps) {
   useEffect(() => setMounted(true), [])
   const fallback = props.children ? (
     props.children(false)
-  ) : (
+  ) : props.homeNotice ? null : (
     <div className="flex justify-center p-8">
       <Spinner />
     </div>
