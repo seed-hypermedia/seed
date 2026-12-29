@@ -134,7 +134,6 @@ export function SiteSidebar({
         name={name}
         icon={metadata?.icon}
         iconName={metadata?.name}
-        isOwn={isOwn}
         isCurrent={uid === siteId.uid}
         unreadCount={accountUid ? unreadNotificationsBySite[uid] ?? 0 : 0}
         onSelect={() => {
@@ -300,7 +299,6 @@ function SpaceRow({
   name,
   icon,
   iconName,
-  isOwn,
   isCurrent,
   unreadCount,
   onSelect,
@@ -311,7 +309,6 @@ function SpaceRow({
   name: string
   icon?: string
   iconName?: string
-  isOwn: boolean
   isCurrent: boolean
   unreadCount: number
   onSelect: () => void
@@ -327,8 +324,7 @@ function SpaceRow({
       <DropdownMenuItem
         aria-current={isCurrent ? 'true' : undefined}
         className={cn(
-          'gap-3 rounded-lg px-2 font-semibold [@media(hover:none)]:pr-10',
-          isOwn ? 'py-2' : 'py-1.5',
+          'gap-3 rounded-lg px-2 py-1.5 font-semibold [@media(hover:none)]:pr-10',
           isCurrent && 'bg-sidebar-accent focus:bg-sidebar-accent/80',
         )}
         onSelect={onSelect}
@@ -341,7 +337,7 @@ function SpaceRow({
           }
         }}
       >
-        <HMIcon id={hmId(uid)} name={iconName} icon={icon} size={isOwn ? 40 : 24} />
+        <HMIcon id={hmId(uid)} name={iconName} icon={icon} size={24} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
         <SpacePrivateBadge uid={uid} size="sm" />
         {unreadCount > 0 && (
