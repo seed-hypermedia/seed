@@ -606,3 +606,19 @@ describe('activity trigger matching', () => {
     expect(triggers.activityFiringKey({newBlob: {cid: 'undefined'}})).toBeNull()
   })
 })
+
+describe('feedEventTypeFilter', () => {
+  test('maps trigger event names to the feed filter types ListEvents accepts', () => {
+    // 2026-12-29: Ion's `read activity:` with eventTypes ["doc-update","doc-create"] failed with
+    // "invalid event type filter [doc-update]" from the feed.
+    expect(triggers.feedEventTypeFilter(['doc-update', 'doc-create'])).toEqual(['Ref'])
+    expect(triggers.feedEventTypeFilter(['comment', 'ref', 'CONTACT', 'Comment/Target'])).toEqual([
+      'Comment',
+      'Ref',
+      'Contact',
+      'Comment/Target',
+    ])
+    expect(triggers.feedEventTypeFilter(['citation'])).toContain('Doc/Link')
+    expect(triggers.feedEventTypeFilter(['unknown-kind', ' '])).toEqual(['unknown-kind'])
+  })
+})
