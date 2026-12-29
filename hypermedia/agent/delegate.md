@@ -42,7 +42,7 @@ Pass `script`: a module of code that reaches the world only through a `ctx` obje
 
 Start independent children together. Every `delegate` call in one reply runs at the same time. The turn then [parks](./park.md) until all of them finish, and each call receives its own result. A parked turn costs nothing and survives a restart. <!-- id:2N0kICDu -->
 
-`await: false` detaches the child. It runs with the brief as its first message and returns nothing to the parent. `output` and `tools` are then refused with a clear error, never dropped in silence (`api-service.ts`). `model` still works.
+`await: false` detaches the child. It runs with the brief as its first message and returns nothing to the parent. A [call to the agent's own address](./call.md#starting-a-session) does the same, and also works from a [script](./script.md) and a [trigger](../trigger.md). `output` and `tools` are then refused with a clear error, never dropped in silence (`api-service.ts`). `model` still works.
 
 # Limits
 

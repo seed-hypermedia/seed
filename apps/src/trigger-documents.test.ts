@@ -267,13 +267,14 @@ describe('trigger documents', () => {
     const space = blobs.principalToString(owner.principal)
     const appUrl = `hm://${space}/recipes`
     const agentUrl = `hm://${space}/maple`
-    const trigger = (url: string) =>
+    const trigger = (url: string, extra: Record<string, unknown> = {}) =>
       document(
         url,
         {
           name: url.split('/').at(-1),
           type: 'hm://hyper.media/trigger',
           source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
+          ...extra,
         },
         message,
       )
@@ -317,11 +318,18 @@ describe('trigger documents', () => {
       }
       if (href.includes('/api/Resource')) {
         if (href.includes('/maple/shopping')) return Response.json(serialize(trigger(`${agentUrl}/shopping`)))
+        if (href.includes('/maple/route'))
+          return Response.json(
+            serialize(trigger(`${agentUrl}/route`, {tool: agentUrl, input: {title: 'Routed', model: '$event.model'}})),
+          )
         if (href.includes('/recipes/no-tool')) return Response.json(serialize(trigger(`${appUrl}/no-tool`)))
         if (href.includes('/maple'))
           return Response.json(
             serialize(
-              document(agentUrl, {name: 'Maple', type: 'hm://hyper.media/agent'}, [card('b1', `${agentUrl}/shopping`)]),
+              document(agentUrl, {name: 'Maple', type: 'hm://hyper.media/agent'}, [
+                card('b1', `${agentUrl}/shopping`),
+                card('b2', `${agentUrl}/route`),
+              ]),
             ),
           )
         if (href.includes('/recipes'))
@@ -366,7 +374,11 @@ describe('trigger documents', () => {
       expect(app.errors[0].error).toContain("calls one of the app's tools")
 
       // The agent's own trigger is a session trigger of the agent.
-      const listed = await send(owner, {_: 'ListHostTriggers', hostId: agentUrl})
+      const all = await send(owner, {_: 'ListHostTriggers', hostId: agentUrl})
+      expect(all.errors).toEqual([])
+      const listed = {
+        triggers: all.triggers.filter((entry: any) => entry.trigger.documentId === `${agentUrl}/shopping`),
+      }
       expect(listed.triggers).toHaveLength(1)
       expect(listed.triggers[0].trigger).toMatchObject({agentId: agentUrl, documentId: `${agentUrl}/shopping`})
       expect(listed.triggers[0].trigger.appId).toBeUndefined()
@@ -386,6 +398,59 @@ describe('trigger documents', () => {
         if (run) break
         await Bun.sleep(20)
       }
+
+      // A trigger that calls its own agent starts a session too, as a tool call: the body is the
+      // first message, the event comes with it as data, and the firing's record is that session.
+      const route = all.triggers.find((entry: any) => entry.trigger.documentId === `${agentUrl}/route`).trigger
+      expect(route.continuation).toEqual({
+        kind: 'tool',
+        tool: agentUrl,
+        input: {context: '$event', title: 'Routed', model: '$event.model', prompt: 'Make the shopping list.'},
+      })
+      // How the session runs is never read from the event: the template's own text is what is
+      // used, and "$event.model" is not a model this agent has.
+      const refused = await send(owner, {_: 'RunTriggerNow', triggerId: route.id})
+      const firingOf = async (firingId: string) => {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          const row = db
+            .query<{status: string; session_id: string | null; error: string | null}, [string]>(
+              `SELECT status, session_id, error FROM trigger_firings WHERE id = ?`,
+            )
+            .get(firingId)
+          if (row && (row.session_id || row.status === 'failed' || row.status === 'error')) return row
+          await Bun.sleep(20)
+        }
+        throw new Error('the firing never finished')
+      }
+      expect((await firingOf(refused.firing.id)).session_id).toBeNull()
+      db.run(`UPDATE agent_triggers SET continuation_cbor = ? WHERE id = ?`, [
+        cbor.encode({
+          kind: 'tool',
+          tool: agentUrl,
+          input: {context: '$event', title: 'Routed', prompt: 'Make the shopping list.'},
+        }),
+        route.id,
+      ])
+      const routed = await send(owner, {_: 'RunTriggerNow', triggerId: route.id})
+      const routedFiring = await firingOf(routed.firing.id)
+      expect(routedFiring.session_id).toBeString()
+      const routedSession = db
+        .query<{agent_id: string; title: string; parent_session_id: string | null}, [string]>(
+          `SELECT agent_id, title, parent_session_id FROM sessions WHERE id = ?`,
+        )
+        .get(routedFiring.session_id!)
+      expect(routedSession).toEqual({agent_id: agentUrl, title: 'Routed', parent_session_id: null})
+      let firstMessage = ''
+      for (let attempt = 0; attempt < 100 && !firstMessage; attempt += 1) {
+        const events = db
+          .query<{event_cbor: Uint8Array}, [string]>(`SELECT event_cbor FROM session_events WHERE session_id = ?`)
+          .all(routedFiring.session_id!)
+        firstMessage = events.map((event) => JSON.stringify(cbor.decode(event.event_cbor))).join('\n')
+        if (!firstMessage) await Bun.sleep(20)
+      }
+      expect(firstMessage).toContain('Make the shopping list.')
+      expect(firstMessage).toContain('<call_context>')
+      db.run(`UPDATE runs SET status = 'failed' WHERE session_id = ?`, [routedFiring.session_id!])
 
       // A firing left with a session but no run (the server stopped while it waited) starts on recovery.
       const waiting = await send(owner, {_: 'CreateSession', agentId: agentUrl})
