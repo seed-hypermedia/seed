@@ -106,7 +106,8 @@ vi.mock('@shm/shared/models/entity', () => ({
   }),
 }))
 
-vi.mock('@shm/shared/readonly-viewer-context', () => ({
+vi.mock('@shm/shared/readonly-viewer-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@shm/shared/readonly-viewer-context')>()),
   useReadOnlyViewer:
     () =>
     ({blocks, focusBlockId, blockRange}: any) => (

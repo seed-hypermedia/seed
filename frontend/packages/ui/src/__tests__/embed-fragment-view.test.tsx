@@ -305,6 +305,56 @@ describe('comment fragment embeds', () => {
   })
 })
 
+describe('comment target links', () => {
+  function EmbedRenderingViewer({blocks}: {blocks: HMBlockNode[]}) {
+    return (
+      <CommentContentContext.Provider value={true}>
+        {blocks.map((node) =>
+          node.block.type === 'Embed' ? (
+            <BlockEmbedContent key={node.block.id} block={node.block} parentBlockId={null} />
+          ) : (
+            <p key={node.block.id}>{'text' in node.block ? node.block.text : ''}</p>
+          ),
+        )}
+      </CommentContentContext.Provider>
+    )
+  }
+
+  function renderCommentWithEmbed(link: string) {
+    const commentWithEmbed: HMComment = {
+      ...comment,
+      targetAccount: 'author',
+      content: [
+        {block: {id: 'embed', type: 'Embed', link, text: '', attributes: {view: 'Content'}, annotations: []}},
+        {block: {id: 'reply', type: 'Paragraph', text: 'My reply', attributes: {}, annotations: []}},
+      ] as HMBlockNode[],
+    }
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <ReadOnlyViewerProvider value={EmbedRenderingViewer}>
+            <CommentContent comment={commentWithEmbed} />
+          </ReadOnlyViewerProvider>
+        </TooltipProvider>,
+      ),
+    )
+  }
+
+  it('shows the target block as a link without an expand control', () => {
+    const id = hmId('author', {path: ['document'], version: 'version-1', latest: false, blockRef: 'source'})
+    renderCommentWithEmbed(packHmId(id))
+    expect(container.querySelector('[data-content-type="embed"]')?.textContent).toContain('Before fragment after')
+    expect(container.querySelector('button[aria-expanded]')).toBeNull()
+    act(() => (container.querySelector('[data-content-type="embed"] p') as HTMLElement).click())
+    expect(navigated.route).toMatchObject({key: 'document', id: {id: id.id, blockRef: 'source'}})
+  })
+
+  it('keeps the expand control for embeds of other documents', () => {
+    renderCommentWithEmbed(packHmId(hmId('author', {path: ['other'], version: 'version-1', blockRef: 'source'})))
+    expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
 describe('quoted document fragments above the reply editor', () => {
   function renderQuote(start = 7, end = 15) {
     act(() =>

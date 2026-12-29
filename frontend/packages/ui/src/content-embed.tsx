@@ -8,7 +8,7 @@ import type {
 import type {NavRoute, RenderResourceKind} from '@shm/shared'
 import {commentIdToHmId, packHmId} from '@shm/shared'
 import {useNavRoute} from '@shm/shared/utils/navigation'
-import {CommentContentContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
+import {CommentContentContext, CommentTargetContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {AlertCircle, Play} from 'lucide-react'
 import {useContext, useMemo, useState, type ReactNode} from 'react'
 import {AccountIdentity} from './account-avatar'
@@ -85,6 +85,9 @@ export function ContentEmbed({
   privacyLock?: ReactNode
 }) {
   const inComment = useContext(CommentContentContext)
+  const commentTarget = useContext(CommentTargetContext)
+  // The comment's target block is already shown on the main page, so it stays a compact link.
+  const isTargetLink = inComment && !!id.blockRef && commentTarget?.id === id.id
   const Viewer = useReadOnlyViewer()
   const currentRoute = useNavRoute()
   const sourceKey = packHmId(id)
@@ -96,7 +99,8 @@ export function ContentEmbed({
     () => (id.blockRef ? getBlockNodeById(blocks, id.blockRef) : null),
     [blocks, id.blockRef],
   )
-  const expanded = expansion.sourceKey === sourceKey && (expansion.expanded ?? selectedBlock?.block.type === 'Image')
+  const expanded =
+    !isTargetLink && expansion.sourceKey === sourceKey && (expansion.expanded ?? selectedBlock?.block.type === 'Image')
   const fragment = useMemo(
     () => (selectedBlock ? getBlockFragment(selectedBlock, id.blockRange) : null),
     [selectedBlock, id.blockRange],
@@ -193,7 +197,7 @@ export function ContentEmbed({
       <div
         className={cn(
           'min-w-0 px-2',
-          quote && inComment && 'pr-8',
+          quote && inComment && !isTargetLink && 'pr-8',
           cornerLock && 'relative pr-7',
           collapsed &&
             'flex items-center gap-1 font-sans text-xs leading-5 whitespace-nowrap [--embed-white-space:nowrap]',
@@ -271,14 +275,21 @@ export function ContentEmbed({
       </div>
     </EmbedWrapper>
   )
-  if (!quote || !inComment) return content
   return (
-    <FragmentEmbedControls
-      expanded={expanded}
-      onExpandedChange={(expanded) => setExpansion({sourceKey, expanded})}
-      sourceLabel={sourceLabel}
-    >
-      {content}
-    </FragmentEmbedControls>
+    <CommentTargetContext.Provider value={null}>
+      {!quote || !inComment ? (
+        content
+      ) : isTargetLink ? (
+        <div className="bg-primary/5 relative min-h-8 rounded-sm py-1">{content}</div>
+      ) : (
+        <FragmentEmbedControls
+          expanded={expanded}
+          onExpandedChange={(expanded) => setExpansion({sourceKey, expanded})}
+          sourceLabel={sourceLabel}
+        >
+          {content}
+        </FragmentEmbedControls>
+      )}
+    </CommentTargetContext.Provider>
   )
 }
