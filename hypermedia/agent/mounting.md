@@ -17,7 +17,7 @@ A document is an agent when two things are true:
 
 New agents also get `type: hm://hyper.media/agent`. A document with any other type is never an agent.
 
-The second point matters most. A document that only names a server is not an agent, and naming a server gives nobody access. When a document names a server that has no agent for it, the app shows a notice in place of the agent.
+The second point matters most. A document that only names a server is not an agent, and naming a server gives nobody access. When a document names a server that has no agent for it, the app shows the document and none of the agent's tabs. On Home, a notice tells anyone who can edit the document that the server has no agent for it. Each of the agent's other addresses shows the notice in place of the agent.
 
 Three things follow from the document:
 
@@ -64,6 +64,10 @@ The apps do not move these agents into documents. An owner who wants one back se
 
 An agent cannot be taken out of its document, and cannot be moved to another server.
 
+So the Attributes panel shows `agentServerUrl` and `type` on an agent's document without letting anyone change them, in its fields and in its JSON view. Each has a line that says why.
+
+The attributes can still be written by other means, such as the [CLI](../build/cli.md), since a document is signed data. Writing another address does not move the agent. The server that has the agent keeps it, the server now named has none, and the document is not an agent until the address is put back.
+
 # Deleting
 
 A mounted agent has no delete action of its own. To delete the agent, delete its document from the document's own menu. That deletes the agent on its server, with its sessions, its memory and its triggers. The dialog says so.
@@ -97,7 +101,7 @@ A space has no agent settings and no list of agents. Its agents are its mount do
 
 A server by itself does not lead a reader to agents. `ListAgents` returns only agents the caller owns or accepted an invitation to. So a visitor who asks a space's server for a list gets an empty one.
 
-An agent the reader cannot see is left out of lists. On the agent's own page the reader is told why. The page names the server and the reader's account. It gives the fix: ask the owner to share it from the People tab, or sign in as the owner. It also notes that a deleted agent looks the same from outside. An account the owner has invited sees the invitation there, with its role and an **Accept invite** button.
+An agent the reader cannot see is left out of lists. Its document still opens, on Home, with no agent tabs. A reader who cannot edit the document sees only the document. Someone who can edit it is told why there is no agent: the notice names the server and gives the fix, which is to ask the owner to share it from the People tab, or to sign in as the owner. It also notes that an agent that was deleted, or whose document had its server address changed by hand, looks the same from outside. An account the owner has invited sees the invitation on Home, with its role and an **Accept invite** button.
 
 Mounted agents are listed in the path order of their documents. The first one is the default of the assistant panel. So someone who arrives at a space can open the panel and start chatting without any setup. A space offers no agents when it has no mount documents, or when the reader can see none of its mounted agents. An agent's name, icon and status are read from the agent itself.
 
@@ -110,7 +114,7 @@ Mounted agents are listed in the path order of their documents. The first one is
 - A reader who is not signed in gets no button, because every request to an app environment is signed.
 - The deployment's default server (`SEED_AGENT_SERVER_URL`) is where a new agent is created. It is also the server an [app](../app.md) runs on when the app names none.
 
-**The [desktop app](../software/desktop.md)** adds the account's own agents. It talks to the app's local server, to the servers it remembers the user putting an agent or app on, and to the servers the mount documents of the space on screen name. Nobody edits that list. A server joins it when the user creates an agent or app on it or moves an agent to it, and leaves it through the assistant panel's **Stop checking this server**. The app remembers each server under one URL. A server can answer at several, and it names the one clients should use as `publicUrl` in its [health](../operate/endpoints-and-health.md). The app switches a remembered URL to that one when the server answering there reports the same `serverId`. A space never names a local server as its own default, since only the computer running it can reach it. <!-- id:tQSjmGEz -->
+**The [desktop app](../software/desktop.md)** adds the account's own agents. It talks to the app's local server, to the servers it remembers the user putting an agent or app on, and to the servers the mount documents of the space on screen name. Nobody edits that list. A server joins it when the user creates an agent or app on it, and leaves it through the assistant panel's **Stop checking this server**. The app remembers each server under one URL. A server can answer at several, and it names the one clients should use as `publicUrl` in its [health](../operate/endpoints-and-health.md). The app switches a remembered URL to that one when the server answering there reports the same `serverId`. A space never names a local server as its own default, since only the computer running it can reach it. <!-- id:tQSjmGEz -->
 
 The app environment needs no settings per client for any of this. It answers signed requests from any origin. It knows a caller by the signed account, never by where the page came from. [Environments](../operate/environments.md) describes the servers themselves.
 

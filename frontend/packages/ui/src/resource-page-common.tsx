@@ -157,6 +157,7 @@ import {AccountPage} from './account-page'
 import {ActivityContent, ActivityHeader} from './activity-panel'
 import {ActivityPanelPortal} from './activity-panel-layout'
 import {AgentDocumentView} from './agent-document-view'
+import {agentMountLockedFields} from './site-agents'
 import {AgentHomeComposer} from './agents/home-composer'
 import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
 import {AllDocumentsPage} from './all-documents-page'
@@ -3426,6 +3427,13 @@ function DocumentBody({
           <>
             {isAgentDocument && activeView === 'content' ? (
               <>
+                {/* Home is the document, so it shows even when the server has no agent for it.
+                    Say so here: the agent's other tabs, where this notice also lives, are hidden then. */}
+                <AgentDocumentView
+                  document={document}
+                  route={{key: 'document', id: docId}}
+                  homeNotice={{canEdit: !!canEditCurrentRoute}}
+                />
                 <AgentHomeIntro document={document} canEdit={!!canEditCurrentRoute} />
                 <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
               </>
@@ -4471,6 +4479,10 @@ function DocumentMetadataPage({
     draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
 
+  // Where an agent lives is decided when it is created, so its document shows those attributes
+  // read-only. The published attributes decide: a draft cannot unlock them.
+  const lockedFields = useMemo(() => agentMountLockedFields(document.metadata), [document.metadata])
+
   // Open an uploaded IPFS file reference in its own dedicated viewer window/tab.
   const openFile = useCallback((cid: string) => openUrl(`hm://inspect/ipfs/${cid}`, true), [openUrl])
   // Open a blank blob editor (new IPFS object) in its own window; the `new`
@@ -4513,6 +4525,7 @@ function DocumentMetadataPage({
         openUrl={openUrl}
         onCreateBlob={onCreateBlob}
         directEdit={directEdit}
+        lockedFields={lockedFields}
         highlightAttribute={route.key === 'metadata' ? route.attribute : undefined}
         addRawFieldOpen={route.key === 'metadata' && !!route.addRawField}
         onAddRawFieldOpenChange={(open) => {
