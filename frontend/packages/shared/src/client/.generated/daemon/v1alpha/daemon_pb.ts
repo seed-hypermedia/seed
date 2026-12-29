@@ -282,6 +282,519 @@ export class AuthenticateToSiteRequest extends Message<AuthenticateToSiteRequest
 }
 
 /**
+ * Request to create an invite link.
+ *
+ * @generated from message com.seed.daemon.v1alpha.CreateInviteRequest
+ */
+export class CreateInviteRequest extends Message<CreateInviteRequest> {
+  /**
+   * Required. Name of the local key of the space to invite to.
+   *
+   * @generated from field: string signing_key_name = 1;
+   */
+  signingKeyName = "";
+
+  /**
+   * Optional. The server that keeps the invite and that the link points to.
+   * By default it's the space's siteUrl.
+   *
+   * @generated from field: string site_url = 2;
+   */
+  siteUrl = "";
+
+  /**
+   * Optional. How long the link works, in seconds. The server sets the
+   * default and the maximum.
+   *
+   * @generated from field: int64 expire_seconds = 3;
+   */
+  expireSeconds = protoInt64.zero;
+
+  constructor(data?: PartialMessage<CreateInviteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.CreateInviteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "signing_key_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "site_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "expire_seconds", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateInviteRequest {
+    return new CreateInviteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateInviteRequest {
+    return new CreateInviteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateInviteRequest {
+    return new CreateInviteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateInviteRequest | PlainMessage<CreateInviteRequest> | undefined, b: CreateInviteRequest | PlainMessage<CreateInviteRequest> | undefined): boolean {
+    return proto3.util.equals(CreateInviteRequest, a, b);
+  }
+}
+
+/**
+ * An invite link.
+ *
+ * @generated from message com.seed.daemon.v1alpha.Invite
+ */
+export class Invite extends Message<Invite> {
+  /**
+   * The link to send to the person invited. Its fragment carries the key
+   * that decrypts the invite, which the server never sees.
+   *
+   * @generated from field: string url = 1;
+   */
+  url = "";
+
+  /**
+   * ID of the invite on the server.
+   *
+   * @generated from field: string id = 2;
+   */
+  id = "";
+
+  /**
+   * When the link stops working.
+   *
+   * @generated from field: google.protobuf.Timestamp expire_time = 3;
+   */
+  expireTime?: Timestamp;
+
+  constructor(data?: PartialMessage<Invite>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.Invite";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "expire_time", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Invite {
+    return new Invite().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Invite {
+    return new Invite().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Invite {
+    return new Invite().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Invite | PlainMessage<Invite> | undefined, b: Invite | PlainMessage<Invite> | undefined): boolean {
+    return proto3.util.equals(Invite, a, b);
+  }
+}
+
+/**
+ * Request to take an invite link.
+ *
+ * @generated from message com.seed.daemon.v1alpha.AcceptInviteRequest
+ */
+export class AcceptInviteRequest extends Message<AcceptInviteRequest> {
+  /**
+   * Required. The whole link, with its fragment.
+   *
+   * @generated from field: string url = 1;
+   */
+  url = "";
+
+  /**
+   * Required. Name of the local key of the account that joins.
+   *
+   * @generated from field: string signing_key_name = 2;
+   */
+  signingKeyName = "";
+
+  constructor(data?: PartialMessage<AcceptInviteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.AcceptInviteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "signing_key_name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AcceptInviteRequest {
+    return new AcceptInviteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AcceptInviteRequest {
+    return new AcceptInviteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AcceptInviteRequest {
+    return new AcceptInviteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AcceptInviteRequest | PlainMessage<AcceptInviteRequest> | undefined, b: AcceptInviteRequest | PlainMessage<AcceptInviteRequest> | undefined): boolean {
+    return proto3.util.equals(AcceptInviteRequest, a, b);
+  }
+}
+
+/**
+ * Response after taking an invite link.
+ *
+ * @generated from message com.seed.daemon.v1alpha.AcceptInviteResponse
+ */
+export class AcceptInviteResponse extends Message<AcceptInviteResponse> {
+  /**
+   * Account ID of the space the account is now a writer of.
+   *
+   * @generated from field: string space = 1;
+   */
+  space = "";
+
+  /**
+   * CID of the grant that says so.
+   *
+   * @generated from field: string grant = 2;
+   */
+  grant = "";
+
+  /**
+   * Whether this node introduced the account to the space's server, which
+   * lets it fetch a private space. When false the account is a writer all the
+   * same, and AuthenticateToSite can be called again.
+   *
+   * @generated from field: bool signed_in = 3;
+   */
+  signedIn = false;
+
+  constructor(data?: PartialMessage<AcceptInviteResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.AcceptInviteResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "space", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "grant", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "signed_in", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AcceptInviteResponse {
+    return new AcceptInviteResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AcceptInviteResponse {
+    return new AcceptInviteResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AcceptInviteResponse {
+    return new AcceptInviteResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AcceptInviteResponse | PlainMessage<AcceptInviteResponse> | undefined, b: AcceptInviteResponse | PlainMessage<AcceptInviteResponse> | undefined): boolean {
+    return proto3.util.equals(AcceptInviteResponse, a, b);
+  }
+}
+
+/**
+ * Request to keep an invite.
+ *
+ * @generated from message com.seed.daemon.v1alpha.StoreInviteRequest
+ */
+export class StoreInviteRequest extends Message<StoreInviteRequest> {
+  /**
+   * Required. DAG-CBOR of the statement the space signed.
+   *
+   * @generated from field: bytes statement = 1;
+   */
+  statement = new Uint8Array(0);
+
+  /**
+   * Required. The invite key's secret, encrypted with the link's key.
+   *
+   * @generated from field: bytes encrypted_key = 2;
+   */
+  encryptedKey = new Uint8Array(0);
+
+  /**
+   * Optional. How long to keep the invite, in seconds. Zero means the
+   * default, and more than the maximum is the maximum.
+   *
+   * @generated from field: int64 expire_seconds = 3;
+   */
+  expireSeconds = protoInt64.zero;
+
+  constructor(data?: PartialMessage<StoreInviteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.StoreInviteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "statement", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 2, name: "encrypted_key", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 3, name: "expire_seconds", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): StoreInviteRequest {
+    return new StoreInviteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): StoreInviteRequest {
+    return new StoreInviteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): StoreInviteRequest {
+    return new StoreInviteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: StoreInviteRequest | PlainMessage<StoreInviteRequest> | undefined, b: StoreInviteRequest | PlainMessage<StoreInviteRequest> | undefined): boolean {
+    return proto3.util.equals(StoreInviteRequest, a, b);
+  }
+}
+
+/**
+ * Response after keeping an invite.
+ *
+ * @generated from message com.seed.daemon.v1alpha.StoreInviteResponse
+ */
+export class StoreInviteResponse extends Message<StoreInviteResponse> {
+  /**
+   * ID of the invite, which the link carries. It's derived from the invite
+   * key, so whoever made the invite computes the same one.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  /**
+   * When the invite stops working.
+   *
+   * @generated from field: google.protobuf.Timestamp expire_time = 2;
+   */
+  expireTime?: Timestamp;
+
+  constructor(data?: PartialMessage<StoreInviteResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.StoreInviteResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "expire_time", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): StoreInviteResponse {
+    return new StoreInviteResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): StoreInviteResponse {
+    return new StoreInviteResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): StoreInviteResponse {
+    return new StoreInviteResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: StoreInviteResponse | PlainMessage<StoreInviteResponse> | undefined, b: StoreInviteResponse | PlainMessage<StoreInviteResponse> | undefined): boolean {
+    return proto3.util.equals(StoreInviteResponse, a, b);
+  }
+}
+
+/**
+ * Request to look at an invite without redeeming it.
+ *
+ * @generated from message com.seed.daemon.v1alpha.GetInviteRequest
+ */
+export class GetInviteRequest extends Message<GetInviteRequest> {
+  /**
+   * Required. ID of the invite.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  constructor(data?: PartialMessage<GetInviteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.GetInviteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetInviteRequest {
+    return new GetInviteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetInviteRequest {
+    return new GetInviteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetInviteRequest {
+    return new GetInviteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetInviteRequest | PlainMessage<GetInviteRequest> | undefined, b: GetInviteRequest | PlainMessage<GetInviteRequest> | undefined): boolean {
+    return proto3.util.equals(GetInviteRequest, a, b);
+  }
+}
+
+/**
+ * What an invite that waits is for. Nothing here helps to use it.
+ *
+ * @generated from message com.seed.daemon.v1alpha.GetInviteResponse
+ */
+export class GetInviteResponse extends Message<GetInviteResponse> {
+  /**
+   * Account ID of the space the invite is for.
+   *
+   * @generated from field: string space = 1;
+   */
+  space = "";
+
+  /**
+   * When the invite stops working.
+   *
+   * @generated from field: google.protobuf.Timestamp expire_time = 2;
+   */
+  expireTime?: Timestamp;
+
+  constructor(data?: PartialMessage<GetInviteResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.GetInviteResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "space", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "expire_time", kind: "message", T: Timestamp },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): GetInviteResponse {
+    return new GetInviteResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): GetInviteResponse {
+    return new GetInviteResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): GetInviteResponse {
+    return new GetInviteResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: GetInviteResponse | PlainMessage<GetInviteResponse> | undefined, b: GetInviteResponse | PlainMessage<GetInviteResponse> | undefined): boolean {
+    return proto3.util.equals(GetInviteResponse, a, b);
+  }
+}
+
+/**
+ * Request to redeem an invite.
+ *
+ * @generated from message com.seed.daemon.v1alpha.RedeemInviteRequest
+ */
+export class RedeemInviteRequest extends Message<RedeemInviteRequest> {
+  /**
+   * Required. ID of the invite.
+   *
+   * @generated from field: string id = 1;
+   */
+  id = "";
+
+  constructor(data?: PartialMessage<RedeemInviteRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.RedeemInviteRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "id", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): RedeemInviteRequest {
+    return new RedeemInviteRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): RedeemInviteRequest {
+    return new RedeemInviteRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): RedeemInviteRequest {
+    return new RedeemInviteRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: RedeemInviteRequest | PlainMessage<RedeemInviteRequest> | undefined, b: RedeemInviteRequest | PlainMessage<RedeemInviteRequest> | undefined): boolean {
+    return proto3.util.equals(RedeemInviteRequest, a, b);
+  }
+}
+
+/**
+ * A redeemed invite. The node no longer holds it.
+ *
+ * @generated from message com.seed.daemon.v1alpha.RedeemInviteResponse
+ */
+export class RedeemInviteResponse extends Message<RedeemInviteResponse> {
+  /**
+   * DAG-CBOR of the statement the space signed.
+   *
+   * @generated from field: bytes statement = 1;
+   */
+  statement = new Uint8Array(0);
+
+  /**
+   * The invite key's secret, encrypted with the link's key.
+   *
+   * @generated from field: bytes encrypted_key = 2;
+   */
+  encryptedKey = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<RedeemInviteResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.RedeemInviteResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "statement", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 2, name: "encrypted_key", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): RedeemInviteResponse {
+    return new RedeemInviteResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): RedeemInviteResponse {
+    return new RedeemInviteResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): RedeemInviteResponse {
+    return new RedeemInviteResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: RedeemInviteResponse | PlainMessage<RedeemInviteResponse> | undefined, b: RedeemInviteResponse | PlainMessage<RedeemInviteResponse> | undefined): boolean {
+    return proto3.util.equals(RedeemInviteResponse, a, b);
+  }
+}
+
+/**
  * Request to authenticate a caller key.
  *
  * @generated from message com.seed.daemon.v1alpha.AuthenticateRequest

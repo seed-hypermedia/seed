@@ -113,8 +113,10 @@ type Server struct {
 	store     *storage.Store
 	startTime time.Time
 	blocks    blobIndex
-	domains   *blob.DomainStore
-	log       *zap.Logger
+	// index is the same index as blocks, for what the invite links need of it.
+	index   *blob.Index
+	domains *blob.DomainStore
+	log     *zap.Logger
 
 	p2p        Node
 	serverMode bool
@@ -149,6 +151,7 @@ func NewServer(cfg config.Base, store *storage.Store, n Node, idx *blob.Index, s
 		// wallet:        w, // TODO(hm24): Put the wallet back.
 		p2p:     n,
 		blocks:  idx,
+		index:   idx,
 		domains: idx.Domains,
 		taskMgr: taskMgr,
 		log:     log,

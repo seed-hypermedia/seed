@@ -121,10 +121,15 @@ func selectScope(iri string, sc entityScope, blobTypes []string) (docSelection, 
 }
 
 // identityRanges are the ranges of an account's identity in an area: its
-// Profiles and Capabilities, and in its public area, its contacts and
-// followers when wanted.
+// Profiles and Capabilities, outside its public area the InviteGrants, which
+// are never placed there, and in its public area, its contacts and followers
+// when wanted.
 func identityRanges(a blob.Area, contacts bool) []syncRange {
 	out := []syncRange{indexRange(a, blob.SyncIndexKey(blob.IndexID, ""))}
+	if a.Kind != blob.AreaPublic {
+		out = append(out, indexRange(a, blob.SyncIndexKey(blob.IndexInvite, "")))
+	}
+
 	if contacts && a.Kind == blob.AreaPublic {
 		out = append(out,
 			indexRange(a, blob.SyncIndexKey(blob.IndexContact, "")),

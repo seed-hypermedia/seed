@@ -1,0 +1,50 @@
+{
+  "type": "hm://hyper.media/blob",
+  "properties": {
+    "type": {
+      "value": "InviteGrant",
+      "description": "Blob type tag, always `InviteGrant`."
+    },
+    "space": {
+      "value": {
+        "type": "hm://hyper.media/principal"
+      },
+      "required": true,
+      "description": "The space the grant is for."
+    },
+    "role": {
+      "value": "WRITER",
+      "required": true,
+      "description": "What the delegate may do. Always `WRITER`, over the whole space."
+    },
+    "inviteKey": {
+      "value": {
+        "type": "hm://hyper.media/principal"
+      },
+      "required": true,
+      "description": "Public key of the invite key the space made for one link."
+    },
+    "spaceSig": {
+      "value": {
+        "type": "hm://hyper.media/bytes"
+      },
+      "required": true,
+      "description": "The space's Ed25519 signature over `type`, `space`, `role` and `inviteKey`."
+    },
+    "delegate": {
+      "value": {
+        "type": "hm://hyper.media/principal"
+      },
+      "required": true,
+      "description": "The account that becomes a writer."
+    },
+    "inviteSig": {
+      "value": {
+        "type": "hm://hyper.media/bytes"
+      },
+      "required": true,
+      "description": "The invite key's Ed25519 signature over `type`, `space`, `role`, `inviteKey`, `spaceSig` and `delegate`."
+    }
+  },
+  "description": "A signed grant that makes one account a `WRITER` of a whole space through a one-time invite link."
+}

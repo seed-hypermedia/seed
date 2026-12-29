@@ -52,7 +52,13 @@ Only the space owner's key can sign a capability for that space. For any other k
 
 **AGENT** lets the delegate act for the issuer's account. It must have an empty path. Chains have no hop limit and pass on document writing authority, but neither ownership nor private membership. The signer still needs Write on the area to publish a Ref. It may publish an alias profile that points at the issuer, but it can't set the issuer's [profile](../profile.md). Sign-in publishes AGENT capabilities both ways, from the account to the session key and back. This role links devices and browser sessions to an account. The name does not come from AI agents. [Seed Agents](../agent.md) also use this role when an account lets an agent act for it. <!-- id:jHa_qoWo -->
 
-Only `WRITER` and `AGENT` exist in the network. There is no editor role and no read-only role. So the roles cannot express a grant to read, a share link or an invitation. Owner, Admin, Follower, Member and Subscriber are not capability roles. <!-- id:8ZcoKlsh -->
+Only `WRITER` and `AGENT` exist in the network. There is no editor role and no read-only role. So the roles cannot express a grant to read or a share link. An invitation gives `WRITER` on the whole space: see the invite grant below. Owner, Admin, Follower, Member and Subscriber are not capability roles. <!-- id:8ZcoKlsh -->
+
+## Invite grants
+
+A capability names its delegate, so the owner must know the account before signing. An [invite grant](../invite-grant.md) is the second blob that makes a writer, for an owner who doesn't. The space signs a statement for a one-time invite key. Whoever gets that key, through an invite link, signs the grant for their own account. The grant carries both signatures and the account's own, and every node checks the three.
+
+For authorization an invite grant counts exactly like a `WRITER` capability on the space root: same edges in the authority graph, same reach, no end date, nothing that takes it back. It has no path, so it can't invite somebody to one folder. `ListCapabilities` returns invite grants next to capabilities, as `WRITER` grants issued by the space. [Privacy](./privacy.md) describes the link and the server's part.
 
 ## Path scope <!-- id:Td0aihIG -->
 
@@ -63,7 +69,7 @@ A capability covers its path and everything under it. The match is by whole path
 A node checks each Ref using Seed's authority graph, inspired by [Keyline](https://github.com/inkandswitch/keyhive/tree/main/design/keyline). Ink & Switch's [certflow diagrams](https://www.inkandswitch.com/keyhive/notebook/07/) show who holds power over what. [Rain diagrams](https://www.inkandswitch.com/keyhive/notebook/08/) show how that changes over time. <!-- id:1EHgGLy2 -->
   1. The graph distinguishes accounts, signing keys, document scopes, space membership and areas. Even the root document and its space's membership are separate nodes. <!-- id:fK73npYt -->
   2. A document scope grants its owner's account Admin. The account and the space each grant Admin to the owner's signing key. Seed derives these grants from names. <!-- id:Z1htJJtY -->
-  3. A **WRITER** grant supplies document authority to an account. A root grant also supplies space membership to its key. **AGENT** grants connect accounts. Signing keys have no outgoing grants. <!-- id:4vXZT6MC -->
+  3. A **WRITER** grant supplies document authority to an account. A root grant also supplies space membership to its key. An invite grant supplies what a root **WRITER** grant does. **AGENT** grants connect accounts. Signing keys have no outgoing grants. <!-- id:4vXZT6MC -->
   4. Each path carries at most the power of its weakest grant. For [`hm://alice/team/notes`](./urls.md), the indexer checks the root document, `/team` and `/team/notes`. The root grants Admin to Alice's account even before she delegates anything. The indexer doesn't store a grant between each parent and child. <!-- id:UaamB9AE -->
   5. The signing key needs Write on both a covering document scope and the Ref's area. An open area satisfies only the area check. Only writers can publish documents there. <!-- id:BdCoPBm9 -->
 
