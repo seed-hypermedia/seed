@@ -17179,7 +17179,9 @@ export async function executeReadVerb(
         ? options.authors.filter((author): author is string => typeof author === 'string')
         : undefined,
       filterEventType: Array.isArray(options.eventTypes)
-        ? options.eventTypes.filter((eventType): eventType is string => typeof eventType === 'string')
+        ? activityTriggers.feedEventTypeFilter(
+            options.eventTypes.filter((eventType): eventType is string => typeof eventType === 'string'),
+          )
         : undefined,
       filterResource: typeof options.resource === 'string' ? options.resource : undefined,
       currentAccount: context.accountId,
