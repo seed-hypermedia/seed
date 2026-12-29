@@ -14,8 +14,6 @@ export type NotificationConfig = {
   isNotifyServerConnected: boolean
   syncError: string | null
   emailEnabled: boolean
-  privateContentPeerId: string | null
-  lastSyncAtMs: number | null
 }
 
 export type SetNotificationConfigInput = {

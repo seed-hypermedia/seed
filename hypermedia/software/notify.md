@@ -98,6 +98,8 @@ Once notify reads closed content, the daemon's filter no longer protects it, so 
 - **The email says nothing.** An email about a closed event names the space and links to it. It leaves out who wrote, the title of the document and the text, because mail leaves the server's control.
 - **An unanswered question stops the event.** When the daemon cannot say whether an event is open, notify does not process it in that pass.
 
+A request for the inbox of a private space says that the space is private. Notify passes the question to its daemon (`CheckPrivateAccess`), which says yes only for a space whose site it is, and only to a service that holds the token. When the answer is no, notify refuses the request with the code `private-space-not-covered`, and the apps say in that inbox that the space gets no notifications, instead of showing it as empty.
+
 The hosted service steps back for a space whose site advertises a notify service of its own: it reads the site's `/hm/api/config` and sends nothing for that space, so a person is not told twice.
 
 # Configuration <!-- id:N5H-mCDa -->

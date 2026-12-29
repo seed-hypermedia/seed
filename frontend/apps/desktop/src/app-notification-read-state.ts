@@ -7,6 +7,7 @@ import {
   markNotificationEventRead,
   markNotificationEventUnread,
   startNotificationReadBackgroundSync,
+  privateSpaceInboxIsCovered,
   syncNotificationsNow,
 } from './app-notifications'
 import {t} from './app-trpc'
@@ -65,6 +66,18 @@ export const notificationReadApi = t.router({
     )
     .mutation(async ({input}) => {
       return markSiteNotificationsRead(input)
+    }),
+  privateSpaceInboxIsCovered: t.procedure
+    .input(
+      z.object({
+        accountUid: z.string(),
+        serviceHost: z.string().nullish(),
+        notifyServiceHost: z.string().optional(),
+        spaceUid: z.string(),
+      }),
+    )
+    .query(async ({input}) => {
+      return privateSpaceInboxIsCovered(input)
     }),
   syncNow: t.procedure
     .input(

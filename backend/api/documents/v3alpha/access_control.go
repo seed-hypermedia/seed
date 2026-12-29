@@ -247,3 +247,31 @@ func (srv *Server) CheckBlobReaders(ctx context.Context, in *documents.CheckBlob
 
 	return resp, nil
 }
+
+// CheckPrivateAccess implements Access Control API.
+func (srv *Server) CheckPrivateAccess(ctx context.Context, in *documents.CheckPrivateAccessRequest) (*documents.CheckPrivateAccessResponse, error) {
+	if in.Account == "" {
+		return nil, errutil.MissingArgument("account")
+	}
+
+	space, err := core.DecodePrincipal(in.Account)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "failed to parse account '%s': %v", in.Account, err)
+	}
+
+	if !srv.cfg.ServerMode {
+		return &documents.CheckPrivateAccessResponse{Allowed: true}, nil
+	}
+
+	nodes, _ := blob.CallerNodes(ctx)
+	if len(nodes) == 0 {
+		return &documents.CheckPrivateAccessResponse{}, nil
+	}
+
+	allowed, err := srv.idx.CanRead(ctx, blob.Area{Space: space, Kind: blob.AreaPrivate}, nodes...)
+	if err != nil {
+		return nil, err
+	}
+
+	return &documents.CheckPrivateAccessResponse{Allowed: allowed}, nil
+}

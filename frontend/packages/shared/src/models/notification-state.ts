@@ -38,11 +38,6 @@ export type NotificationStateSnapshot = {
    * email, so read it with `notifyServiceSendsEmail`.
    */
   emailEnabled?: boolean
-  /**
-   * The peer ID of the server whose private content this service knows, or null when it knows none. Absent from
-   * services older than the field, which know none. Read it with `privateSpaceNotifyGap`.
-   */
-  privateContentPeerId?: string | null
   accountId: string
   inbox: NotificationInboxPage
   config: NotificationConfigState

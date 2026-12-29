@@ -134,19 +134,19 @@ function useApplyWebNotificationActions(siteUid?: string) {
 // -- Inbox --------------------------------------------------------------------
 
 /** Fetches the notification inbox from the server. */
-export function useWebNotificationInbox(siteUid?: string) {
+export function useWebNotificationInbox(siteUid?: string, opts?: {privateSpace?: boolean}) {
   const notifyServiceHost = useWebNotifyServiceHost()
   const signer = useWebNotificationSigner()
-  return useSharedNotificationInbox(notifyServiceHost, signer, {siteUid})
+  return useSharedNotificationInbox(notifyServiceHost, signer, {siteUid, privateSpace: opts?.privateSpace})
 }
 
 // -- Read state ---------------------------------------------------------------
 
 /** Fetches the notification read state from the server. */
-export function useWebNotificationReadState(siteUid?: string) {
+export function useWebNotificationReadState(siteUid?: string, opts?: {privateSpace?: boolean}) {
   const notifyServiceHost = useWebNotifyServiceHost()
   const signer = useWebNotificationSigner()
-  return useSharedNotificationReadState(notifyServiceHost, signer, {siteUid})
+  return useSharedNotificationReadState(notifyServiceHost, signer, {siteUid, privateSpace: opts?.privateSpace})
 }
 
 /** Marks a single notification event as read. */

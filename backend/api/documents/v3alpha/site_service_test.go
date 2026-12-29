@@ -88,6 +88,32 @@ func TestSiteServiceReadsAsSiteServer(t *testing.T) {
 		})
 	}
 
+	t.Run("only those who read the private area are told they do", func(t *testing.T) {
+		stranger := blob.WithAuthenticatedCaller(ctx, coretest.NewTester("bob").Account.Principal())
+
+		for name, tc := range map[string]struct {
+			caller context.Context
+			want   bool
+		}{
+			"the space's own server": {own, true},
+			"a member":               {owner, true},
+			"another server":         {other, false},
+			"a server of no space":   {none, false},
+			"a stranger":             {stranger, false},
+			"anonymous":              {ctx, false},
+		} {
+			resp, err := alice.CheckPrivateAccess(tc.caller, &documents.CheckPrivateAccessRequest{Account: account})
+			require.NoError(t, err, name)
+			require.Equal(t, tc.want, resp.Allowed, name)
+		}
+
+		// A space this node has never heard of is covered by nobody.
+		unknown := coretest.NewTester("carol").Account.PublicKey.String()
+		resp, err := alice.CheckPrivateAccess(own, &documents.CheckPrivateAccessRequest{Account: unknown})
+		require.NoError(t, err)
+		require.False(t, resp.Allowed)
+	})
+
 	t.Run("readers of a closed blob", func(t *testing.T) {
 		bob := coretest.NewTester("bob").Account.PublicKey.String()
 

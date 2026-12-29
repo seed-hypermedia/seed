@@ -159,9 +159,13 @@ With the token set, `email-notifier.ts` asks the daemon about every feed event (
 - sends `createPrivateActivityEmail`: the space's name and a link to the space, no author, title or text.
 
 `app/space-notify-service.ts` makes a service step back for a space whose site advertises a different notify service.
-The snapshot's `emailEnabled` tells clients whether this server sends email at all. Its `privateContentPeerId` is the
-daemon's peer ID while the daemon accepts the site service token, and `null` otherwise; clients use it to tell a member
-of a private space when that space gets no notifications.
+The snapshot's `emailEnabled` tells clients whether this server sends email at all. `app/space-coverage.ts` refuses an
+inbox request that names a private space (`siteUid` with `privateSpace: true`) this server does not cover, with code
+`private-space-not-covered`. It asks the daemon (`AccessControl.CheckPrivateAccess`), so a space is covered only when
+the daemon is its site. Apps show the refusal as a notice in that space's inbox. `GET space-coverage?space=<uid>`:
+whether this server notifies about the private content of a space. It asks the daemon
+(`AccessControl.CheckPrivateAccess`), so the answer is yes only for the spaces the daemon is the site of. Apps show a
+notice in the inbox of a private space that is not covered.
 
 ## Tests
 

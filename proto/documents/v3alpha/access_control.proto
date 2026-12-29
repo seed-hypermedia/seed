@@ -27,6 +27,12 @@ service AccessControl {
   // readers of a closed blob are the private members of its space.
   rpc CheckBlobReaders(CheckBlobReadersRequest) returns (CheckBlobReadersResponse);
 
+  // Reports whether the caller reads the private area of a space. Its private
+  // members do, and so does a service of the server the space names as its
+  // site. It is how such a service says whether it covers a private space.
+  // Outside server mode the local user reads everything.
+  rpc CheckPrivateAccess(CheckPrivateAccessRequest) returns (CheckPrivateAccessResponse);
+
   // TODO: implement capability revocation.
   //
   // rpc RevokeCapability(RevokeCapabilityRequest) returns (Revocation);
@@ -92,6 +98,18 @@ message CheckBlobReadersResponse {
   // The accounts of the request that read the blob, spelled as in the request.
   // When the blob is open these are all of them.
   repeated string readers = 2;
+}
+
+// Request to check whether the caller reads the private area of a space.
+message CheckPrivateAccessRequest {
+  // Required. Account ID of the space.
+  string account = 1;
+}
+
+// Response saying whether the caller reads the private area of a space.
+message CheckPrivateAccessResponse {
+  // Whether the caller reads it.
+  bool allowed = 1;
 }
 
 // Request to create a new capability.

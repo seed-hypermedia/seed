@@ -1,6 +1,6 @@
 import {useNotifyServiceHost} from '@/models/gateway-settings'
 import {useAccount} from '@shm/shared/models/entity'
-import {fetchSiteNotifyInfo, spaceOwnNotifyService} from '@shm/shared/models/space-notify-service'
+import {fetchSiteNotifyServiceUrl, spaceOwnNotifyService} from '@shm/shared/models/space-notify-service'
 import {useQuery} from '@tanstack/react-query'
 
 /**
@@ -8,9 +8,6 @@ import {useQuery} from '@tanstack/react-query'
  * the space is served by the app's default service (no site, a site that names none, or one that names the
  * default). `isResolved` turns true once that is known, so a caller does not sync with the default service first
  * and then again with the right one. A site that cannot be reached counts as naming none.
- *
- * `isPrivate`, `siteUrl` and `site` are what `privateSpaceNotifyGap` needs to say whether a private space gets
- * notifications at all: `site` is undefined while the site is being asked and null when it could not be asked.
  */
 export function useSpaceNotifyService(spaceUid: string | null | undefined) {
   const defaultHost = useNotifyServiceHost()
@@ -21,16 +18,15 @@ export function useSpaceNotifyService(spaceUid: string | null | undefined) {
     enabled: !!siteUrl,
     staleTime: 10 * 60_000,
     retry: 1,
-    queryFn: () => fetchSiteNotifyInfo(siteUrl).catch(() => null),
+    queryFn: () => fetchSiteNotifyServiceUrl(siteUrl).catch(() => null),
   })
   const isResolved = !!spaceUid && !account.isInitialLoading && (!siteUrl || site.isFetched)
   return {
     serviceHost: isResolved
-      ? spaceOwnNotifyService({siteNotifyServiceUrl: site.data?.notifyServiceUrl, defaultServiceUrl: defaultHost})
+      ? spaceOwnNotifyService({siteNotifyServiceUrl: site.data, defaultServiceUrl: defaultHost})
       : null,
     isResolved,
     isPrivate: account.data?.isPrivate === true,
     siteUrl: siteUrl || null,
-    site: site.isFetched ? site.data ?? null : undefined,
   }
 }

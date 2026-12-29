@@ -1,3 +1,6 @@
+import {daemonAuth} from '@/daemon-auth'
+import {grpcClient} from '@/notify-request'
+import {createSpaceCoverage} from '@/space-coverage'
 import {BadRequestError, cborApiAction} from '@/server-api'
 import {getEmailSubscribersForAccount} from '@/db'
 import {applyNotificationActionsForAccount, getNotificationStateSnapshot} from '@/notification-state'
@@ -56,6 +59,7 @@ const notificationAction = z.discriminatedUnion('action', [
     beforeMs: z.number().optional(),
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
+    privateSpace: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('apply-notification-actions'),
@@ -66,6 +70,7 @@ const notificationAction = z.discriminatedUnion('action', [
     beforeMs: z.number().optional(),
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
+    privateSpace: z.boolean().optional(),
     actions: z.array(notificationMutationActionSchema),
   }),
   z.object({
@@ -76,6 +81,11 @@ const notificationAction = z.discriminatedUnion('action', [
     accountUid: z.string().optional(),
   }),
 ])
+
+const spaceCoverage = createSpaceCoverage({
+  readsClosedContent: () => daemonAuth.readsClosedContent(),
+  checkPrivateAccess: async (account) => (await grpcClient.accessControl.checkPrivateAccess({account})).allowed,
+})
 
 export type NotificationAction = z.infer<typeof notificationAction>
 
@@ -111,6 +121,12 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     // The resolved accountId scopes the query, so a signer can only list
     // subscribers of the site they own (or are a delegated agent of).
     return {subscribers: getEmailSubscribersForAccount(accountId)}
+  }
+
+  // The client says the inbox it asks for is that of a private space. An empty answer from a service that cannot
+  // read the space would look like "nothing happened", so such a request fails instead.
+  if (restPayload.siteUid && restPayload.privateSpace) {
+    await spaceCoverage.requireCoverage(restPayload.siteUid)
   }
 
   const page = {

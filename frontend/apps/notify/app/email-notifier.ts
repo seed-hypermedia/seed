@@ -69,7 +69,6 @@ import {
   type CheckBlobReaders,
   type EventAccess,
 } from './event-access'
-import {setPrivateContentPeerId} from './private-content-peer'
 import {createSpaceNotifyServiceResolver} from './space-notify-service'
 
 /**
@@ -492,30 +491,9 @@ async function handleBatchNotifications(signal?: AbortSignal) {
   }
 }
 
-const PRIVATE_CONTENT_PEER_REFRESH_MS = 60_000
-let privateContentPeerCheckedAt = 0
-
-/**
- * Keeps what the snapshot says about private content true: the daemon's peer ID while it accepts the site service
- * token, nothing otherwise. A daemon that cannot be asked leaves the last answer in place.
- */
-export async function refreshPrivateContentPeer(now: number) {
-  if (now - privateContentPeerCheckedAt < PRIVATE_CONTENT_PEER_REFRESH_MS) return
-  privateContentPeerCheckedAt = now
-  if (!daemonAuth.readsClosedContent()) return setPrivateContentPeerId(null)
-  try {
-    const info = await grpcClient.daemon.getInfo({})
-    // A refused token shows only after the request, so ask again whether the daemon is read as the site server.
-    setPrivateContentPeerId(daemonAuth.readsClosedContent() ? info.peerId || null : null)
-  } catch {
-    privateContentPeerCheckedAt = 0
-  }
-}
-
 async function handleEmailNotifications(signal?: AbortSignal) {
   const startTime = Date.now()
   daemonAuth.offerAgain()
-  await refreshPrivateContentPeer(startTime)
   const lastProcessedEventId = getNotifierLastProcessedEventId()
   // logNotifDebug('immediate loop tick', {
   //   hasCursor: Boolean(lastProcessedEventId),

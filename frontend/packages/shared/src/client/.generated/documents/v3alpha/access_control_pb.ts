@@ -322,6 +322,88 @@ export class CheckBlobReadersResponse extends Message<CheckBlobReadersResponse> 
 }
 
 /**
+ * Request to check whether the caller reads the private area of a space.
+ *
+ * @generated from message com.seed.documents.v3alpha.CheckPrivateAccessRequest
+ */
+export class CheckPrivateAccessRequest extends Message<CheckPrivateAccessRequest> {
+  /**
+   * Required. Account ID of the space.
+   *
+   * @generated from field: string account = 1;
+   */
+  account = "";
+
+  constructor(data?: PartialMessage<CheckPrivateAccessRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.CheckPrivateAccessRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "account", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CheckPrivateAccessRequest {
+    return new CheckPrivateAccessRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CheckPrivateAccessRequest {
+    return new CheckPrivateAccessRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CheckPrivateAccessRequest {
+    return new CheckPrivateAccessRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CheckPrivateAccessRequest | PlainMessage<CheckPrivateAccessRequest> | undefined, b: CheckPrivateAccessRequest | PlainMessage<CheckPrivateAccessRequest> | undefined): boolean {
+    return proto3.util.equals(CheckPrivateAccessRequest, a, b);
+  }
+}
+
+/**
+ * Response saying whether the caller reads the private area of a space.
+ *
+ * @generated from message com.seed.documents.v3alpha.CheckPrivateAccessResponse
+ */
+export class CheckPrivateAccessResponse extends Message<CheckPrivateAccessResponse> {
+  /**
+   * Whether the caller reads it.
+   *
+   * @generated from field: bool allowed = 1;
+   */
+  allowed = false;
+
+  constructor(data?: PartialMessage<CheckPrivateAccessResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.CheckPrivateAccessResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "allowed", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CheckPrivateAccessResponse {
+    return new CheckPrivateAccessResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CheckPrivateAccessResponse {
+    return new CheckPrivateAccessResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CheckPrivateAccessResponse {
+    return new CheckPrivateAccessResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CheckPrivateAccessResponse | PlainMessage<CheckPrivateAccessResponse> | undefined, b: CheckPrivateAccessResponse | PlainMessage<CheckPrivateAccessResponse> | undefined): boolean {
+    return proto3.util.equals(CheckPrivateAccessResponse, a, b);
+  }
+}
+
+/**
  * Request to create a new capability.
  *
  * @generated from message com.seed.documents.v3alpha.CreateCapabilityRequest

@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { Capability, CheckBlobReadersRequest, CheckBlobReadersResponse, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
+import { Capability, CheckBlobReadersRequest, CheckBlobReadersResponse, CheckPrivateAccessRequest, CheckPrivateAccessResponse, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -71,6 +71,20 @@ export const AccessControl = {
       name: "CheckBlobReaders",
       I: CheckBlobReadersRequest,
       O: CheckBlobReadersResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Reports whether the caller reads the private area of a space. Its private
+     * members do, and so does a service of the server the space names as its
+     * site. It is how such a service says whether it covers a private space.
+     * Outside server mode the local user reads everything.
+     *
+     * @generated from rpc com.seed.documents.v3alpha.AccessControl.CheckPrivateAccess
+     */
+    checkPrivateAccess: {
+      name: "CheckPrivateAccess",
+      I: CheckPrivateAccessRequest,
+      O: CheckPrivateAccessResponse,
       kind: MethodKind.Unary,
     },
   }

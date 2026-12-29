@@ -14,7 +14,6 @@ import {
   useNotificationSyncStatus,
   useSyncNotificationReadState,
 } from '@/models/notification-read-state'
-import {privateSpaceNotifyGap, privateSpaceNotifyGapMessage} from '@shm/shared/models/space-notify-service'
 import {useSpaceNotifyService} from '@/models/space-notify-service'
 import {useSelectedAccount} from '@/selected-account'
 import {client} from '@/trpc'
@@ -23,6 +22,7 @@ import {markNotificationReadAndNavigate} from '@shm/shared/models/notification-h
 import {isNotificationEventRead, notificationMatchesSite} from '@shm/shared/models/notification-read-logic'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import {privateSpaceNotCoveredMessage} from '@shm/shared/models/space-notify-service'
 import {Button} from '@shm/ui/button'
 import {
   NotificationEmailSettings,
@@ -52,26 +52,18 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   const navigate = useNavigate()
   const notifyServiceHost = useNotifyServiceHost()
   // The space's own notify service when its site runs one; the only service that knows its private content.
-  const {serviceHost, isResolved, isPrivate, siteUrl, site} = useSpaceNotifyService(spaceUid)
-  const serviceState = useNotificationConfig(notifyServiceHost, accountUid, {
-    enabled: isResolved && Boolean(serviceHost || notifyServiceHost),
-    serviceHost,
+  const {serviceHost, isResolved, isPrivate, siteUrl} = useSpaceNotifyService(spaceUid)
+  // The app keeps one inbox per account and service, so an empty list here says nothing about this space. For a
+  // private space it asks the service for the inbox of the space itself, which a service that cannot read the
+  // space refuses. Asked again every minute, so the notice goes away once the server's operator turns it on.
+  const covered = useQuery({
+    queryKey: [queryKeys.NOTIFICATION_INBOX, accountUid, 'private-space-covered', spaceUid, serviceHost],
+    enabled: isResolved && isPrivate && Boolean(serviceHost || notifyServiceHost),
+    refetchInterval: 60_000,
+    queryFn: () =>
+      client.notificationRead.privateSpaceInboxIsCovered.query({accountUid, serviceHost, notifyServiceHost, spaceUid}),
   })
-  // A private space whose server runs no notify service gets nothing here. Say so instead of "no notifications yet".
-  const gap = isResolved
-    ? privateSpaceNotifyGap({
-        isPrivate,
-        siteUrl,
-        site,
-        service: !serviceState.data
-          ? undefined
-          : serviceState.data.syncError
-            ? null
-            : serviceState.data.lastSyncAtMs
-              ? serviceState.data
-              : undefined,
-      })
-    : null
+  const notCovered = isResolved && isPrivate && covered.data === false
   const readState = useLocalNotificationReadState(accountUid, serviceHost)
   const syncStatus = useNotificationSyncStatus(accountUid, serviceHost)
   const markEventRead = useMarkNotificationEventRead()
@@ -118,7 +110,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
-      notice={gap ? privateSpaceNotifyGapMessage(gap, siteUrl) : null}
+      notice={notCovered ? privateSpaceNotCoveredMessage(siteUrl) : null}
       headerActions={
         <>
           {syncNow.isLoading ? <Spinner size="small" /> : null}

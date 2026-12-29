@@ -3,6 +3,7 @@ import {normalizeNotifyServiceUrl} from '@shm/shared/notify-url'
 import {
   applyNotificationActions,
   getNotificationState,
+  isPrivateSpaceNotCovered,
   type NotificationSigner,
 } from '@shm/shared/models/notification-service'
 import {
@@ -71,10 +72,6 @@ type NotificationConfigResponse = NotificationConfigState & {
   syncError: string | null
   /** Whether the service sends email at all. When it doesn't, the app shows no email settings for it. */
   emailEnabled: boolean
-  /** The peer ID of the server whose private content the service knows; null when none, or before the first sync. */
-  privateContentPeerId: string | null
-  /** When the service last answered, or null when it has not yet. */
-  lastSyncAtMs: number | null
 }
 
 /** Names whose notifications are meant: the account's default service, or the service of a space's own site. */
@@ -247,8 +244,6 @@ function toConfigResponse(key: string, notifyServiceHost?: string): Notification
   return {
     ...account.snapshot.config,
     emailEnabled: notifyServiceSendsEmail(account.snapshot),
-    privateContentPeerId: account.snapshot.privateContentPeerId ?? null,
-    lastSyncAtMs: account.lastSyncAtMs,
     isNotifyServerConnected: hasHost && !account.lastSyncError,
     syncError: hasHost ? account.lastSyncError : 'No notification server is configured.',
   }
@@ -682,6 +677,27 @@ export function removeLocalNotificationConfig(input: NotificationScopeInput & {n
 }
 
 /** Forces an immediate desktop notification sync for one account. */
+/**
+ * Asks the notify service of a private space for the account's inbox there, the request the To you tab stands
+ * on. True when the service answers, false when it refuses because it does not cover the space, null when it
+ * could not be asked.
+ */
+export async function privateSpaceInboxIsCovered(
+  input: NotificationScopeInput & {notifyServiceHost?: string; spaceUid: string},
+): Promise<boolean | null> {
+  try {
+    const host = input.serviceHost ?? (await resolveNotifyHost(input.notifyServiceHost))
+    await getNotificationState(host, buildDesktopSigner(input.accountUid), {
+      siteUid: input.spaceUid,
+      privateSpace: true,
+      limit: 1,
+    })
+    return true
+  } catch (error) {
+    return isPrivateSpaceNotCovered(error) ? false : null
+  }
+}
+
 export async function syncNotificationsNow(input: NotificationScopeInput & {notifyServiceHost?: string}) {
   const key = keyForScope(input)
   rememberNotifyHost(key, input.notifyServiceHost)

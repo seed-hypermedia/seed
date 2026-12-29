@@ -1,9 +1,7 @@
 import {describe, expect, it, vi} from 'vitest'
 import {
-  fetchSiteNotifyInfo,
   fetchSiteNotifyServiceUrl,
-  privateSpaceNotifyGap,
-  privateSpaceNotifyGapMessage,
+  privateSpaceNotCoveredMessage,
   spaceOwnNotifyService,
   webNotifyService,
 } from '../space-notify-service'
@@ -51,60 +49,11 @@ describe('space notify service', () => {
     )
   })
 
-  it('reads the peer of a site along with its service', async () => {
-    expect(
-      await fetchSiteNotifyInfo(
-        'https://team.example',
-        respond(200, {notifyServiceUrl: 'https://team.example/hm/api/notify', peerId: '12D3Team'}),
-      ),
-    ).toEqual({notifyServiceUrl: 'https://team.example/hm/api/notify', peerId: '12D3Team'})
-    expect(await fetchSiteNotifyInfo('https://bare.example', respond(200, {}))).toEqual({
-      notifyServiceUrl: null,
-      peerId: null,
-    })
-  })
-
-  describe('a private space that gets no notifications', () => {
-    const siteUrl = 'https://team.example'
-    const site = {notifyServiceUrl: 'https://team.example/hm/api/notify', peerId: '12D3Team'}
-
-    it('is covered when the service reads the private content of the space\u2019s own server', () => {
-      expect(
-        privateSpaceNotifyGap({isPrivate: true, siteUrl, site, service: {privateContentPeerId: '12D3Team'}}),
-      ).toBeNull()
-    })
-
-    it('is not covered by a service that reads another server, none, or predates the field', () => {
-      for (const service of [{privateContentPeerId: '12D3Hosted'}, {privateContentPeerId: null}, {}]) {
-        expect(privateSpaceNotifyGap({isPrivate: true, siteUrl, site, service})).toBe('not-covered')
-      }
-      // A site that does not say who its server is cannot be matched to any service.
-      expect(
-        privateSpaceNotifyGap({
-          isPrivate: true,
-          siteUrl,
-          site: {notifyServiceUrl: null, peerId: null},
-          service: {privateContentPeerId: '12D3Team'},
-        }),
-      ).toBe('not-covered')
-    })
-
-    it('names a space without a server, and a server or service that did not answer', () => {
-      expect(privateSpaceNotifyGap({isPrivate: true, siteUrl: '', site: undefined, service: undefined})).toBe('no-site')
-      expect(privateSpaceNotifyGap({isPrivate: true, siteUrl, site: null, service: undefined})).toBe('site-unreachable')
-      expect(privateSpaceNotifyGap({isPrivate: true, siteUrl, site, service: null})).toBe('service-unreachable')
-    })
-
-    it('says nothing while it does not know, and nothing about a space that is not private', () => {
-      expect(privateSpaceNotifyGap({isPrivate: true, siteUrl, site: undefined, service: undefined})).toBeNull()
-      expect(privateSpaceNotifyGap({isPrivate: true, siteUrl, site, service: undefined})).toBeNull()
-      expect(privateSpaceNotifyGap({isPrivate: false, siteUrl: '', site: null, service: null})).toBeNull()
-      expect(privateSpaceNotifyGap({isPrivate: undefined, siteUrl, site, service: {}})).toBeNull()
-    })
-
-    it('names the server in the message', () => {
-      expect(privateSpaceNotifyGapMessage('not-covered', siteUrl).description).toContain('team.example')
-      expect(privateSpaceNotifyGapMessage('not-covered', 'not a url').description).toContain('its server does not')
-    })
+  it('says why a private space gets no notifications, naming its server', () => {
+    const withServer = privateSpaceNotCoveredMessage('https://team.example')
+    expect(withServer.title).toBe('No notifications for this space')
+    expect(withServer.description).toContain('team.example, does not run a notification service')
+    expect(privateSpaceNotCoveredMessage('not a url').description).toContain('its server does not')
+    expect(privateSpaceNotCoveredMessage(null).description).toContain('has no server')
   })
 })
