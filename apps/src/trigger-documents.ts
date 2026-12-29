@@ -32,6 +32,10 @@ export type TriggerDocument = {
   tool: string | null
   /** The tool's input template, if any. */
   input: unknown
+  /** The model a session trigger's sessions run (a name the agent has enabled), or null for the agent's own. */
+  model: string | null
+  /** The reasoning level that goes with `model`, as written. */
+  reasoning: string | null
   /** The document's body: an agent session trigger's first message. */
   content: HMBlockNode[]
 }
@@ -85,6 +89,8 @@ export async function readHostTriggers(
         source: refs.source,
         tool: refs.tool,
         input: refs.input,
+        model: refs.model,
+        reasoning: refs.reasoning,
         content: document.content ?? [],
       }
       cache?.set(documentId, trigger)

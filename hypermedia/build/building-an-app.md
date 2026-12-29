@@ -113,7 +113,7 @@ An agent writes the HTML under its memory. Then it writes a document with `optio
 
 ## Write a trigger
 
-An agent publishes a trigger document with the write verb's `options.trigger` (`{source, tool?, input?, enabled?}`). The publisher stores the source and input, sets the type and lists the trigger in its host. A trigger document has no `onFailure`: a failed tool call is recorded on the firing.
+An agent publishes a trigger document with the write verb's `options.trigger` (`{source, tool?, input?, enabled?, model?, reasoning?}`). The publisher stores the source and input, sets the type and lists the trigger in its host. A trigger document has no `onFailure`: a failed tool call is recorded on the firing.
 
 An update changes only what it names:
 

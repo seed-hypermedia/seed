@@ -3824,6 +3824,10 @@ export class Service {
       let projected: ReturnType<typeof projectTriggerDocument>
       try {
         projected = projectTriggerDocument(host, trigger)
+        // A model the agent has not enabled is refused here, where the writer hears why.
+        const thread = projected.continuation?.kind === 'newThread' ? projected.continuation : null
+        if (thread?.model && projected.agentId)
+          this.#delegateModelOverride(host.accountId, projected.agentId, thread.model, thread.reasoningLevel ?? 'off')
       } catch (error) {
         errors.set(trigger.documentId, errorMessage(error))
         // An edit that made the trigger invalid stops it, rather than leaving the old version firing.
@@ -4175,6 +4179,12 @@ export class Service {
       source: activityTriggers.ownAccountsAsSelf(trigger.source, own),
       ...(toolCall ? {tool: toolCall.tool, ...(toolCall.input !== undefined ? {input: toolCall.input} : {})} : {}),
       ...(trigger.enabled ? {} : {enabled: false}),
+      ...(continuation?.kind === 'newThread' && continuation.model
+        ? {
+            model: continuation.model,
+            ...(continuation.reasoningLevel ? {reasoning: continuation.reasoningLevel} : {}),
+          }
+        : {}),
     })
     const prompt = toolCall ? [] : (trigger.prompt as HMBlockNode[])
     const created = await createDocumentBlobs(signer, {
@@ -12057,6 +12067,37 @@ export class Service {
   }
 
   /**
+   * Pins a trigger's session to the model the trigger names, the way a delegate names its child's.
+   * A name that no longer resolves (the agent's enabled models changed since the trigger was
+   * written) is recorded on the trigger and the session runs the agent's own model: an event is
+   * never dropped over a model setting.
+   */
+  #applyTriggerModel(accountId: string, trigger: api.AgentTriggerInfo, sessionId: string): void {
+    const thread = trigger.continuation?.kind === 'newThread' ? trigger.continuation : null
+    if (!thread?.model) return
+    try {
+      const override = this.#delegateModelOverride(
+        accountId,
+        trigger.agentId,
+        thread.model,
+        thread.reasoningLevel ?? 'off',
+      )
+      stmt(this.#db, `UPDATE sessions SET model_override_cbor = ? WHERE account_id = ? AND id = ?`).run([
+        cbor.encode(override),
+        accountId,
+        sessionId,
+      ])
+    } catch (error) {
+      const message = `Ran on the agent's own model: ${error instanceof Error ? error.message : String(error)}`
+      stmt(this.#db, `UPDATE agent_triggers SET last_error = ? WHERE account_id = ? AND id = ?`).run([
+        message,
+        accountId,
+        trigger.id,
+      ])
+    }
+  }
+
+  /**
    * Builds the trigger prompt and runs the agent for an already-created session, in the BACKGROUND.
    *
    * Never awaited by the poll loop, so a slow or hung agent run (a "session taking a long time to
@@ -12084,6 +12125,7 @@ export class Service {
           createSeedClient(this.#hmServerUrl),
           failure,
         )
+        this.#applyTriggerModel(accountId, trigger, sessionId)
         // Exactly-once: the run id derives from the firing id, so a duplicate dispatch is a no-op
         // insert. An escalation thread follows a headless run that already holds the plain id.
         await this.#messageSessionOnce(accountId, sessionId, content, {
@@ -13741,11 +13783,21 @@ function normalizeTriggerContinuation(raw: api.TriggerContinuation): api.Trigger
     const tools = raw.tools?.map((tool) =>
       normalizeSeedToolName(normalizeBoundedString(tool, 'Trigger tool', MAX_NAME_BYTES)),
     )
+    const model =
+      raw.model === undefined ? undefined : normalizeBoundedString(raw.model, 'Trigger model', MAX_MODEL_BYTES)
+    if (raw.reasoningLevel !== undefined && raw.reasoningLevel !== 'off' && !isReasoningLevel(raw.reasoningLevel)) {
+      throw new APIError(400, `Trigger reasoningLevel must be one of: ${DELEGATE_REASONING_LEVELS}`)
+    }
+    if (raw.reasoningLevel !== undefined && !model) {
+      throw new APIError(400, 'Trigger reasoningLevel needs a model: set both, or neither for the agent’s own')
+    }
     return {
       kind: 'newThread',
       ...(systemPrompt ? {systemPrompt} : {}),
       ...(includeAgentSystemPrompt !== undefined ? {includeAgentSystemPrompt} : {}),
       ...(tools ? {tools: [...new Set(tools)]} : {}),
+      ...(model ? {model} : {}),
+      ...(model && raw.reasoningLevel !== undefined ? {reasoningLevel: raw.reasoningLevel} : {}),
     }
   }
   if (raw.kind === 'wake') {
@@ -13850,7 +13902,10 @@ const TRIGGER_TOOL_CONTINUATION_SOURCE = `export default async function (input, 
 }`
 
 function triggerContinuationSummaryLine(continuation: api.TriggerContinuation | undefined): string {
-  if (!continuation || continuation.kind === 'newThread') return 'starts a new thread from the prompt'
+  if (!continuation || continuation.kind === 'newThread')
+    return continuation?.model
+      ? `starts a new thread from the prompt on ${continuation.model}`
+      : 'starts a new thread from the prompt'
   if (continuation.kind === 'wake') return `wakes a parked run with signal "${continuation.signal}"`
   const onFailure = continuation.onFailure === 'thread' ? '; starts a thread from the prompt if that fails' : ''
   if (continuation.kind === 'tool') return `calls tool "${continuation.tool}" headlessly${onFailure}`
@@ -15544,7 +15599,7 @@ async function resolveWritePageFolder(
 }
 
 /**
- * Turns `options.trigger` ({source, tool?, input?, enabled?}) into a trigger document's metadata.
+ * Turns `options.trigger` ({source, tool?, input?, enabled?, model?, reasoning?}) into a trigger document's metadata.
  * The source is validated like any trigger's.
  */
 export async function resolveWriteTrigger(
@@ -15552,7 +15607,10 @@ export async function resolveWriteTrigger(
   isUpdate: boolean,
 ): Promise<{metadata: Record<string, unknown>; blobs: CollectedBlob[]}> {
   if (!isRecord(raw))
-    throw new APIError(400, 'options.trigger is {source, tool?, input?, enabled?}: read ~/tools/write/triggers')
+    throw new APIError(
+      400,
+      'options.trigger is {source, tool?, input?, enabled?, model?, reasoning?}: read ~/tools/write/triggers',
+    )
   // An update changes only what it names: {enabled: false} alone turns a trigger off.
   const source =
     raw.source === undefined && isUpdate
@@ -15571,6 +15629,19 @@ export async function resolveWriteTrigger(
   else if (raw.tool === null) metadata.tool = null
   if (raw.input !== undefined) metadata.input = raw.input
   if (raw.enabled !== undefined) metadata.enabled = raw.enabled
+  // The model a session trigger's sessions run; null goes back to the agent's own. Whether the
+  // agent has that model enabled is checked when the trigger is read back, and reported with the write.
+  for (const key of ['model', 'reasoning'] as const) {
+    const value = raw[key]
+    if (value === undefined) continue
+    if (value !== null && (typeof value !== 'string' || !value.trim()))
+      throw new APIError(400, `options.trigger.${key} is a string, or null to clear it`)
+    metadata[key] = value === null ? null : normalizeBoundedString(value, `Trigger ${key}`, MAX_MODEL_BYTES)
+  }
+  if (typeof metadata.reasoning === 'string' && metadata.reasoning !== 'off' && !isReasoningLevel(metadata.reasoning))
+    throw new APIError(400, `options.trigger.reasoning must be one of: ${DELEGATE_REASONING_LEVELS}`)
+  if (typeof metadata.model === 'string' && typeof metadata.tool === 'string')
+    throw new APIError(400, 'options.trigger.model is for a trigger that starts a session, not one that calls a tool')
   return {metadata, blobs: []}
 }
 
@@ -16107,8 +16178,20 @@ function projectTriggerDocument(
   const agentId = host.id
   if (!trigger.content.length)
     throw new Error('This trigger starts a session but has no message: write it in the trigger')
+  if (trigger.reasoning && !trigger.model)
+    throw new Error('This trigger sets reasoning without a model: set both, or neither for the agent’s own model')
   return {
     source,
+    // A trigger that names its model runs its sessions on it; the rest is a plain session.
+    ...(trigger.model
+      ? {
+          continuation: normalizeTriggerContinuation({
+            kind: 'newThread',
+            model: trigger.model,
+            ...(trigger.reasoning ? {reasoningLevel: trigger.reasoning as DelegateReasoningLevel} : {}),
+          }),
+        }
+      : {}),
     prompt: serializePromptBlocksForStorage(trigger.content as unknown as api.AgentPromptBlock[]),
     agentId,
   }
@@ -16241,7 +16324,7 @@ function triggersListing(context: AgentServicePiToolContext): Record<string, unk
       'prompt: customizable markdown that starts the session when the trigger fires; webhook JSON is appended separately as untrusted trigger context.',
       'Creating a webhook through write returns its secret endpoint path (the secret is the last URL segment; it may also be sent as a Bearer header instead), and read ~/triggers/<name> shows it again.',
       'continuation (optional) — what a firing does:',
-      '  {kind: "newThread"} (default): start a thread from the prompt; a model handles every firing.',
+      '  {kind: "newThread", model?, reasoningLevel?} (default): start a thread from the prompt; a model handles every firing. model runs these threads on another of your enabled models (a bare model id or provider/model) and reasoningLevel sets how hard it thinks (off when omitted): use a cheap, fast model for a trigger that only sorts events and hands the real work on. Omit both for your own model.',
       '  {kind: "tool", tool, input?, onFailure?}: call ONE tool headlessly with NO model — tool is read, write, any callable tool (search, web_search, execute, navigate), an enabled MCP tool, or the hm:// URL of a tool resource (a tool in an app or your agent). input defaults to the trigger event; otherwise it is a JSON template where the strings "$event" and "$event.<path>" are replaced from the event (a webhook body is "$event.payload"). The call runs as a durable run linked from the firing (read run:<id> for its output).',
       '  {kind: "script", script, input?, onFailure?}: run a workflow script headlessly — the same `export default async function (input, ctx) {…}` module a script child takes, with input = {event, input, trigger: {id, name, firingId}}. Use ctx.call for tools, ctx.delegate to bring in a model only when needed, ctx.waitForEvent to pause for a person. Linted when written.',
       '  {kind: "wake", signal, runId?, payload?}: deliver a signal into a run parked on ctx.waitForEvent.',

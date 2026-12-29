@@ -19,6 +19,8 @@ This page says what a trigger is and how the document relates to the server that
 | `tool` | optionally the [hm:// URL](./protocol/urls.md) of one of its host's tools to call |
 | `input` | optionally the input template for that tool, as nested attributes |
 | `enabled` | `false` turns it off |
+| `model` | optionally the model its sessions run, in place of the agent's own |
+| `reasoning` | optionally how hard that model thinks: `off`, or one of the model's reasoning levels |
 
 The document's body is used too. For a trigger that starts an agent [session](./agent/session.md), the body is the session's first message.
 
@@ -35,6 +37,13 @@ Each time a trigger goes off is a [firing](./agent/firing.md). A firing does one
 - The call record is as public as any other call record. See [tool](./tool.md).
 
 **Start a session** with an agent. Only an agent's trigger can do this. Leave out `tool`, and the trigger's body is the session's first message.
+
+Such a trigger can name the **model** its sessions run:
+
+- `model` is one of the models the agent has enabled, written as its id or as `provider/model`. Without it, the session runs the agent's own model.
+- `reasoning` goes with `model`. Without it, reasoning is off.
+- Use a small, fast model for a trigger that only sorts events: one that reads each new comment, decides whether anything is needed, and hands the real work to a full session.
+- The server refuses a model the agent has not enabled, and tells whoever wrote the trigger. If the model is disabled later, the trigger still fires, on the agent's own model, and the trigger shows the reason as its last error.
 
 A trigger can only call a tool of its own host.
 

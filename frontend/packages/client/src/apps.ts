@@ -366,6 +366,13 @@ export type TriggerDocumentFields = {
   /** Input template for the tool. */
   input?: unknown
   enabled?: boolean
+  /**
+   * For a trigger that starts a session: the model its sessions run, one the agent has enabled
+   * (a bare model id or `provider/model`), or null for the agent's own model.
+   */
+  model?: string | null
+  /** Reasoning level for those sessions (`off`, `low`, ...); only read together with `model`. */
+  reasoning?: string | null
 }
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
@@ -432,12 +439,17 @@ export function triggerDocumentFields(metadata: Record<string, unknown> | undefi
   tool: string | null
   input: unknown
   enabled: boolean
+  model: string | null
+  reasoning: string | null
 } {
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
   return {
     source: isPlainRecord(metadata?.source) ? triggerSourceFromMetadata(metadata.source) : undefined,
     tool: typeof metadata?.tool === 'string' && metadata.tool ? metadata.tool : null,
     input: metadata?.input ?? undefined,
     enabled: metadata?.enabled !== false && metadata?.enabled !== 'false',
+    model: text(metadata?.model),
+    reasoning: text(metadata?.reasoning),
   }
 }
 
@@ -453,7 +465,7 @@ function leafAttributes(key: string[], value: unknown): {key: string[]; value: u
 
 /**
  * The `SetAttributes` op that writes a trigger's fields into its document. Fields left `undefined`
- * are not touched; `tool: null` and `input: null` clear them. A field that is written replaces what
+ * are not touched; `tool: null`, `input: null`, `model: null` and `reasoning: null` clear them. A field that is written replaces what
  * was there: it is cleared first, then set entry by entry.
  */
 export async function triggerDocumentOps(
@@ -468,6 +480,8 @@ export async function triggerDocumentOps(
   if (fields.tool !== undefined) attrs.push({key: ['tool'], value: fields.tool || null})
   if (fields.input !== undefined) replace('input', fields.input)
   if (fields.enabled !== undefined) attrs.push({key: ['enabled'], value: fields.enabled})
+  if (fields.model !== undefined) attrs.push({key: ['model'], value: fields.model || null})
+  if (fields.reasoning !== undefined) attrs.push({key: ['reasoning'], value: fields.reasoning || null})
   return {
     ops: attrs.length ? [{type: 'SetAttributes', attrs: attrs as {key: string[]; value: string}[]}] : [],
     blobs: [],

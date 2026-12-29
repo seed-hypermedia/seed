@@ -43,6 +43,17 @@ describe('trigger documents', () => {
     await expect(apisvc.resolveWriteTrigger({tool: 'hm://z6Mkspace/app/say'}, false)).rejects.toThrow()
     const off = await apisvc.resolveWriteTrigger({enabled: false}, true)
     expect(off).toEqual({metadata: {type: 'hm://hyper.media/trigger', enabled: false}, blobs: []})
+    // A session trigger can name the model its sessions run; null goes back to the agent's own.
+    expect((await apisvc.resolveWriteTrigger({model: 'gpt-mini', reasoning: 'low'}, true)).metadata).toEqual({
+      type: 'hm://hyper.media/trigger',
+      model: 'gpt-mini',
+      reasoning: 'low',
+    })
+    expect((await apisvc.resolveWriteTrigger({model: null}, true)).metadata).toEqual({
+      type: 'hm://hyper.media/trigger',
+      model: null,
+    })
+    await expect(apisvc.resolveWriteTrigger({model: 'gpt-mini', reasoning: 'loud'}, true)).rejects.toThrow()
     // tool: null makes an agent's trigger start a session again.
     expect((await apisvc.resolveWriteTrigger({tool: null}, true)).metadata).toEqual({
       type: 'hm://hyper.media/trigger',
@@ -267,13 +278,14 @@ describe('trigger documents', () => {
     const space = blobs.principalToString(owner.principal)
     const appUrl = `hm://${space}/recipes`
     const agentUrl = `hm://${space}/maple`
-    const trigger = (url: string) =>
+    const trigger = (url: string, extra: Record<string, unknown> = {}) =>
       document(
         url,
         {
           name: url.split('/').at(-1),
           type: 'hm://hyper.media/trigger',
           source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
+          ...extra,
         },
         message,
       )
@@ -317,11 +329,19 @@ describe('trigger documents', () => {
       }
       if (href.includes('/api/Resource')) {
         if (href.includes('/maple/shopping')) return Response.json(serialize(trigger(`${agentUrl}/shopping`)))
+        if (href.includes('/maple/triage'))
+          return Response.json(serialize(trigger(`${agentUrl}/triage`, {model: 'gpt-mini'})))
+        if (href.includes('/maple/unknown-model'))
+          return Response.json(serialize(trigger(`${agentUrl}/unknown-model`, {model: 'gpt-nowhere'})))
         if (href.includes('/recipes/no-tool')) return Response.json(serialize(trigger(`${appUrl}/no-tool`)))
         if (href.includes('/maple'))
           return Response.json(
             serialize(
-              document(agentUrl, {name: 'Maple', type: 'hm://hyper.media/agent'}, [card('b1', `${agentUrl}/shopping`)]),
+              document(agentUrl, {name: 'Maple', type: 'hm://hyper.media/agent'}, [
+                card('b1', `${agentUrl}/shopping`),
+                card('b2', `${agentUrl}/triage`),
+                card('b3', `${agentUrl}/unknown-model`),
+              ]),
             ),
           )
         if (href.includes('/recipes'))
@@ -352,7 +372,14 @@ describe('trigger documents', () => {
         [
           agentUrl,
           space,
-          cbor.encode({name: 'Maple', systemPrompt: 'Help.', modelProvider: 'openai', model: 'gpt-test', tools: []}),
+          cbor.encode({
+            name: 'Maple',
+            systemPrompt: 'Help.',
+            modelProvider: 'openai',
+            model: 'gpt-test',
+            enabledModels: [{provider: 'openai', model: 'gpt-mini'}],
+            tools: [],
+          }),
           path.join(dataDir, 'maple'),
           'idle',
           now,
@@ -365,11 +392,59 @@ describe('trigger documents', () => {
       expect(app.triggers).toHaveLength(0)
       expect(app.errors[0].error).toContain("calls one of the app's tools")
 
+      db.run(
+        `INSERT INTO model_providers (id, account_id, name, type, config_cbor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ['provider-openai', space, 'openai', 'openai', cbor.encode({}), now, now],
+      )
+
       // The agent's own trigger is a session trigger of the agent.
-      const listed = await send(owner, {_: 'ListHostTriggers', hostId: agentUrl})
+      const all = await send(owner, {_: 'ListHostTriggers', hostId: agentUrl})
+      const listed = {
+        triggers: all.triggers.filter((entry: any) => entry.trigger.documentId === `${agentUrl}/shopping`),
+      }
       expect(listed.triggers).toHaveLength(1)
       expect(listed.triggers[0].trigger).toMatchObject({agentId: agentUrl, documentId: `${agentUrl}/shopping`})
       expect(listed.triggers[0].trigger.appId).toBeUndefined()
+      expect(listed.triggers[0].trigger.continuation).toBeUndefined()
+
+      // A trigger that names a model runs its sessions on it; the agent's other sessions do not change.
+      const triage = all.triggers.find((entry: any) => entry.trigger.documentId === `${agentUrl}/triage`)
+      expect(triage.trigger.continuation).toEqual({kind: 'newThread', model: 'gpt-mini'})
+      const triaged = await send(owner, {_: 'RunTriggerNow', triggerId: triage.trigger.id})
+      const override = async (sessionId: string) => {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if (db.query(`SELECT id FROM runs WHERE session_id = ?`).get(sessionId)) break
+          await Bun.sleep(20)
+        }
+        const row = db
+          .query<{model_override_cbor: Uint8Array | null}, [string]>(
+            `SELECT model_override_cbor FROM sessions WHERE id = ?`,
+          )
+          .get(sessionId)
+        return row?.model_override_cbor ? cbor.decode(row.model_override_cbor) : null
+      }
+      expect(await override(triaged.firing.sessionId)).toEqual({provider: 'openai', model: 'gpt-mini'})
+      db.run(`UPDATE runs SET status = 'failed' WHERE session_id = ?`, [triaged.firing.sessionId])
+
+      // A model the agent has not enabled: the trigger is not run, and its writer is told why.
+      expect(all.triggers.some((entry: any) => entry.trigger.documentId === `${agentUrl}/unknown-model`)).toBe(false)
+      expect(all.errors.find((entry: any) => entry.documentId === `${agentUrl}/unknown-model`).error).toContain(
+        'not enabled for this agent',
+      )
+
+      // The model was disabled after the trigger was written: it still fires, on the agent's own model.
+      db.run(`UPDATE agents SET definition_cbor = ? WHERE id = ?`, [
+        cbor.encode({name: 'Maple', systemPrompt: 'Help.', modelProvider: 'openai', model: 'gpt-test', tools: []}),
+        agentUrl,
+      ])
+      const fallback = await send(owner, {_: 'RunTriggerNow', triggerId: triage.trigger.id})
+      expect(await override(fallback.firing.sessionId)).toBeNull()
+      expect(
+        db
+          .query<{last_error: string}, [string]>(`SELECT last_error FROM agent_triggers WHERE id = ?`)
+          .get(triage.trigger.id)?.last_error,
+      ).toContain("Ran on the agent's own model")
+      db.run(`UPDATE runs SET status = 'failed' WHERE session_id = ?`, [fallback.firing.sessionId])
 
       // Firing it starts a session with Maple.
       const ran = await send(owner, {_: 'RunTriggerNow', triggerId: listed.triggers[0].trigger.id})

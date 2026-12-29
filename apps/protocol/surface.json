@@ -1894,6 +1894,8 @@
           "fields": {
             "includeAgentSystemPrompt?": "boolean",
             "kind": "\"newThread\"",
+            "model?": "string",
+            "reasoningLevel?": "\"high\" | \"low\" | \"max\" | \"medium\" | \"minimal\" | \"off\" | \"xhigh\"",
             "systemPrompt?": "string",
             "tools?": "string[]"
           }

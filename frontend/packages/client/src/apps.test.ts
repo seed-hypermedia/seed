@@ -262,7 +262,34 @@ describe('trigger documents', () => {
       tool: 'hm://z6Mkspace/app/send',
       input: {text: '$event.payload'},
       enabled: false,
+      model: null,
+      reasoning: null,
     })
+  })
+  it('stores the model a session trigger runs, and clears it', async () => {
+    const {ops} = await triggerDocumentOps({model: 'gpt-mini', reasoning: 'low'})
+    expect(ops).toEqual([
+      {
+        type: 'SetAttributes',
+        attrs: [
+          {key: ['model'], value: 'gpt-mini'},
+          {key: ['reasoning'], value: 'low'},
+        ],
+      },
+    ])
+    expect(triggerDocumentFields({model: ' gpt-mini ', reasoning: 'low'})).toMatchObject({
+      model: 'gpt-mini',
+      reasoning: 'low',
+    })
+    expect((await triggerDocumentOps({model: null, reasoning: null})).ops).toEqual([
+      {
+        type: 'SetAttributes',
+        attrs: [
+          {key: ['model'], value: null},
+          {key: ['reasoning'], value: null},
+        ],
+      },
+    ])
   })
   it('clears the tool and input', async () => {
     const {ops, blobs} = await triggerDocumentOps({tool: null, input: null})

@@ -811,9 +811,18 @@ export type TriggerContinuation =
   /**
    * Start a fresh thread from the trigger's prompt. `systemPrompt` adds specialized instructions;
    * `includeAgentSystemPrompt` defaults true and can omit the agent-authored prompt; `tools` narrows
-   * (never expands) the agent's grants.
+   * (never expands) the agent's grants. `model` runs the thread on another of the agent's enabled
+   * models (a bare model id or `provider/model`), with `reasoningLevel` if given: a cheap model for
+   * a trigger that only sorts events. A name the agent no longer has enabled runs its own model.
    */
-  | {kind: 'newThread'; systemPrompt?: string; includeAgentSystemPrompt?: boolean; tools?: string[]}
+  | {
+      kind: 'newThread'
+      systemPrompt?: string
+      includeAgentSystemPrompt?: boolean
+      tools?: string[]
+      model?: string
+      reasoningLevel?: ReasoningLevel | 'off'
+    }
   /**
    * Deliver a signal to a run parked on `ctx.waitForEvent` — the same delivery a SignalRun makes,
    * so a trigger can answer a waiting run instead of starting a new one. Without `runId`, the

@@ -66,7 +66,7 @@ Changing to or from a webhook source depends on the form:
 <!-- id:_HtUAkvy -->
 | kind <!-- col:qqgDTBwN --> | what the firing does <!-- col:Dq0GeKn8 --> | model involved <!-- col:lmflRnlh --> <!-- id:FPjWAF39 --> |
 | --- | --- | --- |
-| `newThread` (default) | starts a session whose first message is the prompt plus a `<trigger_context>` block; `systemPrompt` adds instructions, `includeAgentSystemPrompt` (default true) can omit the agent's own prompt, `tools` narrows the grants | always <!-- id:9ArI3pSq --> |
+| `newThread` (default) | starts a session whose first message is the prompt plus a `<trigger_context>` block; `systemPrompt` adds instructions, `includeAgentSystemPrompt` (default true) can omit the agent's own prompt, `tools` narrows the grants, `model` (with `reasoningLevel`, off when omitted) runs the session on another of the agent's enabled models | always <!-- id:9ArI3pSq --> |
 | `wake` | delivers `signal` (with optional `payload`) to a run [parked](./park.md) on `ctx.waitForEvent`, the same delivery `SignalRun` makes; without `runId` the account's parked runs are searched for one the signal satisfies | never, the run decides <!-- id:c1T1oEj7 --> |
 | `tool` | calls one tool headlessly as a journaled workflow run: `read`, `write`, any granted callable (a builtin or an MCP tool), or a [tool](../tool.md) by its hm:// URL. A [callable](./callables.md) is anything the agent's [`call` verb](./call.md) reaches | never, unless `onFailure: 'thread'` and it fails <!-- id:Uh5xlgMG --> |
 | `script` | runs a workflow [script](./script.md) module (`export default async function (input, ctx)`) headlessly, with `ctx.input = {event, input, trigger: {id, name, firingId}}` | only if the script calls `ctx.delegate`, or on failure with `onFailure: 'thread'` <!-- id:3vfSy0-V --> |
@@ -83,7 +83,7 @@ The prompt is optional for the `tool` and `script` kinds. When it is left out, t
 A trigger document expresses two of these continuations:
 
 - a `tool` continuation that calls a tool of its own host by hm:// URL;
-- a plain `newThread`, with no `systemPrompt`, no narrowed `tools`, and the agent's own prompt included.
+- a plain `newThread`, with no `systemPrompt`, no narrowed `tools`, and the agent's own prompt included. It may name a `model` and `reasoningLevel`; the document stores them as `model` and `reasoning`.
 
 A trigger document has no `onFailure`. A failed tool call is recorded on the firing. Every other continuation exists only on a trigger stored on the server. See [the document and the server](../trigger.md).
 
