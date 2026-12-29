@@ -67,7 +67,12 @@ export function useNotificationConfig(
       return getNotificationState(notifyServiceHost!, signer!, {siteUid: opts?.siteUid})
     },
     // `emailEnabled` rides along so a caller can hide email settings on a server that sends no email.
-    select: (state: NotificationStateSnapshot) => ({...state.config, emailEnabled: notifyServiceSendsEmail(state)}),
+    select: (state: NotificationStateSnapshot) => ({
+      ...state.config,
+      emailEnabled: notifyServiceSendsEmail(state),
+      // Which server's private content the service knows; see `privateSpaceNotifyGap`.
+      privateContentPeerId: state.privateContentPeerId ?? null,
+    }),
     enabled: !!notifyServiceHost && !!signer && !!accountId,
     refetchOnMount: 'always',
     refetchInterval: IS_DESKTOP

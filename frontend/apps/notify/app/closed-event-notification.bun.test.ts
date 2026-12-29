@@ -64,11 +64,18 @@ mock.module('./mailer', () => ({sendEmail: sent}))
 // Bun keeps a module mock for every test file that runs after this one, so the mock reads closed content only
 // while one of these tests runs; for the others it is the service without a token.
 let readsClosedContent = false
+let daemonDown = false
 mock.module('./daemon-auth', () => ({
   daemonAuth: {readsClosedContent: () => readsClosedContent, headers: () => ({}), fetch, offerAgain: () => {}},
 }))
 mock.module('./notify-request', () => ({
   grpcClient: {
+    daemon: {
+      getInfo: async () => {
+        if (daemonDown) throw new Error('daemon down')
+        return {peerId: '12D3Site'}
+      },
+    },
     comments: {getComment: async () => comment},
     accessControl: {
       checkBlobReaders: async (input: {cid: string; accounts: string[]}) => {
@@ -183,4 +190,24 @@ it('keeps an open event as it was: registered accounts only, full email', async 
   expect(readerChecks).toEqual([{cid, accounts: []}])
   expect(sent).toHaveBeenCalledTimes(2)
   expect((sent.mock.calls[0] as [string, string])[1]).toContain(secretTitle)
+})
+
+it('the snapshot names the daemon only while notify reads it as the site server', async () => {
+  const {refreshPrivateContentPeer} = await import('./email-notifier')
+  const {privateContentPeerId} = await import('./private-content-peer')
+  const minute = 60_000
+
+  await refreshPrivateContentPeer(10 * minute)
+  expect(privateContentPeerId()).toBe('12D3Site')
+
+  // A daemon that cannot be asked leaves the last answer in place.
+  daemonDown = true
+  await refreshPrivateContentPeer(12 * minute)
+  expect(privateContentPeerId()).toBe('12D3Site')
+  daemonDown = false
+
+  // Without the token, or with a refused one, the service knows no private content.
+  readsClosedContent = false
+  await refreshPrivateContentPeer(14 * minute)
+  expect(privateContentPeerId()).toBeNull()
 })

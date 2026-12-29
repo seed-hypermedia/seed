@@ -14,6 +14,7 @@ import {
   useNotificationSyncStatus,
   useSyncNotificationReadState,
 } from '@/models/notification-read-state'
+import {privateSpaceNotifyGap, privateSpaceNotifyGapMessage} from '@shm/shared/models/space-notify-service'
 import {useSpaceNotifyService} from '@/models/space-notify-service'
 import {useSelectedAccount} from '@/selected-account'
 import {client} from '@/trpc'
@@ -51,7 +52,26 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   const navigate = useNavigate()
   const notifyServiceHost = useNotifyServiceHost()
   // The space's own notify service when its site runs one; the only service that knows its private content.
-  const {serviceHost, isResolved} = useSpaceNotifyService(spaceUid)
+  const {serviceHost, isResolved, isPrivate, siteUrl, site} = useSpaceNotifyService(spaceUid)
+  const serviceState = useNotificationConfig(notifyServiceHost, accountUid, {
+    enabled: isResolved && Boolean(serviceHost || notifyServiceHost),
+    serviceHost,
+  })
+  // A private space whose server runs no notify service gets nothing here. Say so instead of "no notifications yet".
+  const gap = isResolved
+    ? privateSpaceNotifyGap({
+        isPrivate,
+        siteUrl,
+        site,
+        service: !serviceState.data
+          ? undefined
+          : serviceState.data.syncError
+            ? null
+            : serviceState.data.lastSyncAtMs
+              ? serviceState.data
+              : undefined,
+      })
+    : null
   const readState = useLocalNotificationReadState(accountUid, serviceHost)
   const syncStatus = useNotificationSyncStatus(accountUid, serviceHost)
   const markEventRead = useMarkNotificationEventRead()
@@ -98,6 +118,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
+      notice={gap ? privateSpaceNotifyGapMessage(gap, siteUrl) : null}
       headerActions={
         <>
           {syncNow.isLoading ? <Spinner size="small" /> : null}

@@ -1,3 +1,4 @@
+import {privateContentPeerId} from './private-content-peer'
 import {
   clearNotificationEmailVerificationForAccount,
   getAllNotifications,
@@ -189,6 +190,7 @@ export function getNotificationStateSnapshot(
     config: getNotificationConfigState(accountId),
     readState: getNotificationReadState(accountId),
     emailEnabled: ENABLE_EMAIL_NOTIFICATIONS,
+    privateContentPeerId: privateContentPeerId(),
   }
 }
 

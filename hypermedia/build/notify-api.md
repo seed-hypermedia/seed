@@ -60,7 +60,9 @@ The service encodes the payload again without `sig` and checks the [signature](.
 | `read-redirect` | none | email link (GET): marks the notification read, then redirects to `redirectTo` (only `http:`/`https:` targets; otherwise the settings page) <!-- id:ZI1Ctfrl --> |
 | `health` | none | GET, `200 {status: "ok", service: "notify", commit}` <!-- id:t8T8X0L_ --> |
 
-The snapshot has one more field, `emailEnabled`: whether the service sends email at all. A client shows email settings only when it is not `false`. A service older than the field leaves it out, and those all send email.
+The snapshot has two more fields. `emailEnabled`: whether the service sends email at all. A client shows email settings only when it is not `false`. A service older than the field leaves it out, and those all send email.
+
+`privateContentPeerId` is the peer ID of the server whose private content the service knows, or `null` when it knows none. A private space gets notifications from a service only when this is the peer its own site reports as `peerId` in `/hm/api/config`. When it is not, a client says so in the inbox of that space instead of showing it as empty. A service older than the field leaves it out, and those know no private content.
 
 A row with `private: true` is about content that only the private members of its space read. The service returns such a row only when the request is signed by the account's own key. A request signed by a session key for the account (the field `accountUid`) gets the other rows: a session key reads no private content, so it is told nothing about it.
 

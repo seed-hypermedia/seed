@@ -159,7 +159,7 @@ With the token set, `email-notifier.ts` asks the daemon about every feed event (
 - sends `createPrivateActivityEmail`: the space's name and a link to the space, no author, title or text.
 
 `app/space-notify-service.ts` makes a service step back for a space whose site advertises a different notify service.
-The snapshot's `emailEnabled` tells clients whether this server sends email at all.
+The snapshot's `emailEnabled` tells clients whether this server sends email at all. Its `privateContentPeerId` is the daemon's peer ID while the daemon accepts the site service token, and `null` otherwise; clients use it to tell a member of a private space when that space gets no notifications.
 
 ## Tests
 

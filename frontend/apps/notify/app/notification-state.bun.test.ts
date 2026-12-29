@@ -8,6 +8,7 @@ import {
   findReadRegressions,
   getNotificationStateSnapshot,
 } from './notification-state'
+import {setPrivateContentPeerId} from './private-content-peer'
 
 const sendEmailMock = mock(async () => undefined)
 
@@ -75,6 +76,13 @@ describe('notification state service', () => {
     expect(persistedState.readState.markAllReadAtMs).toBe(2000)
     expect(persistedState.readState.readEvents).toEqual([])
     expect(persistedState.config.email).toBe('user@example.com')
+  })
+
+  it('says whose private content the service knows', () => {
+    expect(getNotificationStateSnapshot('account-a').privateContentPeerId).toBeNull()
+    setPrivateContentPeerId('12D3Site')
+    expect(getNotificationStateSnapshot('account-a').privateContentPeerId).toBe('12D3Site')
+    setPrivateContentPeerId(null)
   })
 
   it('registers inbox delivery when notification state is fetched', () => {

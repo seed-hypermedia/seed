@@ -14,6 +14,12 @@ import {
 } from '@/web-notifications'
 import {useNavigate as useRemixNavigate} from '@remix-run/react'
 import {routeToHref, useUniversalAppContext} from '@shm/shared'
+import {useAccount} from '@shm/shared/models/entity'
+import {
+  fetchSiteNotifyInfo,
+  privateSpaceNotifyGap,
+  privateSpaceNotifyGapMessage,
+} from '@shm/shared/models/space-notify-service'
 import {markNotificationReadAndNavigate} from '@shm/shared/models/notification-helpers'
 import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
 import type {NavRoute} from '@shm/shared/routes'
@@ -24,6 +30,7 @@ import {
   NotificationInbox,
   NotificationPageEmptyState,
 } from '@shm/ui/notifications-page'
+import {useQuery} from '@tanstack/react-query'
 import {useCallback, useEffect, useState} from 'react'
 
 /** The web To you tab, rendered only in the browser, where the session and the read filter live. */
@@ -67,6 +74,7 @@ function WebNotificationInboxForAccount({accountUid, spaceUid}: {accountUid: str
   const markAllRead = useWebMarkAllNotificationsRead(spaceUid)
 
   const notifications = inbox.data?.notifications ?? []
+  const gap = useWebPrivateSpaceNotifyGap(spaceUid)
   const [filter, setFilter] = useState<NotificationFilter>('all')
 
   // Restore the remembered All / Unread choice.
@@ -109,7 +117,8 @@ function WebNotificationInboxForAccount({accountUid, spaceUid}: {accountUid: str
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
-      errorMessage={queryError ? queryErrorMessage : null}
+      errorMessage={queryError && !gap ? queryErrorMessage : null}
+      notice={gap ? privateSpaceNotifyGapMessage(gap.kind, gap.siteUrl) : null}
       headerActions={
         <>
           <WebNotificationEmailSettings />
@@ -156,6 +165,31 @@ function WebNotificationInboxForAccount({accountUid, spaceUid}: {accountUid: str
       }}
     />
   )
+}
+
+/**
+ * Why the private space on screen gets no notifications from the service this page reads, or null when it gets
+ * them, is not private, or it is not known yet.
+ */
+function useWebPrivateSpaceNotifyGap(spaceUid: string) {
+  const account = useAccount(spaceUid)
+  const config = useWebNotificationConfig()
+  const siteUrl = account.data?.metadata?.siteUrl || ''
+  const isPrivate = account.data?.isPrivate === true
+  const site = useQuery({
+    queryKey: ['space-notify-service', siteUrl],
+    enabled: isPrivate && !!siteUrl,
+    staleTime: 10 * 60_000,
+    retry: 1,
+    queryFn: () => fetchSiteNotifyInfo(siteUrl).catch(() => null),
+  })
+  const kind = privateSpaceNotifyGap({
+    isPrivate,
+    siteUrl,
+    site: site.isFetched ? site.data ?? null : undefined,
+    service: config.isError ? null : config.data,
+  })
+  return kind ? {kind, siteUrl} : null
 }
 
 function WebNotificationEmailSettings() {

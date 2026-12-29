@@ -71,6 +71,10 @@ type NotificationConfigResponse = NotificationConfigState & {
   syncError: string | null
   /** Whether the service sends email at all. When it doesn't, the app shows no email settings for it. */
   emailEnabled: boolean
+  /** The peer ID of the server whose private content the service knows; null when none, or before the first sync. */
+  privateContentPeerId: string | null
+  /** When the service last answered, or null when it has not yet. */
+  lastSyncAtMs: number | null
 }
 
 /** Names whose notifications are meant: the account's default service, or the service of a space's own site. */
@@ -243,6 +247,8 @@ function toConfigResponse(key: string, notifyServiceHost?: string): Notification
   return {
     ...account.snapshot.config,
     emailEnabled: notifyServiceSendsEmail(account.snapshot),
+    privateContentPeerId: account.snapshot.privateContentPeerId ?? null,
+    lastSyncAtMs: account.lastSyncAtMs,
     isNotifyServerConnected: hasHost && !account.lastSyncError,
     syncError: hasHost ? account.lastSyncError : 'No notification server is configured.',
   }
