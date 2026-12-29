@@ -60,8 +60,12 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
     queryKey: [queryKeys.NOTIFICATION_INBOX, accountUid, 'private-space-covered', spaceUid, serviceHost],
     enabled: isResolved && isPrivate && Boolean(serviceHost || notifyServiceHost),
     refetchInterval: 60_000,
+    useErrorBoundary: false,
     queryFn: () =>
-      client.notificationRead.privateSpaceInboxIsCovered.query({accountUid, serviceHost, notifyServiceHost, spaceUid}),
+      client.notificationRead.privateSpaceInboxIsCovered
+        .query({accountUid, serviceHost, notifyServiceHost, spaceUid})
+        // Not knowing is not a reason to show anything, least of all an error screen.
+        .catch(() => null),
   })
   const notCovered = isResolved && isPrivate && covered.data === false
   const readState = useLocalNotificationReadState(accountUid, serviceHost)
