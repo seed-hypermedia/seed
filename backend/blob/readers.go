@@ -25,9 +25,15 @@ func ReadableAreas(ctx context.Context, conn *sqlite.Conn, serverMode bool) (any
 		return "[]", nil
 	}
 
+	return readableAreas(conn, nodes...)
+}
+
+// readableAreas returns the IDs of the closed areas any of the nodes reads, as
+// a JSON array.
+func readableAreas(conn *sqlite.Conn, nodes ...keyline.Node) (string, error) {
 	names, err := json.Marshal(nodes)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	return sqlitex.QueryOne[string](conn, qReadableAreas(), string(names), int(keyline.Read))
