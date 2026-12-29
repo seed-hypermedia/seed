@@ -4,6 +4,8 @@ summary: The link check refuses a write whose hm:// links lead nowhere, so an ag
 ---
 The **link check** runs on every [write](./write.md) that publishes a [document](../protocol/documents.md) or a [comment](../protocol/comments.md). It resolves each [`hm://` link](../protocol/urls.md) in the content. If one leads to nothing, the whole write is refused and nothing is published. The refusal lists the dead links.
 
+A malformed link is refused before anything is resolved, and the refusal names it. A link is malformed when its [account](../protocol/identity.md) is not a real account ID or its `?v=` version is not a list of valid [CIDs](../cid.md) joined by dots. Copy a version from the source address instead of retyping it.
+
 A reader can open a page the moment it is published. So a link is only published once its target exists.
 
 # A parent and its sub-documents

@@ -135,3 +135,26 @@ describe('assertHmContentLinks', () => {
     )
   })
 })
+
+describe('assertHmContentLinks version check', () => {
+  const VERSION = 'bafyreie7uy45cyejxuj2zalqdqmqhjrwnsxis6xhuag7xtbvb6j2klt3ye'
+  // The same CID with two characters dropped, as an agent copied it (2026-12-29).
+  const MISCOPIED = 'bafyreie7uy45cyejxuj2zalqdqmqhjrwnsxis6xhuag7xtbvb6jklt3ye'
+
+  test('refuses a link whose ?v= version is not a CID, naming the link', async () => {
+    const client = fakeClient(() => 'found')
+    const link = `${GOOD}?v=${MISCOPIED}`
+    await expect(assertHmContentLinks(client, [linkedParagraph(link)])).rejects.toThrow(link)
+    expect(client.asked).toEqual([])
+  })
+
+  test('accepts a link with a valid single or compound version', async () => {
+    const client = fakeClient(() => 'found')
+    await expect(
+      assertHmContentLinks(client, [
+        linkedParagraph(`${GOOD}?v=${VERSION}`),
+        linkedParagraph(`${GOOD2}?v=${VERSION}.${VERSION}`),
+      ]),
+    ).resolves.toEqual([])
+  })
+})
