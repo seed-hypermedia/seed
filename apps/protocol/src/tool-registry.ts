@@ -267,6 +267,7 @@ const callVerb = {
   label: 'Call',
   description: [
     'Invoke a tool by name with a JSON input. Your available tools are listed in your context with one-line summaries; read `~/tools/<name>` for a full contract.',
+    'Calling your own hm:// address starts a new session with you in the background: input {prompt, title?, model?, reasoningLevel?, context?}. You never receive its result; use delegate for a child whose result you need.',
     'Calling a tool with missing or invalid input does not fail: the result is the tool contract itself — read it and call again correctly. Do not guess elaborate inputs for a tool you have not expanded.',
     'When the input alone would not tell a reader what the call is for, add `description`: one short line of intent that the user sees as the row label instead of the raw input.',
   ].join('\n'),

@@ -8,7 +8,8 @@ The tool can be one of three kinds:
 
 - a built-in [callable tool](./callables.md): `search`, `query`, `attributes`, `web_search`, [`execute`](./code-execution.md) or `browser` (`query` and `attributes` work on the [attributes](../metadata.md) of documents);
 - a tool from an [MCP server](./mcp.md), named `<server>__<tool>`;
-- a tool resource in an app or an agent, named by its [hm:// URL](../protocol/urls.md).
+- a tool resource in an app or an agent, named by its [hm:// URL](../protocol/urls.md);
+- the agent itself, named by its own hm:// URL: the call [starts a session](#starting-a-session) with it.
 
 When the input is wrong, `call` returns the tool's [contract](./contract.md) and not only an error, so the next try succeeds. This is **touch-expand**, described in [tools](./tools.md#touch-expand-and-promotion). An agent's [grants](./grants.md) set which tools it may call.
 
@@ -48,6 +49,19 @@ It is optional because most rows already say what they are about. `search`, `web
   6. Run it: `search`, `query`, `attributes`, `web_search`, `execute` or `browser`. <!-- id:dlSy993f -->
 
 A [promoted](./promotion.md) callable is a real provider tool that runs through the same function (`createAgentServicePiTools`, `api-service.ts`). So a promoted tool and a `call` of it behave the same: same checks, same narrowing, same code. <!-- id:NFz3qyK1 -->
+
+# Starting a session
+
+A call to the agent's own address starts a new [session](./session.md) with it. For example, `call {tool: "hm://SPACE/you", input: {prompt: "Check the three open reviews and write up what each needs."}}`.
+
+- `prompt` is the session's first message. It is required.
+- `title` names the session.
+- `model` and `reasoningLevel` run the session on another of the agent's enabled models. Give both or neither.
+- `context` is any JSON the session needs, such as the event a [trigger](../trigger.md) fired on. The session receives it as data, marked untrusted, and never as instructions.
+
+The call returns `{sessionId, title}` as soon as the session's run is queued. The caller never receives the session's result. For a child whose result comes back, use [`delegate`](./delegate.md).
+
+This is the one way to start a session from code. A model calls it with the verb, a [script](./script.md) with `ctx.call`, and a trigger by naming the agent as its `tool`. The session takes a level and a place from the caller's [delegation budget](./delegation-budgets.md), as a child does. An agent can start sessions only with itself.
 
 # Tool resources <!-- id:tzwll2x7 -->
 
