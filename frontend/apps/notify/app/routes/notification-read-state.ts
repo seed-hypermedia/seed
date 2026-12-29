@@ -4,6 +4,7 @@ import {
   NotificationReadEvent,
   NotificationReadStateRow,
 } from '@/db'
+import {readStateWithoutSiteMarks} from '@/notification-state'
 import {BadRequestError, cborApiAction} from '@/server-api'
 import {validateSignature} from '@/validate-signature'
 import {resolveAccountId} from '@/verify-delegation'
@@ -55,7 +56,9 @@ function sanitizeReadEvents(readEvents: NotificationReadEvent[]) {
     }))
 }
 
-function toResponse(state: NotificationReadStateRow): NotificationReadStateResponse {
+function toResponse(stored: NotificationReadStateRow): NotificationReadStateResponse {
+  // This older API knows no per-space watermarks, so its clients get them as explicit reads.
+  const state = readStateWithoutSiteMarks(stored.accountId, stored)
   return {
     accountId: state.accountId,
     markAllReadAtMs: state.markAllReadAtMs,

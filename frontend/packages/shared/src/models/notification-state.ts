@@ -28,6 +28,8 @@ export type NotificationReadState = {
   accountId: string
   markAllReadAtMs: number | null
   readEvents: Array<{eventId: string; eventAtMs: number}>
+  /** One watermark per space, keyed by the space's account uid. Absent from services older than the field. */
+  siteReadAtMs?: Record<string, number>
   updatedAt: string
 }
 
@@ -50,12 +52,15 @@ export type NotificationMutationAction =
       type: 'mark-event-read'
       eventId: string
       eventAtMs: number
+      /** The space of the event. Optional: the reducer finds it in the loaded inbox. */
+      siteUid?: string
     }
   | {
       type: 'mark-event-unread'
       eventId: string
       eventAtMs: number
-      otherLoadedEvents: Array<{eventId: string; eventAtMs: number}>
+      siteUid?: string
+      otherLoadedEvents: Array<{eventId: string; eventAtMs: number; siteUid?: string}>
     }
   | {
       type: 'mark-all-read'
@@ -121,11 +126,17 @@ export function reduceNotificationState(
   state: NotificationStateSnapshot,
   action: NotificationMutationAction,
 ): NotificationStateSnapshot {
+  // A space's watermark applies to the events of that space, so each event needs its space. The loaded inbox
+  // knows it when the action does not say.
+  const siteOfEvent = (eventId: string) =>
+    state.inbox.notifications.find((notification) => notification.feedEventId === eventId)?.target.uid
+
   if (action.type === 'mark-event-read') {
     const nextReadState = markNotificationEventReadInState({
       readState: state.readState,
       eventId: action.eventId,
       eventAtMs: action.eventAtMs,
+      siteUid: action.siteUid ?? siteOfEvent(action.eventId),
     })
     return {
       ...state,
@@ -141,7 +152,11 @@ export function reduceNotificationState(
       readState: state.readState,
       eventId: action.eventId,
       eventAtMs: action.eventAtMs,
-      otherLoadedEvents: action.otherLoadedEvents,
+      siteUid: action.siteUid ?? siteOfEvent(action.eventId),
+      otherLoadedEvents: action.otherLoadedEvents.map((other) => ({
+        ...other,
+        siteUid: other.siteUid ?? siteOfEvent(other.eventId),
+      })),
     })
     return {
       ...state,

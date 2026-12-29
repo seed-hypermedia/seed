@@ -201,8 +201,18 @@ function areReadEventsEqual(
   })
 }
 
+function areSiteReadMarksEqual(left: Record<string, number> = {}, right: Record<string, number> = {}) {
+  const leftKeys = Object.keys(left)
+  if (leftKeys.length !== Object.keys(right).length) return false
+  return leftKeys.every((siteUid) => left[siteUid] === right[siteUid])
+}
+
 function hasReadStateChanged(previous: NotificationReadState, next: NotificationReadState) {
-  return previous.markAllReadAtMs !== next.markAllReadAtMs || !areReadEventsEqual(previous.readEvents, next.readEvents)
+  return (
+    previous.markAllReadAtMs !== next.markAllReadAtMs ||
+    !areReadEventsEqual(previous.readEvents, next.readEvents) ||
+    !areSiteReadMarksEqual(previous.siteReadAtMs, next.siteReadAtMs)
+  )
 }
 
 function hasSyncStatusChanged(previous: NotificationSyncStatus, next: NotificationSyncStatus) {

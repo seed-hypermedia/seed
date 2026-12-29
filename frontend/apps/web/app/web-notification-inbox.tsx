@@ -113,6 +113,7 @@ function WebNotificationInboxForAccount({accountUid, spaceUid}: {accountUid: str
         readState: readState.data ?? undefined,
         eventId: item.feedEventId,
         eventAtMs: item.eventAtMs,
+        siteUid: item.target.uid,
       }),
     [readState.data],
   )

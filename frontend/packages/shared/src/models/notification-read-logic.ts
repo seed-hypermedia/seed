@@ -5,8 +5,21 @@
 
 /** Minimal shape of the read state needed for read checks. */
 export type NotificationReadLikeState = {
+  /** The account-wide watermark. Only the old global "mark all as read" sets it; nothing advances it any more. */
   markAllReadAtMs: number | null
   readEvents: Array<{eventId: string; eventAtMs: number}>
+  /**
+   * One watermark per space, keyed by the space's account uid: everything in that space at or before the time is
+   * read. Absent in the answer of a notify service older than per-space watermarks.
+   */
+  siteReadAtMs?: Record<string, number>
+}
+
+/** The watermark of one space, or `null` when the space has none. */
+export function siteReadWatermark(readState: NotificationReadLikeState | undefined, siteUid: string | undefined) {
+  if (!readState?.siteReadAtMs || !siteUid) return null
+  const value = readState.siteReadAtMs[siteUid]
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function normalizeEventAtMs(eventAtMs: number) {
@@ -53,14 +66,22 @@ function getReadEventIds(readEvents: NotificationReadLikeState['readEvents']) {
   return ids
 }
 
-/** Returns `true` when the given event should be considered read. */
+/**
+ * Returns `true` when the given event should be considered read. `siteUid` is the space the notification belongs
+ * to (its target's account uid); without it the space's own watermark cannot be applied.
+ */
 export function isNotificationEventRead(input: {
   readState: NotificationReadLikeState | undefined
   eventId: string
   eventAtMs: number
+  siteUid?: string
 }) {
   if (!input.readState) return false
   if (input.readState.markAllReadAtMs !== null && input.eventAtMs <= input.readState.markAllReadAtMs) {
+    return true
+  }
+  const siteWatermark = siteReadWatermark(input.readState, input.siteUid)
+  if (siteWatermark !== null && input.eventAtMs <= siteWatermark) {
     return true
   }
   return getReadEventIds(input.readState.readEvents).has(input.eventId)
@@ -73,7 +94,14 @@ export function countUnreadNotificationsBySite(
 ): Record<string, number> {
   const counts: Record<string, number> = {}
   for (const notification of notifications) {
-    if (isNotificationEventRead({readState, eventId: notification.feedEventId, eventAtMs: notification.eventAtMs})) {
+    if (
+      isNotificationEventRead({
+        readState,
+        eventId: notification.feedEventId,
+        eventAtMs: notification.eventAtMs,
+        siteUid: notification.target.uid,
+      })
+    ) {
       continue
     }
     counts[notification.target.uid] = (counts[notification.target.uid] ?? 0) + 1
@@ -88,11 +116,16 @@ export function markNotificationEventReadInState(input: {
   readState: NotificationReadLikeState | undefined
   eventId: string
   eventAtMs: number
+  siteUid?: string
 }): NotificationReadLikeState {
   const currentState = input.readState ?? {markAllReadAtMs: null, readEvents: []}
   const eventAtMs = normalizeEventAtMs(input.eventAtMs)
 
   if (currentState.markAllReadAtMs !== null && eventAtMs <= currentState.markAllReadAtMs) {
+    return currentState
+  }
+  const siteWatermark = siteReadWatermark(currentState, input.siteUid)
+  if (siteWatermark !== null && eventAtMs <= siteWatermark) {
     return currentState
   }
 
@@ -105,6 +138,7 @@ export function markNotificationEventReadInState(input: {
   readEvents[input.eventId] = currentEventAtMs === undefined ? eventAtMs : Math.max(currentEventAtMs, eventAtMs)
 
   return {
+    ...currentState,
     markAllReadAtMs: currentState.markAllReadAtMs,
     readEvents: readEventsFromMap(readEvents, currentState.markAllReadAtMs),
   }
@@ -113,47 +147,64 @@ export function markNotificationEventReadInState(input: {
 /**
  * Returns the next read state after marking a single notification event as unread.
  *
- * Below the watermark this lowers the watermark and keeps `otherLoadedEvents` read, so any event in that span that
- * is not listed becomes unread. Clients pass what they loaded for an optimistic update; the notify service passes
- * its whole inbox, and its answer replaces the client's on the next sync.
+ * An event under a watermark (the account-wide one, its space's, or both) lowers that watermark to just before
+ * the event and keeps `otherLoadedEvents` read, so any event in that span that is not listed becomes unread. Under
+ * a space's watermark only the listed events of that space are kept, which needs `siteUid` on the event and on
+ * the listed ones. Clients pass what they loaded for an optimistic update; the notify service passes its whole
+ * inbox, and its answer replaces the client's on the next sync.
  */
 export function markNotificationEventUnreadInState(input: {
   readState: NotificationReadLikeState | undefined
   eventId: string
   eventAtMs: number
-  otherLoadedEvents: Array<{eventId: string; eventAtMs: number}>
+  siteUid?: string
+  otherLoadedEvents: Array<{eventId: string; eventAtMs: number; siteUid?: string}>
 }): NotificationReadLikeState {
   const currentState = input.readState ?? {markAllReadAtMs: null, readEvents: []}
   const targetAtMs = normalizeEventAtMs(input.eventAtMs)
   const readEvents = readEventsToMap(currentState.readEvents)
+  const globalWatermark = currentState.markAllReadAtMs
+  const siteWatermark = siteReadWatermark(currentState, input.siteUid)
+  const underGlobal = globalWatermark !== null && targetAtMs <= globalWatermark
+  const underSite = siteWatermark !== null && targetAtMs <= siteWatermark
 
-  if (currentState.markAllReadAtMs === null || targetAtMs > currentState.markAllReadAtMs) {
+  if (!underGlobal && !underSite) {
     if (!(input.eventId in readEvents)) {
       return currentState
     }
     delete readEvents[input.eventId]
     return {
-      markAllReadAtMs: currentState.markAllReadAtMs,
-      readEvents: readEventsFromMap(readEvents, currentState.markAllReadAtMs),
+      ...currentState,
+      markAllReadAtMs: globalWatermark,
+      readEvents: readEventsFromMap(readEvents, globalWatermark),
     }
   }
 
-  const newWatermark = targetAtMs - 1
+  const loweredWatermark = targetAtMs - 1
   delete readEvents[input.eventId]
 
   for (const other of input.otherLoadedEvents) {
     if (other.eventId === input.eventId) continue
     const otherAtMs = normalizeEventAtMs(other.eventAtMs)
-    if (otherAtMs <= currentState.markAllReadAtMs && otherAtMs > newWatermark) {
+    if (otherAtMs <= loweredWatermark) continue
+    const wasUnderGlobal = underGlobal && otherAtMs <= globalWatermark
+    const wasUnderSite = underSite && other.siteUid === input.siteUid && otherAtMs <= siteWatermark
+    if (wasUnderGlobal || wasUnderSite) {
       const existingEventAtMs = readEvents[other.eventId]
       readEvents[other.eventId] = existingEventAtMs === undefined ? otherAtMs : Math.max(existingEventAtMs, otherAtMs)
     }
   }
 
-  return {
-    markAllReadAtMs: newWatermark,
-    readEvents: readEventsFromMap(readEvents, newWatermark),
+  const nextGlobalWatermark = underGlobal ? loweredWatermark : globalWatermark
+  const nextState: NotificationReadLikeState = {
+    ...currentState,
+    markAllReadAtMs: nextGlobalWatermark,
+    readEvents: readEventsFromMap(readEvents, nextGlobalWatermark),
   }
+  if (underSite && input.siteUid) {
+    nextState.siteReadAtMs = {...currentState.siteReadAtMs, [input.siteUid]: loweredWatermark}
+  }
+  return nextState
 }
 
 /**
@@ -183,7 +234,7 @@ export function notificationMatchesSite(notification: {target: {uid: string}}, s
  */
 export function markNotificationsReadInState<State extends NotificationReadLikeState>(
   readState: State,
-  notifications: Array<{feedEventId: string; eventAtMs: number}>,
+  notifications: Array<{feedEventId: string; eventAtMs: number; target?: {uid: string}}>,
 ): State {
   let nextReadState = readState
   for (const notification of notifications) {
@@ -192,6 +243,7 @@ export function markNotificationsReadInState<State extends NotificationReadLikeS
         readState: nextReadState,
         eventId: notification.feedEventId,
         eventAtMs: notification.eventAtMs,
+        siteUid: notification.target?.uid,
       })
     ) {
       continue
@@ -202,6 +254,7 @@ export function markNotificationsReadInState<State extends NotificationReadLikeS
         readState: nextReadState,
         eventId: notification.feedEventId,
         eventAtMs: notification.eventAtMs,
+        siteUid: notification.target?.uid,
       }),
     }
   }
@@ -220,7 +273,102 @@ export function markAllNotificationsReadInState(input: {
   const readEvents = readEventsToMap(currentState.readEvents)
 
   return {
+    ...currentState,
     markAllReadAtMs: nextMarkAllReadAtMs,
     readEvents: readEventsFromMap(readEvents, nextMarkAllReadAtMs),
   }
+}
+
+type SiteNotification = {feedEventId: string; eventAtMs: number; target: {uid: string}}
+
+/**
+ * Folds explicit reads into per-space watermarks, given every notification of the account.
+ *
+ * A space's watermark advances over its own notifications, oldest first, for as long as all of them are read, and
+ * the explicit reads it then covers are dropped. So "mark all as read" in one space ends as one number for that
+ * space. The account-wide watermark is left alone: advancing it would also mark read whatever arrives late in
+ * other spaces, which the reader never saw.
+ */
+export function compactNotificationReadState<State extends NotificationReadLikeState>(
+  readState: State,
+  notifications: SiteNotification[],
+): State {
+  const globalWatermark = readState.markAllReadAtMs
+  const siteReadAtMs: Record<string, number> = {}
+  for (const [siteUid, value] of Object.entries(readState.siteReadAtMs ?? {})) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue
+    // A space watermark at or below the account-wide one says nothing.
+    if (globalWatermark !== null && value <= globalWatermark) continue
+    siteReadAtMs[siteUid] = value
+  }
+
+  const bySite = new Map<string, SiteNotification[]>()
+  for (const notification of notifications) {
+    const list = bySite.get(notification.target.uid)
+    if (list) list.push(notification)
+    else bySite.set(notification.target.uid, [notification])
+  }
+
+  bySite.forEach((siteNotifications, siteUid) => {
+    const sorted = [...siteNotifications].sort((left, right) => left.eventAtMs - right.eventAtMs)
+    let watermark: number | null = siteReadAtMs[siteUid] ?? null
+    let index = 0
+    while (index < sorted.length) {
+      const eventAtMs = sorted[index]!.eventAtMs
+      // Notifications that share a time move the watermark together or not at all.
+      let end = index
+      let allRead = true
+      while (end < sorted.length && sorted[end]!.eventAtMs === eventAtMs) {
+        const notification = sorted[end]!
+        if (!isNotificationEventRead({readState, eventId: notification.feedEventId, eventAtMs, siteUid})) {
+          allRead = false
+        }
+        end++
+      }
+      if (!allRead) break
+      if (watermark === null || eventAtMs > watermark) watermark = eventAtMs
+      index = end
+    }
+    if (watermark !== null && (globalWatermark === null || watermark > globalWatermark)) {
+      siteReadAtMs[siteUid] = watermark
+    }
+  })
+
+  const coveredEventIds = new Set<string>()
+  for (const notification of notifications) {
+    const watermark = siteReadAtMs[notification.target.uid]
+    if (watermark !== undefined && notification.eventAtMs <= watermark) coveredEventIds.add(notification.feedEventId)
+  }
+
+  return {
+    ...readState,
+    siteReadAtMs,
+    readEvents: readState.readEvents.filter(
+      (readEvent) =>
+        (globalWatermark === null || readEvent.eventAtMs > globalWatermark) && !coveredEventIds.has(readEvent.eventId),
+    ),
+  }
+}
+
+/**
+ * The read state as a client that knows no per-space watermarks must be given it: every notification a space
+ * watermark covers is listed as an explicit read instead.
+ */
+export function expandSiteReadWatermarks<State extends NotificationReadLikeState>(
+  readState: State,
+  notifications: SiteNotification[],
+): Omit<State, 'siteReadAtMs'> {
+  const {siteReadAtMs, ...rest} = readState
+  const listed = new Set(readState.readEvents.map((evt) => evt.eventId))
+  const readEvents = [...readState.readEvents]
+  for (const notification of notifications) {
+    if (listed.has(notification.feedEventId)) continue
+    if (readState.markAllReadAtMs !== null && notification.eventAtMs <= readState.markAllReadAtMs) continue
+    const watermark = siteReadAtMs?.[notification.target.uid]
+    if (watermark === undefined || notification.eventAtMs > watermark) continue
+    listed.add(notification.feedEventId)
+    readEvents.push({eventId: notification.feedEventId, eventAtMs: notification.eventAtMs})
+  }
+  readEvents.sort((left, right) => right.eventAtMs - left.eventAtMs || left.eventId.localeCompare(right.eventId))
+  return {...rest, readEvents}
 }
