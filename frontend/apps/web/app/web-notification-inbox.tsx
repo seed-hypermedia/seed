@@ -2,6 +2,7 @@ import {useLocalKeyPair} from '@/auth'
 import {ClientOnly} from '@/client-lazy'
 import {
   useWebAccountUid,
+  webSiteHasNotifyService,
   useWebMarkAllNotificationsRead,
   useWebMarkNotificationEventRead,
   useWebMarkNotificationEventUnread,
@@ -16,7 +17,7 @@ import {useNavigate as useRemixNavigate} from '@remix-run/react'
 import {routeToHref, useUniversalAppContext} from '@shm/shared'
 import {useAccount} from '@shm/shared/models/entity'
 import {isPrivateSpaceNotCovered} from '@shm/shared/models/notification-service'
-import {privateSpaceNotCoveredMessage} from '@shm/shared/models/space-notify-service'
+import {spaceWithoutNotificationsMessage} from '@shm/shared/models/space-notify-service'
 import {markNotificationReadAndNavigate} from '@shm/shared/models/notification-helpers'
 import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
 import type {NavRoute} from '@shm/shared/routes'
@@ -42,9 +43,24 @@ export function WebNotificationInboxClientOnly({spaceUid}: {spaceUid: string}) {
 export function WebNotificationInbox({spaceUid}: {spaceUid: string}) {
   const keyPair = useLocalKeyPair()
   const accountUid = useWebAccountUid()
+  const {origin} = useUniversalAppContext()
+  const space = useAccount(spaceUid)
 
   if (!keyPair || !accountUid) {
     return <NotificationPageEmptyState title="Notifications" description="Sign in to view your notifications." />
+  }
+
+  // A site shows one space, and that space's notifications come from the service this site names. A site that
+  // names none has no notifications: no other service fills in.
+  if (!webSiteHasNotifyService()) {
+    return (
+      <NotificationPageEmptyState
+        {...spaceWithoutNotificationsMessage({
+          siteUrl: space.data?.metadata?.siteUrl || origin,
+          isPrivate: space.data?.isPrivate === true,
+        })}
+      />
+    )
   }
 
   if (!keyPair.notifyServerUrl) {
@@ -118,7 +134,9 @@ function WebNotificationInboxForAccount({accountUid, spaceUid}: {accountUid: str
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
       errorMessage={queryError && !notCovered ? queryErrorMessage : null}
-      notice={notCovered ? privateSpaceNotCoveredMessage(space.data?.metadata?.siteUrl) : null}
+      notice={
+        notCovered ? spaceWithoutNotificationsMessage({siteUrl: space.data?.metadata?.siteUrl, isPrivate: true}) : null
+      }
       headerActions={
         <>
           <WebNotificationEmailSettings />

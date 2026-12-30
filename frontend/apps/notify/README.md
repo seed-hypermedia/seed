@@ -158,7 +158,7 @@ With the token set, `email-notifier.ts` asks the daemon about every feed event (
 - saves the row with `private: true`, which `routes/notifications.ts` returns only to the account's own key;
 - sends `createPrivateActivityEmail`: the space's name and a link to the space, no author, title or text.
 
-`app/space-notify-service.ts` makes a service step back for a space whose site advertises a different notify service.
+`app/space-notify-service.ts` makes a service stay silent for a space whose site names another notify service or none.
 The snapshot's `emailEnabled` tells clients whether this server sends email at all. `app/space-coverage.ts` refuses an
 inbox request that names a private space (`siteUid` with `privateSpace: true`) this server does not cover, with code
 `private-space-not-covered`. It asks the daemon (`AccessControl.CheckPrivateAccess`), so a space is covered only when

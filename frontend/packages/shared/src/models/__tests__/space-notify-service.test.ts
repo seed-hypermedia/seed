@@ -1,8 +1,8 @@
 import {describe, expect, it, vi} from 'vitest'
 import {
   fetchSiteNotifyServiceUrl,
-  privateSpaceNotCoveredMessage,
-  spaceOwnNotifyService,
+  spaceNotifyService,
+  spaceWithoutNotificationsMessage,
   webNotifyService,
 } from '../space-notify-service'
 
@@ -23,15 +23,21 @@ describe('space notify service', () => {
     await expect(fetchSiteNotifyServiceUrl('https://down.example', respond(502, {}))).rejects.toThrow('502')
   })
 
-  it('treats a space as its own service only when the site names a different one', () => {
+  it('gives a space the service its own site names, and none when the site names none', () => {
     const defaultServiceUrl = 'https://hyper.media/hm/api/notify'
-    expect(spaceOwnNotifyService({siteNotifyServiceUrl: 'https://team.example/hm/api/notify', defaultServiceUrl})).toBe(
-      'https://team.example/hm/api/notify',
-    )
+    const siteUrl = 'https://team.example'
     expect(
-      spaceOwnNotifyService({siteNotifyServiceUrl: 'https://hyper.media/hm/api/notify/', defaultServiceUrl}),
-    ).toBeNull()
-    expect(spaceOwnNotifyService({siteNotifyServiceUrl: null, defaultServiceUrl})).toBeNull()
+      spaceNotifyService({siteUrl, siteNotifyServiceUrl: 'https://team.example/hm/api/notify', defaultServiceUrl}),
+    ).toEqual({kind: 'own', url: 'https://team.example/hm/api/notify'})
+    expect(
+      spaceNotifyService({siteUrl, siteNotifyServiceUrl: 'https://hyper.media/hm/api/notify/', defaultServiceUrl}),
+    ).toEqual({kind: 'default'})
+    // The default service is not a fallback for a site that runs no notify service.
+    expect(spaceNotifyService({siteUrl, siteNotifyServiceUrl: null, defaultServiceUrl})).toEqual({kind: 'none'})
+    // Not known yet, or the site could not be asked.
+    expect(spaceNotifyService({siteUrl, siteNotifyServiceUrl: undefined, defaultServiceUrl})).toEqual({kind: 'default'})
+    // A space without a site has no server of its own.
+    expect(spaceNotifyService({siteUrl: null, siteNotifyServiceUrl: null, defaultServiceUrl})).toEqual({kind: 'default'})
   })
 
   it('uses the site service on a site and the sign-in service on a gateway', () => {
@@ -41,19 +47,23 @@ describe('space notify service', () => {
     }
     expect(webNotifyService({isGateway: false, ...urls})).toBe('https://team.example/hm/api/notify')
     expect(webNotifyService({isGateway: true, ...urls})).toBe('https://hyper.media/hm/api/notify')
-    expect(webNotifyService({isGateway: false, ...urls, siteNotifyServiceUrl: undefined})).toBe(
-      'https://hyper.media/hm/api/notify',
-    )
+    // A site that names no service has none: the sign-in service does not fill in.
+    expect(webNotifyService({isGateway: false, ...urls, siteNotifyServiceUrl: undefined})).toBeNull()
     expect(webNotifyService({isGateway: true, ...urls, signInNotifyServiceUrl: null})).toBe(
       'https://team.example/hm/api/notify',
     )
   })
 
-  it('says why a private space gets no notifications, naming its server', () => {
-    const withServer = privateSpaceNotCoveredMessage('https://team.example')
-    expect(withServer.title).toBe('No notifications for this space')
-    expect(withServer.description).toContain('team.example, does not run a notification service')
-    expect(privateSpaceNotCoveredMessage('not a url').description).toContain('its server does not')
-    expect(privateSpaceNotCoveredMessage(null).description).toContain('has no server')
+  it('says why a space gets no notifications, naming its server', () => {
+    const privateSpace = spaceWithoutNotificationsMessage({siteUrl: 'https://team.example', isPrivate: true})
+    expect(privateSpace.title).toBe('No notifications for this space')
+    expect(privateSpace.description).toContain('team.example, does not run a notification service for it')
+    expect(spaceWithoutNotificationsMessage({siteUrl: 'not a url', isPrivate: true}).description).toContain(
+      'its server does not',
+    )
+    expect(spaceWithoutNotificationsMessage({siteUrl: null, isPrivate: true}).description).toContain('has no server')
+    const publicSpace = spaceWithoutNotificationsMessage({siteUrl: 'https://team.example', isPrivate: false})
+    expect(publicSpace.description).toContain('The server of this space, team.example, does not run')
+    expect(publicSpace.description).not.toContain('private')
   })
 })

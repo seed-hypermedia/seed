@@ -22,7 +22,7 @@ import {markNotificationReadAndNavigate} from '@shm/shared/models/notification-h
 import {isNotificationEventRead, notificationMatchesSite} from '@shm/shared/models/notification-read-logic'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
-import {privateSpaceNotCoveredMessage} from '@shm/shared/models/space-notify-service'
+import {spaceWithoutNotificationsMessage} from '@shm/shared/models/space-notify-service'
 import {Button} from '@shm/ui/button'
 import {
   NotificationEmailSettings,
@@ -52,13 +52,13 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   const navigate = useNavigate()
   const notifyServiceHost = useNotifyServiceHost()
   // The space's own notify service when its site runs one; the only service that knows its private content.
-  const {serviceHost, isResolved, isPrivate, siteUrl} = useSpaceNotifyService(spaceUid)
+  const {serviceHost, hasNoService, isResolved, isPrivate, siteUrl} = useSpaceNotifyService(spaceUid)
   // The app keeps one inbox per account and service, so an empty list here says nothing about this space. For a
   // private space it asks the service for the inbox of the space itself, which a service that cannot read the
   // space refuses. Asked again every minute, so the notice goes away once the server's operator turns it on.
   const covered = useQuery({
     queryKey: [queryKeys.NOTIFICATION_INBOX, accountUid, 'private-space-covered', spaceUid, serviceHost],
-    enabled: isResolved && isPrivate && Boolean(serviceHost || notifyServiceHost),
+    enabled: isResolved && isPrivate && !hasNoService && Boolean(serviceHost || notifyServiceHost),
     refetchInterval: 60_000,
     useErrorBoundary: false,
     queryFn: () =>
@@ -114,7 +114,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
-      notice={notCovered ? privateSpaceNotCoveredMessage(siteUrl) : null}
+      notice={hasNoService || notCovered ? spaceWithoutNotificationsMessage({siteUrl, isPrivate}) : null}
       headerActions={
         <>
           {syncNow.isLoading ? <Spinner size="small" /> : null}

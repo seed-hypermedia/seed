@@ -100,7 +100,7 @@ Once notify reads closed content, the daemon's filter no longer protects it, so 
 
 A request for the inbox of a private space says that the space is private. Notify passes the question to its daemon (`CheckPrivateAccess`), which says yes only for a space whose site it is, and only to a service that holds the token. When the answer is no, notify refuses the request with the code `private-space-not-covered`, and the apps say in that inbox that the space gets no notifications, instead of showing it as empty.
 
-The hosted service steps back for a space whose site advertises a notify service of its own: it reads the site's `/hm/api/config` and sends nothing for that space, so a person is not told twice.
+A notify service sends for a space that has a site only when that site names it: it reads the site's `/hm/api/config` and sends nothing when the site names another service or none. So a person is not told twice, and the hosted service is not a fallback for a site that runs no notify service. A space with no site is notified by the service that sees its content. A site that cannot be asked keeps its last answer; one that has never answered is notified for until it does.
 
 # Configuration <!-- id:N5H-mCDa -->
 

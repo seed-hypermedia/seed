@@ -1,16 +1,22 @@
 import {normalizeNotifyServiceUrl, notifyServiceOrigin} from '@shm/shared/notify-url'
 
 const SITE_NOTIFY_LOOKUP_TTL_MS = 10 * 60 * 1000
+/** A site that could not be asked is asked again soon; meanwhile its last answer stands. */
+const SITE_NOTIFY_FAILED_LOOKUP_TTL_MS = 60 * 1000
 const SITE_NOTIFY_LOOKUP_TIMEOUT_MS = 5_000
 
-type Lookup = {at: number; notifyOrigin: string | null}
+/** `known` is false until the site has answered once. */
+type Lookup = {at: number; ttlMs: number; known: boolean; notifyOrigin: string | null}
 
 /**
- * Answers whether a space's notifications belong to another notify service: the one its own site advertises in
- * `/hm/api/config`. The notifications of a space come from that space's own server, so a service that is not the
- * advertised one stays silent, or people would be told twice about the same comment.
+ * Answers whether a space's notifications are this service's to send. The notifications of a space come from
+ * that space's own server: the notify service its site advertises in `/hm/api/config`. A service the site does
+ * not name stays silent. That includes a site that names no service at all: nobody notifies for it, and no other
+ * service fills in.
  *
- * A site that advertises nothing, or cannot be asked, keeps today's behaviour: this service notifies.
+ * A space without a site has no server of its own, so the service that sees its content notifies. A site that
+ * cannot be asked keeps its last answer; one that never answered is treated as unknown and notified for, so a
+ * restart or a network fault does not drop the notifications of the sites this service does serve.
  */
 export function createSpaceNotifyServiceResolver(deps: {
   /** This service's own public origin, or null when it does not know it (then it never steps back). */
@@ -22,11 +28,12 @@ export function createSpaceNotifyServiceResolver(deps: {
   const now = deps.now ?? Date.now
   const cache = new Map<string, Lookup>()
 
-  async function advertisedNotifyOrigin(siteUrl: string): Promise<string | null> {
+  async function advertisedNotifyOrigin(siteUrl: string): Promise<Lookup> {
     const site = siteUrl.replace(/\/+$/, '')
     const cached = cache.get(site)
-    if (cached && now() - cached.at < SITE_NOTIFY_LOOKUP_TTL_MS) return cached.notifyOrigin
+    if (cached && now() - cached.at < cached.ttlMs) return cached
 
+    let answered = false
     let notifyOrigin: string | null = null
     try {
       const response = await fetchImpl(`${site}/hm/api/config`, {
@@ -42,22 +49,32 @@ export function createSpaceNotifyServiceResolver(deps: {
               : null,
         )
         notifyOrigin = advertised ? notifyServiceOrigin(advertised) : null
+        answered = true
       }
     } catch {
-      notifyOrigin = null
+      answered = false
     }
 
+    const lookup: Lookup = answered
+      ? {at: now(), ttlMs: SITE_NOTIFY_LOOKUP_TTL_MS, known: true, notifyOrigin}
+      : {
+          at: now(),
+          ttlMs: SITE_NOTIFY_FAILED_LOOKUP_TTL_MS,
+          known: cached?.known ?? false,
+          notifyOrigin: cached?.notifyOrigin ?? null,
+        }
     if (cache.size > 2_000) cache.clear()
-    cache.set(site, {at: now(), notifyOrigin})
-    return notifyOrigin
+    cache.set(site, lookup)
+    return lookup
   }
 
   return {
-    /** True when the space's site advertises a notify service other than this one. */
+    /** True when the space has a site and that site does not name this service as its notify service. */
     async belongsToAnotherService(siteUrl: string | null | undefined): Promise<boolean> {
       if (!deps.ownOrigin || !siteUrl) return false
-      const advertised = await advertisedNotifyOrigin(siteUrl)
-      return advertised !== null && advertised !== deps.ownOrigin
+      const lookup = await advertisedNotifyOrigin(siteUrl)
+      if (!lookup.known) return false
+      return lookup.notifyOrigin !== deps.ownOrigin
     },
   }
 }

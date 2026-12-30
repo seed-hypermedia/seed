@@ -67,8 +67,6 @@ export function getOpsBaseUrl(): string {
 export const OPS_BASE_URL = getOpsBaseUrl()
 
 export const DEFAULT_COMPOSE_URL = `${OPS_BASE_URL}/docker-compose.yml`
-/** The hosted notify service, served on hyper.media's own origin. */
-export const NOTIFY_SERVICE_HOST = 'https://hyper.media/hm/api/notify'
 /** The public node an enterprise web app asks for other spaces' content (see `upstream_api_url`). */
 export const DEFAULT_UPSTREAM_API_URL = 'https://hyper.media'
 /** Where the agents service answers on a site's own origin. */
@@ -371,8 +369,8 @@ export interface SeedConfig {
   upstream_api_url?: string
   /**
    * Run the notify service, served by the site itself under /hm/api/notify. The notifications of a space come
-   * from its own server: only this service may know about the space's private content. Off on a site node means
-   * the site advertises the hosted service, which knows public content only.
+   * from its own server: only this service may know about the space's private content. Off means the site
+   * advertises no notify service and its spaces get no notifications: the hosted service does not fill in.
    */
   notify?: boolean
   /**
@@ -449,12 +447,11 @@ export function composeProfiles(config: SeedConfig): string[] {
 
 /**
  * Public base URL of the notify service the site advertises, or '' for none. A node that runs its own serves it
- * on the site's origin under /hm/api/notify, so it needs no second hostname. Without one, a site node advertises
- * the hosted service and an enterprise node none.
+ * on the site's origin under /hm/api/notify, so it needs no second hostname. A node that runs none advertises
+ * none, and its spaces get no notifications: no hosted service stands in.
  */
 export function notifyHost(config: SeedConfig): string {
-  if (config.notify) return `https://${extractDns(config.domain)}${NOTIFY_API_PATH}`
-  return isEnterprise(config) ? '' : NOTIFY_SERVICE_HOST
+  return config.notify ? `https://${extractDns(config.domain)}${NOTIFY_API_PATH}` : ''
 }
 
 /** Length of the generated site service token; the daemon refuses one shorter than 32. */
@@ -462,7 +459,7 @@ export const SITE_SERVICE_TOKEN_LENGTH = 48
 
 /**
  * An existing site node with its own notify service switched on or off, for `seed-deploy deploy --notify`: the one
- * command that moves a site from the hosted notify service to its own. Everything else in the config is kept. An
+ * command that gives a site that has no notifications its own notify service. Everything else in the config is kept. An
  * SMTP account in the environment (SEED_SMTP_*) is stored with it; without one the service keeps inboxes only.
  */
 export function withSiteNotify(
@@ -1348,10 +1345,9 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
       notify: () =>
         p.confirm({
           message:
-            'Run the notify service? (notifications for this site come from this server; needed for private spaces)',
-          // New sites run their own. A site set up before this choice existed keeps the hosted service until
-          // its operator turns this on.
-          initialValue: existing ? existing.notify ?? false : true,
+            'Run the notify service? (notifications for this site come from this server; without it there are none)',
+          // Yes unless the operator said no before: a site without it has no notifications at all.
+          initialValue: existing?.notify ?? true,
         }),
       email: () =>
         p.text({
@@ -3489,7 +3485,7 @@ async function cmdDeploy(
       log(
         headless.notify
           ? `Notify service on: this site serves its own notifications at ${notifyHost(config)}.`
-          : 'Notify service off: this site uses the hosted notify service.',
+          : 'Notify service off: the spaces of this site get no notifications. Turn it on with: seed-deploy deploy --notify',
       )
       await deploy(config, paths, shell, false, bootstrap)
       await setActiveNode(paths, shell, config)
@@ -3705,7 +3701,7 @@ async function cmdDoctor(paths: DeployPaths, shell: ShellRunner): Promise<void> 
     if (config.deploy_url) console.log(`  Deploy URL:  ${config.deploy_url}`)
     if (config.web_image) console.log(`  Web image:   ${config.web_image}`)
     if (config.site_image) console.log(`  Site image:  ${config.site_image}`)
-    console.log(`  Notify:      ${notifyHost(config) || 'No'}${config.notify || enterprise ? '' : ' (hosted)'}`)
+    console.log(`  Notify:      ${notifyHost(config) || 'No'}`)
     if (!enterprise) console.log(`  Gateway:     ${config.gateway ? 'Yes' : 'No'}`)
     console.log(`  Agents:      ${config.agents ? `${agentsHost(config)}${config.agents_kvm ? ' (kvm)' : ''}` : 'No'}`)
     console.log(`  Config:      ${paths.configPath}`)

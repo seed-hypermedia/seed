@@ -30,10 +30,20 @@ import {useEffect, useState} from 'react'
 import {useLocalKeyPair} from './auth'
 import {preparePublicKey, signWithKeyPair} from './auth-utils'
 
+/**
+ * Whether this page has a notify service to ask. A site shows one space, whose notifications come from the
+ * service the site names; a site that names none has no notifications, and no other service fills in. A gateway
+ * shows every space and uses the service chosen at sign-in.
+ */
+export function webSiteHasNotifyService() {
+  return WEB_IS_GATEWAY || Boolean(NOTIFY_SERVICE_HOST)
+}
+
 function useWebNotifyServiceHost() {
   const keyPair = useLocalKeyPair()
   // A site shows one space, whose notifications come from the service the site advertises. A gateway shows every
   // space, so there the service stored at sign-in is used (it may be a legacy origin or a retired hosted host).
+  // A site that advertises none has none: the sign-in service is not a fallback.
   return (
     webNotifyService({
       isGateway: WEB_IS_GATEWAY,

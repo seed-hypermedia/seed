@@ -6,7 +6,6 @@ import {join} from 'node:path'
 import {
   VERSION,
   DEFAULT_COMPOSE_URL,
-  NOTIFY_SERVICE_HOST,
   LIGHTNING_URL_MAINNET,
   LIGHTNING_URL_TESTNET,
   type SeedConfig,
@@ -431,7 +430,7 @@ describe('generateCaddyfile', () => {
     expect(caddy).toContain('reverse_proxy @agentsroute seed-agents:3050')
     expect(caddy.indexOf('reverse_proxy @agentsroute')).toBeLessThan(caddy.indexOf('reverse_proxy * seed-web'))
     expect(caddy).not.toContain('forward_auth')
-    // Site nodes use the hosted notify service; nothing routes to a local one.
+    // A site node without notify has no notify service; nothing routes to a local one.
     expect(caddy).not.toContain('seed-notify')
   })
 })
@@ -624,14 +623,16 @@ describe('buildComposeEnv', () => {
     expect(env).toContain('SEED_ENABLE_STATISTICS="false"')
     expect(env).toContain('SEED_P2P_TESTNET_NAME=""')
     expect(env).toContain(`SEED_LIGHTNING_URL="${LIGHTNING_URL_MAINNET}"`)
-    expect(env).toContain(`NOTIFY_SERVICE_HOST="${NOTIFY_SERVICE_HOST}"`)
+    expect(env).toContain('NOTIFY_SERVICE_HOST=""')
     expect(env).toContain('SEED_SITE_MONITORING_WORKDIR="/opt/seed/monitoring"')
   })
 
   test('a node that runs notify shares the site service token with its daemon', () => {
     const off = buildComposeEnv(makeTestConfig(), makePaths())
     expect(off).not.toContain('SEED_SITE_SERVICE_TOKEN')
-    expect(off).toContain('NOTIFY_SERVICE_HOST="https://hyper.media/hm/api/notify"')
+    // No hosted service stands in for a site that runs none.
+    expect(off).toContain('NOTIFY_SERVICE_HOST=""')
+    expect(off).not.toContain('hyper.media/hm/api/notify')
 
     const token = 'x'.repeat(48)
     const on = buildComposeEnv(makeTestConfig({notify: true, site_service_token: token}), makePaths())
@@ -2575,9 +2576,8 @@ describe('enterprise: profile helpers', () => {
     expect(notifyHost(makeEnterpriseConfig({notify: true}))).toBe('https://example.org/hm/api/notify')
     expect(agentsHost(makeEnterpriseConfig())).toBe('')
     expect(agentsHost(makeEnterpriseConfig({agents: true}))).toBe('https://example.org/hm/api/apps')
-    // A site node advertises the hosted notify service until it runs its own.
-    expect(NOTIFY_SERVICE_HOST).toBe('https://hyper.media/hm/api/notify')
-    expect(notifyHost(makeTestConfig())).toBe(NOTIFY_SERVICE_HOST)
+    // A site node that runs no notify service advertises none: the hosted service is not a fallback.
+    expect(notifyHost(makeTestConfig())).toBe('')
     expect(notifyHost(makeTestConfig({notify: true}))).toBe('https://node1.seed.run/hm/api/notify')
     expect(agentsHost(makeTestConfig())).toBe('')
     expect(agentsHost(makeTestConfig({agents: true}))).toBe('https://node1.seed.run/hm/api/apps')
@@ -2704,7 +2704,7 @@ describe('enterprise: profile helpers', () => {
     const off = withSiteNotify(on, false, {})
     expect(off.notify).toBe(false)
     expect(composeProfiles(off)).not.toContain('notify')
-    expect(notifyHost(off)).toBe(NOTIFY_SERVICE_HOST)
+    expect(notifyHost(off)).toBe('')
   })
 
   test('expected images include vault, and notify/agents when enabled', () => {
@@ -3003,13 +3003,13 @@ describe('enterprise: buildComposeEnv', () => {
     expect(env).toContain(`SEED_SMTP_SENDER='Seed <seed@example.org>'`)
   })
 
-  test('site profile env is unchanged (no enterprise vars, hosted notify)', () => {
+  test('site profile env has no enterprise vars and no notify service', () => {
     const env = buildComposeEnv(makeTestConfig(), makePaths('/opt/seed'))
     expect(env).not.toContain('SEED_VAULT_ADMIN_SECRET')
     expect(env).not.toContain('SEED_NOTIFY_HOST')
     expect(env).not.toContain('COMPOSE_PROFILES')
     expect(env).not.toContain('SEED_AGENTS_HOST')
-    expect(env).toContain(`NOTIFY_SERVICE_HOST="${NOTIFY_SERVICE_HOST}"`)
+    expect(env).toContain('NOTIFY_SERVICE_HOST=""')
   })
 
   test('site profile with agents passes its own agents URL and the profile', () => {

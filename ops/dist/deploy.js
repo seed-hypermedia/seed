@@ -877,7 +877,6 @@ function getOpsBaseUrl() {
 }
 var OPS_BASE_URL = getOpsBaseUrl();
 var DEFAULT_COMPOSE_URL = `${OPS_BASE_URL}/docker-compose.yml`;
-var NOTIFY_SERVICE_HOST = "https://hyper.media/hm/api/notify";
 var DEFAULT_UPSTREAM_API_URL = "https://hyper.media";
 var AGENTS_API_PATH = "/hm/api/agents";
 var APPS_API_PATH = "/hm/api/apps";
@@ -1031,9 +1030,7 @@ function composeProfiles(config) {
   return profiles;
 }
 function notifyHost(config) {
-  if (config.notify)
-    return `https://${extractDns(config.domain)}${NOTIFY_API_PATH}`;
-  return isEnterprise(config) ? "" : NOTIFY_SERVICE_HOST;
+  return config.notify ? `https://${extractDns(config.domain)}${NOTIFY_API_PATH}` : "";
 }
 var SITE_SERVICE_TOKEN_LENGTH = 48;
 function withSiteNotify(existing, notify, env = process.env) {
@@ -1656,8 +1653,8 @@ async function runFreshWizard(paths, existing, advanced = false) {
       initialValue: existing?.agents ?? false
     }),
     notify: () => me({
-      message: "Run the notify service? (notifications for this site come from this server; needed for private spaces)",
-      initialValue: existing ? existing.notify ?? false : true
+      message: "Run the notify service? (notifications for this site come from this server; without it there are none)",
+      initialValue: existing?.notify ?? true
     }),
     email: () => ue({
       message: "Contact email (optional) \u2014 lets us notify you about security updates. Not shared publicly.",
@@ -3142,7 +3139,7 @@ async function cmdDeploy(paths, shell, reconfigure = false, advanced = false, pr
     if ((existing.profile ?? "site") === "site" && headless.notify !== undefined && !reconfigure && !advanced) {
       const config2 = withSiteNotify(existing, headless.notify);
       await writeConfig(config2, paths);
-      log(headless.notify ? `Notify service on: this site serves its own notifications at ${notifyHost(config2)}.` : "Notify service off: this site uses the hosted notify service.");
+      log(headless.notify ? `Notify service on: this site serves its own notifications at ${notifyHost(config2)}.` : "Notify service off: the spaces of this site get no notifications. Turn it on with: seed-deploy deploy --notify");
       await deploy(config2, paths, shell, false, bootstrap);
       await setActiveNode(paths, shell, config2);
       return;
@@ -3316,7 +3313,7 @@ Configuration:`);
       console.log(`  Web image:   ${config.web_image}`);
     if (config.site_image)
       console.log(`  Site image:  ${config.site_image}`);
-    console.log(`  Notify:      ${notifyHost(config) || "No"}${config.notify || enterprise ? "" : " (hosted)"}`);
+    console.log(`  Notify:      ${notifyHost(config) || "No"}`);
     if (!enterprise)
       console.log(`  Gateway:     ${config.gateway ? "Yes" : "No"}`);
     console.log(`  Agents:      ${config.agents ? `${agentsHost(config)}${config.agents_kvm ? " (kvm)" : ""}` : "No"}`);
@@ -4455,7 +4452,6 @@ export {
   SEED_PUBLISHED_PORTS,
   OWNER_KEY_DIR,
   OPS_BASE_URL,
-  NOTIFY_SERVICE_HOST,
   NOTIFY_PROXY_PATHS,
   NOTIFY_API_PATH,
   LIGHTNING_URL_TESTNET,

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   useUniversalAppContextMock: vi.fn(),
   useAccountMock: vi.fn(),
   useWebNotificationConfigMock: vi.fn(),
+  webSiteHasNotifyServiceMock: vi.fn(),
 }))
 
 vi.mock('@/auth', () => ({
@@ -20,6 +21,7 @@ vi.mock('@/auth', () => ({
 
 vi.mock('@/web-notifications', () => ({
   useWebAccountUid: mocks.useWebAccountUidMock,
+  webSiteHasNotifyService: mocks.webSiteHasNotifyServiceMock,
   useWebNotificationInbox: mocks.useWebNotificationInboxMock,
   useWebNotificationReadState: mocks.useWebNotificationReadStateMock,
   useWebMarkNotificationEventRead: mocks.useWebMarkNotificationEventReadMock,
@@ -56,6 +58,7 @@ describe('WebNotificationInbox', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.useWebAccountUidMock.mockReturnValue('account-1')
+    mocks.webSiteHasNotifyServiceMock.mockReturnValue(true)
     mocks.useAccountMock.mockReturnValue({data: {metadata: {}}})
     mocks.useWebNotificationConfigMock.mockReturnValue({data: undefined, isLoading: false, isError: false})
     mocks.useUniversalAppContextMock.mockReturnValue({
@@ -81,6 +84,26 @@ describe('WebNotificationInbox', () => {
       mutate: vi.fn(),
       isLoading: false,
     })
+  })
+
+  it('says a site without a notify service has no notifications, and asks no other service', () => {
+    mocks.webSiteHasNotifyServiceMock.mockReturnValue(false)
+    mocks.useLocalKeyPairMock.mockReturnValue({
+      id: 'account-1',
+      // The service chosen at sign-in is not a fallback for the site's own.
+      notifyServerUrl: 'https://hyper.media/hm/api/notify',
+    })
+
+    const markup = renderToStaticMarkup(
+      <TooltipProvider>
+        <WebNotificationInbox spaceUid="space-1" />
+      </TooltipProvider>,
+    )
+
+    expect(markup).toContain('No notifications for this space')
+    expect(markup).toContain('The server of this space, seed.example.com, does not run a notification service.')
+    expect(mocks.useWebNotificationInboxMock).not.toHaveBeenCalled()
+    expect(mocks.useWebNotificationReadStateMock).not.toHaveBeenCalled()
   })
 
   it('shows a relogin message when the session has no notify server URL', () => {
