@@ -193,7 +193,7 @@ export function DocumentHeader({
               <div className="flex items-center gap-3">
                 <SizableText
                   className={cn(
-                    'min-w-0 max-md:leading-tight',
+                    'hm-document-title min-w-0 max-md:leading-tight',
                     isHomeDocument ? 'text-3xl md:text-5xl lg:text-6xl' : 'text-2xl md:text-4xl lg:text-5xl',
                   )}
                   weight="bold"

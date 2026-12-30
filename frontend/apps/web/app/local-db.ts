@@ -19,6 +19,7 @@ const AUTH_STATE_STORE_NAME = 'auth-state-01'
 const PENDING_INTENT_STORE_NAME = 'pending-intent-01'
 const DB_VERSION = 9
 
+export const AUTH_STATE_SESSION_ALIAS = 'session_alias'
 export const AUTH_STATE_ACTIVE_VAULT_URL = 'active_vault_url'
 export const AUTH_STATE_DELEGATION_RETURN_URL = 'delegation_return_url'
 export const AUTH_STATE_DELEGATION_VAULT_URL = 'delegation_vault_url'

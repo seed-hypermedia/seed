@@ -17,7 +17,7 @@ import {useEffect} from 'react'
 const OUT_OF_REACH_POLL_MS = 10_000
 
 /** Renders agent controls using the document's server attribute and canonical identity. */
-export default function MountedAgentDocument({document, route, children}: AgentDocumentViewProps) {
+export default function MountedAgentDocument({document, route, children, homeNotice}: AgentDocumentViewProps) {
   const accountUid = getAgentsPlatform().useAccountUid()
   const serverUrl = document.metadata.agentServerUrl
   const validServer =
@@ -34,7 +34,8 @@ export default function MountedAgentDocument({document, route, children}: AgentD
   const acceptInvite = useAcceptAgentInvite(validServer ? serverUrl : undefined, accountUid)
   // Nothing on this page changes the server's answer except someone else's grant or an invite, so
   // keep asking while the agent is out of reach instead of offering a Retry button.
-  const polling = !!accountUid && validServer && !agent.isInitialLoading && !hasAgent
+  // The Home notice sits on a page whose tab bar already asks again: one timer per page is enough.
+  const polling = !homeNotice && !!accountUid && validServer && !agent.isInitialLoading && !hasAgent
   const refetchAgent = agent.refetch
   const refetchInvites = invites.refetch
   useEffect(() => {
@@ -46,12 +47,84 @@ export default function MountedAgentDocument({document, route, children}: AgentD
     return () => clearInterval(timer)
   }, [polling, refetchAgent, refetchInvites])
   if (children) return children(hasAgent)
-  if (!validServer)
+  // The server answers 404 both for an agent that is not shared with this account and for one it
+  // does not host: deleted, or never created there because the document's address was written by
+  // hand. The document says an agent lives here, so name every cause.
+  const serverHost = (() => {
+    try {
+      return new URL(serverUrl || '').host
+    } catch {
+      return serverUrl
+    }
+  })()
+  const invalidServer = (
+    <p role="alert" className="p-5">
+      This document has no valid app environment address.
+    </p>
+  )
+  const outOfReach = (forEditor: boolean) => (
+    <section
+      role="alert"
+      className="border-border bg-card flex w-full max-w-md flex-col items-center gap-3 rounded-lg border p-6 text-center"
+    >
+      {agent.error && !notFound ? (
+        <SizableText>Could not verify this agent. Check your access and server connection.</SizableText>
+      ) : invite ? (
+        <>
+          <SizableText size="lg" weight="bold">
+            You are invited to this agent
+          </SizableText>
+          <SizableText color="muted" className="break-words">
+            The owner of this agent invited you as a {invite.role}.
+          </SizableText>
+          <Button
+            variant="default"
+            size="lg"
+            className="mt-2"
+            disabled={acceptInvite.isLoading}
+            onClick={() =>
+              acceptInvite.mutate(route.id.id, {
+                onSuccess: () => void agent.refetch(),
+                onError: (error) => toast.error(error instanceof Error ? error.message : 'Could not accept the invite'),
+              })
+            }
+          >
+            Accept invite
+          </Button>
+        </>
+      ) : notFound ? (
+        <>
+          <SizableText size="lg" weight="bold">
+            {/* Someone who can edit the document may be its owner, so "not shared" would be wrong. */}
+            {forEditor ? `No agent for this document at ${serverHost}` : 'This agent is not shared with your account'}
+          </SizableText>
+          <SizableText color="muted" className="break-words">
+            The app environment at {serverHost} has no agent for this document that your signed-in account can see. Ask
+            the agent's owner to share it with you from its People tab, or sign in as the owner. If the agent was
+            deleted, or this document's server address was changed after the agent was created, the server does not know
+            this document: an agent cannot be moved by changing the address.
+          </SizableText>
+          <SizableText size="xs" color="muted">
+            This page checks again every few seconds.
+          </SizableText>
+        </>
+      ) : (
+        <SizableText>No agent is registered at this document.</SizableText>
+      )}
+    </section>
+  )
+  if (homeNotice) {
+    // A reader came for the document; only an invite concerns them. Before the server answers
+    // there is nothing to say, and a signed-out visitor is never told about access.
+    if (!accountUid || hasAgent || (validServer && agent.isInitialLoading)) return null
+    if (!invite && !homeNotice.canEdit) return null
     return (
-      <p role="alert" className="p-5">
-        This document has no valid app environment address.
-      </p>
+      <div className="flex justify-center px-4 py-4">
+        {validServer ? outOfReach(homeNotice.canEdit) : invalidServer}
+      </div>
     )
+  }
+  if (!validServer) return invalidServer
   if (!accountUid) return <AgentsNoAccountPage />
   if (agent.isInitialLoading)
     return (
@@ -59,70 +132,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
         <Spinner />
       </div>
     )
-  if (!hasAgent) {
-    // The server answers 404 both for an agent that is not shared with this account and for one it
-    // no longer hosts (deleted). The document says an agent lives here, so name both.
-    const serverHost = (() => {
-      try {
-        return new URL(serverUrl).host
-      } catch {
-        return serverUrl
-      }
-    })()
-    return (
-      <div className="flex flex-1 items-start justify-center p-6">
-        <section
-          role="alert"
-          className="border-border bg-card flex w-full max-w-md flex-col items-center gap-3 rounded-lg border p-6 text-center"
-        >
-          {agent.error && !notFound ? (
-            <SizableText>Could not verify this agent. Check your access and server connection.</SizableText>
-          ) : invite ? (
-            <>
-              <SizableText size="lg" weight="bold">
-                You are invited to this agent
-              </SizableText>
-              <SizableText color="muted" className="break-words">
-                The owner of this agent invited you as a {invite.role}.
-              </SizableText>
-              <Button
-                variant="default"
-                size="lg"
-                className="mt-2"
-                disabled={acceptInvite.isLoading}
-                onClick={() =>
-                  acceptInvite.mutate(route.id.id, {
-                    onSuccess: () => void agent.refetch(),
-                    onError: (error) =>
-                      toast.error(error instanceof Error ? error.message : 'Could not accept the invite'),
-                  })
-                }
-              >
-                Accept invite
-              </Button>
-            </>
-          ) : notFound ? (
-            <>
-              <SizableText size="lg" weight="bold">
-                This agent is not shared with your account
-              </SizableText>
-              <SizableText color="muted" className="break-words">
-                The app environment at {serverHost} has no agent for this document that your signed-in account can see.
-                Ask the agent's owner to share it with you from its People tab, or sign in as the owner. If the agent
-                was deleted, the server no longer knows this document.
-              </SizableText>
-              <SizableText size="xs" color="muted">
-                This page checks again every few seconds.
-              </SizableText>
-            </>
-          ) : (
-            <SizableText>No agent is registered at this document.</SizableText>
-          )}
-        </section>
-      </div>
-    )
-  }
-  // No Home tab for now: the base URL opens Sessions.
+  if (!hasAgent) return <div className="flex flex-1 items-start justify-center p-6">{outOfReach(false)}</div>
   return (
     // The page gives this column its height (see fixedHeightMain in resource-page-common).
     <div className="flex min-h-0 flex-1 flex-col">

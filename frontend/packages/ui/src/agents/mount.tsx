@@ -1,3 +1,5 @@
+import {loadProfile} from '@seed-hypermedia/client/profile'
+import {encode, principalToString} from '@seed-hypermedia/client/blobs'
 import {createDocumentBlobs} from '@seed-hypermedia/client'
 import {isMountableAgentServerUrl, type CreateAgent} from '@seed-hypermedia/apps-protocol'
 import {encodeDagCbor} from '@seed-hypermedia/client/signed-blob'
@@ -15,8 +17,35 @@ import {useRef, useState} from 'react'
 import {Button} from '../button'
 import {DocumentDestinationDialog, type DocumentDestinationSubmitInput} from '../document-destination-dialog'
 
+type PrivateGrant = (to: UnpackedHypermediaId, name: string) => Promise<{cid: string; data: Uint8Array}>
+
 /** A document published for an agent mount, retained across retries so a retry reuses the same signed blobs. */
 export type PreparedAgentMount = {id: string; blobs: {cid: string; data: Uint8Array}[]}
+
+/**
+ * Both creation paths check the current space before publishing. A grant for a
+ * private space covers the mount. A private parent in a public space is different:
+ * a new child would be public even though its parent is private.
+ */
+export async function checkAgentMountDestination(
+  client: ReturnType<typeof useUniversalClient>,
+  parent: UnpackedHypermediaId,
+  isLocalEnvironment: boolean,
+) {
+  const account = await client.request('StrictAccount', parent.uid)
+  if (account.type !== 'account') throw new Error('Unable to check the space’s privacy. Try again.')
+  if (account.isPrivate || isLocalEnvironment) return account
+  const destination = await client.request('Resource', hmId(parent.uid, {path: parent.path}))
+  if (destination.type === 'document' && destination.document.visibility === 'PRIVATE') {
+    throw new Error(
+      'A hosted agent would have a public document here. Choose the Local app environment in Seed Desktop, or choose a public location.',
+    )
+  }
+  if (destination.type === 'error') {
+    throw new Error('Could not check access to this location. Check your access and try again.')
+  }
+  return account
+}
 
 /**
  * Signs the agent mount document at `to` without publishing it: a document whose `type` and
@@ -25,19 +54,23 @@ export type PreparedAgentMount = {id: string; blobs: {cid: string; data: Uint8Ar
  */
 export async function prepareAgentMount({
   client,
+  space,
   accountUid,
   serverUrl,
   to,
   name,
   content,
+  privateGrant,
 }: {
   client: ReturnType<typeof useUniversalClient>
+  space: Awaited<ReturnType<typeof checkAgentMountDestination>>
   accountUid: string
   serverUrl: string
   to: UnpackedHypermediaId
   name: string
   /** The agent's instructions: its document is its system prompt (by default, an embed of the Agent Guide). */
   content?: HMBlockNode[]
+  privateGrant: PrivateGrant
 }): Promise<PreparedAgentMount> {
   if (!isMountableAgentServerUrl(serverUrl))
     throw new Error('Use an HTTP or HTTPS app environment address without credentials')
@@ -73,6 +106,18 @@ export async function prepareAgentMount({
     // Preserve the grant's hash algorithm; the receiving node verifies its CID and signature.
     blobs.unshift({cid: capability, data})
   }
+  if (space.isPrivate) {
+    // Membership must come from the actual owner key. Acting for that account is not membership.
+    if (signerUid !== to.uid || accountUid !== to.uid)
+      throw new Error('Use the private space owner’s key to give this agent access.')
+    const profile = await loadProfile(client, to.uid)
+    if (!space.profileVersion || !profile?.private || principalToString(profile.signer) !== to.uid)
+      throw new Error('Unable to load the signed private space profile. Try again.')
+    const {data} = encode(profile)
+    // The hosted node may never have seen this space. Install privacy and membership in the
+    // same StoreBlobs transaction as the mount, before the first authenticated read.
+    blobs.unshift({cid: space.profileVersion, data}, await privateGrant(to, name))
+  }
   return {id: to.id, blobs}
 }
 
@@ -97,17 +142,21 @@ export async function findFreeAgentMountPath(
 export function AgentMountDestination({
   accountUid,
   serverUrl,
+  isLocalEnvironment,
   name,
   content,
+  privateGrant,
   onClose,
   onSubmit,
   onSuccess,
 }: {
   accountUid: string
   serverUrl: string
+  isLocalEnvironment: boolean
   name: string
   /** The document's starting body: the agent's instructions. */
   content?: HMBlockNode[]
+  privateGrant: PrivateGrant
   onClose: () => void
   onSubmit: (destination: DocumentDestinationSubmitInput, mount: NonNullable<CreateAgent['mount']>) => Promise<void>
   onSuccess: (destination: DocumentDestinationSubmitInput) => void
@@ -131,13 +180,17 @@ export function AgentMountDestination({
   async function mount(destination: DocumentDestinationSubmitInput) {
     const {to, name: documentName} = destination
     if (prepared.current?.id !== to.id) {
+      const parent = hmId(to.uid, {path: to.path?.slice(0, -1)})
+      const space = await checkAgentMountDestination(client, parent, isLocalEnvironment)
       prepared.current = await prepareAgentMount({
         client,
+        space,
         accountUid,
         serverUrl,
         to,
         name: documentName || name,
         content,
+        privateGrant,
       })
     }
     // Publish to the user's node and the agent's node. Retain the exact signed blobs for retries.

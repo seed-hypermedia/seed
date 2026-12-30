@@ -36,7 +36,14 @@ Each time a trigger goes off is a [firing](./agent/firing.md). A firing does one
 
 **Start a session** with an agent. Only an agent's trigger can do this. Leave out `tool`, and the trigger's body is the session's first message.
 
-A trigger can only call a tool of its own host.
+Starting a session is also a tool call: an agent's trigger can name the agent itself as its `tool`. The [call](./agent/call.md#starting-a-session) then takes the same input as anywhere else:
+
+- Without `input.prompt`, the trigger's body is the first message.
+- Without `input.context`, the session is handed the event the trigger fired on.
+- `input.model` and `input.reasoningLevel` run the session on another of the agent's enabled models. Use a small, fast model for a trigger that only sorts events and hands the real work on.
+- The model, the reasoning level and the title are taken from the trigger as written. They are never filled in from the event.
+
+A trigger can only call a tool of its own host, or, under an agent, the agent itself.
 
 # The document and the server
 

@@ -1,6 +1,8 @@
 import type {Database} from 'bun:sqlite'
-import {unpackHmId, type SeedClient} from '@seed-hypermedia/client'
+import {SeedClientError, unpackHmId, type SeedClient} from '@seed-hypermedia/client'
 import * as api from '@seed-hypermedia/apps-protocol'
+import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {APIError} from '@/api'
 import {stmt} from './statements'
 import * as cbor from '@/cbor'
 
@@ -100,7 +102,7 @@ export type SyncedAgentName = {agentId: string; accountId: string; name: string}
  */
 export async function syncMountedAgentNames(
   db: Database,
-  client: Pick<SeedClient, 'request'>,
+  client: Pick<SeedClient, 'request'> | ((owner: string, id: string) => Pick<SeedClient, 'request'>),
   options: {agentIds?: string[]; signal?: AbortSignal} = {},
 ): Promise<SyncedAgentName[]> {
   const rows = options.agentIds
@@ -115,7 +117,8 @@ export async function syncMountedAgentNames(
     if (!target || !row.id.startsWith('hm://')) continue
     let name: string | undefined
     try {
-      name = mountDocumentName(await client.request('Resource', target, {signal: options.signal}))
+      const reader = typeof client === 'function' ? client(row.account_id, row.id) : client
+      name = mountDocumentName(await reader.request('Resource', target, {signal: options.signal}))
     } catch (error) {
       console.warn('[agents/mount] could not read the mount document for a name check', {
         agentId: row.id,
@@ -161,6 +164,23 @@ const MOUNT_REFERENCE_TABLES = [
   'agent_id_aliases',
 ]
 
+// The HM API reports a denial either as an HTTP error or as an error resource.
+// Registration and subsequent turns must both stop before using the document.
+export async function readMountDocument(client: SeedClient, target: UnpackedHypermediaId) {
+  const denied = () =>
+    new APIError(403, 'The agent account cannot read its document. Grant it access to the private space.')
+  const resource = await client.request('Resource', target).catch((error) => {
+    if (error instanceof SeedClientError && (error.status === 401 || error.status === 403)) throw denied()
+    throw error
+  })
+  if (
+    resource.type === 'error' &&
+    /permission.denied|unauthenticated|access to private documents/i.test(resource.message)
+  )
+    throw denied()
+  return resource
+}
+
 /** Verifies a mount's canonical path, published document and the caller's write authority. */
 export async function verifyMountDocument(
   client: SeedClient,
@@ -185,7 +205,7 @@ export async function verifyMountDocument(
     }
     await client.publish({blobs: action.blobs})
   }
-  const resource = await client.request('Resource', target)
+  const resource = await readMountDocument(client, target)
   if (
     resource.type !== 'document' ||
     resource.document.metadata.type !== 'hm://hyper.media/agent' ||

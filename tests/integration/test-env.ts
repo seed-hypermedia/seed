@@ -38,6 +38,8 @@ function killProcessOnPort(port: number): void {
 }
 
 export type TestEnvConfig = {
+  isolated?: boolean
+  serverMode?: boolean
   // Web server port
   webPort?: number
   // Daemon ports
@@ -109,6 +111,8 @@ export async function setupTestEnv(config: TestEnvConfig = {}): Promise<TestEnv>
 
   // 2. Start daemon
   const daemonConfig: DaemonConfig = {
+    isolated: config.isolated,
+    serverMode: config.serverMode,
     httpPort: daemonHttpPort,
     grpcPort: daemonGrpcPort,
     p2pPort: daemonP2pPort,

@@ -274,14 +274,17 @@ func TestCommentWinnerQueriesSeek(t *testing.T) {
 	conn, release, err := srv.db.ReadConn(t.Context())
 	require.NoError(t, err)
 	defer release()
-	for _, q := range []string{qGetResource(), qGetReplyCountByID()} {
+	for q, args := range map[string][]any{
+		qGetResource():       {srv.me.Account.Principal(), ""},
+		qGetReplyCountByID(): {srv.me.Account.Principal(), "", "[]"},
+	} {
 		var plan strings.Builder
 
 		require.NoError(t, sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+q, func(stmt *sqlite.Stmt) error {
 			plan.WriteString(stmt.ColumnText(3))
 			plan.WriteByte('\n')
 			return nil
-		}, srv.me.Account.Principal(), ""))
+		}, args...))
 		require.Contains(t, plan.String(), "structural_blobs_by_tsid")
 		require.NotContains(t, plan.String(), "SCAN structural_blobs")
 		require.NotContains(t, plan.String(), "SCAN sb")

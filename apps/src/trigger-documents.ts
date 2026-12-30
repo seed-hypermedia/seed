@@ -74,7 +74,7 @@ export async function readHostTriggers(
       const refs = triggerDocumentFields(document.metadata as Record<string, unknown>)
       if (refs.source === undefined) throw new Error('This trigger has no source: set when it fires')
       const author = await signerOfVersion(client, document.version)
-      if (refs.tool) assertHostTool(hostId, refs.tool)
+      if (refs.tool) assertHostTool(hostId, refs.tool, hostType)
       const trigger: TriggerDocument = {
         documentId,
         version: document.version,
@@ -96,9 +96,13 @@ export async function readHostTriggers(
   return {found: true, hostType, triggers, errors}
 }
 
-/** A trigger may only call a tool of its own host. */
-function assertHostTool(hostId: UnpackedHypermediaId, tool: string) {
+/**
+ * A trigger may only call a tool of its own host, or, under an agent, the agent itself: a call to
+ * an agent's address starts a session with it.
+ */
+function assertHostTool(hostId: UnpackedHypermediaId, tool: string, hostType: 'app' | 'agent') {
   const toolId = unpackHmId(tool)
+  if (hostType === 'agent' && toolId?.id === hostId.id) return
   const parent = toolId ? parentDocumentId(toolId) : null
   if (!toolId || !parent || parent.id !== hostId.id)
     throw new Error(`The trigger calls ${tool}, which is not a tool of ${hostId.id}`)

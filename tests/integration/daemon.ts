@@ -8,6 +8,8 @@ import * as readline from 'node:readline'
 import path from 'path'
 
 export type DaemonConfig = {
+  isolated?: boolean
+  serverMode?: boolean
   httpPort: number
   grpcPort: number
   p2pPort: number
@@ -63,6 +65,8 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
   const binaryPath = getDaemonBinaryPath()
 
   const args = [
+    ...(config.isolated ? ['-p2p.isolated'] : []),
+    ...(config.serverMode ? ['-server-mode=true'] : []),
     '-http.port',
     String(config.httpPort),
     '-grpc.port',

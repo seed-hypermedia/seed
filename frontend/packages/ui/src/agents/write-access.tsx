@@ -1,4 +1,4 @@
-import {createCapability} from '@seed-hypermedia/client'
+import {createCapability, principalFromString} from '@seed-hypermedia/client/blobs'
 import type {HMCapability, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useCapabilities} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
@@ -80,9 +80,9 @@ export function useAgentWriteScope(docId: UnpackedHypermediaId | null, agentAcco
 
 /**
  * Signs a WRITER capability from `ownerUid` (the space owner) to the agent's account for `scope`
- * and publishes it. `none` grants nothing.
+ * without publishing it. `none` grants nothing.
  */
-export async function grantAgentWriteAccess({
+export async function prepareAgentWriteAccess({
   client,
   ownerUid,
   agentAccountId,
@@ -99,11 +99,21 @@ export async function grantAgentWriteAccess({
   if (ownerUid !== docId.uid) throw new Error('Only the owner of this space can give an agent write access here')
   if (!client.getSigner) throw new Error('Signing is unavailable')
   const path = scope === 'document' && docId.path?.length ? '/' + docId.path.join('/') : undefined
-  const blob = await createCapability(
-    {delegateUid: agentAccountId, role: 'WRITER', path, label: 'Agent write access'},
+  const grant = await createCapability(
     client.getSigner(ownerUid),
+    principalFromString(agentAccountId),
+    'WRITER',
+    Date.now(),
+    {path, label: 'Agent write access'},
   )
-  await client.publish(blob)
+  return {cid: grant.cid.toString(), data: grant.data}
+}
+
+export async function grantAgentWriteAccess(input: Parameters<typeof prepareAgentWriteAccess>[0]) {
+  const grant = await prepareAgentWriteAccess(input)
+  if (!grant) return
+  const {client, docId} = input
+  await client.publish({blobs: [grant]})
   invalidateQueries([queryKeys.CAPABILITIES, docId.uid])
   invalidateQueries([queryKeys.DOCUMENT_COLLABORATORS, docId.uid])
 }
@@ -141,7 +151,7 @@ export function AgentWriteScopePicker({
     <div role="radiogroup" aria-label="What this agent can write" className="flex flex-col gap-1">
       {AGENT_WRITE_SCOPE_OPTIONS.map((option) => {
         const below = minimum ? SCOPE_RANK[option.scope] < SCOPE_RANK[minimum] : false
-        const selected = value === option.scope
+        const selected = !below && value === option.scope
         const Icon = option.icon
         return (
           <button

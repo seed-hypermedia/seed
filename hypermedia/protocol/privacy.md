@@ -17,7 +17,7 @@ This page describes what the [daemon](../software/daemon.md) does. The [Seed des
 | `default` | everyone while the space is public. The private members and the site server once it is private. It holds the space's documents, comments and writer capabilities. |
 | `private` | the private members and the site server. It holds the space's private documents and comments. |
 
-The **private members** of a space are its own key and every account named by a WRITER capability for the whole space. A capability for a path writes there but makes no private member. AGENT keys, such as web [session keys](../build/sign-in.md), are never private members. They are a different set from the members who joined a site with a contact. There are no reader-only private members and no revocations, so adding one is permanent. The **site server** is the one the space's `siteUrl` names. It reads every area but writes nothing.
+The **private members** of a space are its own key and every key named by a WRITER capability for the whole space. A path grant alone lets a key write only in open areas. An AGENT capability lets a [session key](../build/sign-in.md) act for an account without inheriting its private memberships. The key would need a separate grant to join the space. Joining a site with a contact does not grant private membership either. There are no reader-only private members and no revocations, so adding one is permanent. The **site server** is the one the space's `siteUrl` names. It reads every area but writes nothing.
 
 A space is private once any of its profiles says `private: true`, and then it stays private. A space with no profile is public. [Profile](../profile.md) describes both settings.
 
@@ -26,7 +26,7 @@ A space is private once any of its profiles says `private: true`, and then it st
 Each blob a node holds is **placed** in one or more areas. A placement says where a blob is, never who reads it. Blobs get placed by whoever sends them: the app that publishes them names the area, and a peer that syncs them names the area they came from. A blob placed nowhere is held but served to nobody.
 
 The blobs that say something about a space, called **claims**, are placed where they name, whatever area they're sent with:
-  - A [Ref](../ref.md) with [visibility](../visibility.md) `Private` goes in its space's private area, and any other Ref in the default area. A send that names another area fails.
+  - A [Ref](../ref.md) with [visibility](../visibility.md) `Private` goes in its space's private area, `Public` in its public area, and an unmarked Ref in the default area. A send that names another area fails.
   - A comment goes in the area of the document it's on, or the private area when it is private.
   - A WRITER capability goes in its space's default area, with a copy in the private area of the account it names, so that account's other devices find the spaces it belongs to. That copy grants nothing there.
   - Profiles, AGENT capabilities and contacts go in a public area. They are public wherever they're placed.
@@ -52,7 +52,7 @@ The daemon's own `CreateRef` RPC writes version Refs and tombstone Refs in the a
 
 The daemon filters by area only in server mode (`-server-mode` or `SEED_SERVER_MODE=true`). Hosted [sites](./sites.md) and gateways run in server mode. In default mode the daemon accepts only callers on the same computer and trusts them, so they can read every blob. [Integrity](./integrity.md) describes both modes. <!-- id:ofQB_uNE -->
 
-On a server-mode node, anything live in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. That is a private member's key. AGENT keys read nothing beyond the open areas, and the [Seed web app](../software/web.md) signs with session keys, so it has no access to private documents, nor to a private space's default area. <!-- id:cckJb-G0 -->
+On a server-mode node, anything live in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. The [Seed web app](../software/web.md) signs with session keys. Signing in grants no access to private documents or to a private space's default area, even when the account owns the space. <!-- id:cckJb-G0 -->
 
 Search, mentions, citations, comment listings and the activity feed apply the same rule to each item they return. This is late-binding security trimming, also called ACL-aware search. The index holds no access data. Each query checks every candidate against the areas the caller reads at that moment. So one response can mix open items with private items from every space the caller is a private member of. A new capability, a revoked one, or a space turned private takes effect on the next query, with no reindexing. Each query trims before it takes its page or its nearest matches, so private items never leave a page short.
 

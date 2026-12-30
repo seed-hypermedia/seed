@@ -62,6 +62,8 @@ Most triggers are trigger documents, published with an `hm://` write and `option
 
 # Hypermedia writes
 
+When a hosted agent reads a document to prepare a write, it uses its [primary account](./identity.md). Choosing another signer for the write does not change which [private documents](../protocol/privacy.md) the agent can read.
+
 `options.action` says what kind of write this is. The runtime turns it into the same command the [CLI](../build/cli.md) uses (`api-service.ts`), then builds and signs the [Change](../change.md) and [Ref](../ref.md). <!-- id:PbMNPSW8 -->
 
 | `options.action` | what it does | its options |

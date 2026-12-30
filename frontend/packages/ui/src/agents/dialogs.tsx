@@ -1,6 +1,12 @@
 import type {CreateAgent} from '@seed-hypermedia/apps-protocol'
 import type {DocumentDestinationSubmitInput} from '../document-destination-dialog'
-import {AgentMountDestination, findFreeAgentMountPath, prepareAgentMount, type PreparedAgentMount} from './mount'
+import {
+  AgentMountDestination,
+  checkAgentMountDestination,
+  findFreeAgentMountPath,
+  prepareAgentMount,
+  type PreparedAgentMount,
+} from './mount'
 import {type AgentModelRef, type ModelProviderType, type SigningIdentity} from './client'
 import {
   isLocalAgentServer,
@@ -22,7 +28,12 @@ import {
 } from './models'
 import {useNavigate} from './navigation'
 import {CreateServerChoice, useCreateServerChoice} from './server-picker'
-import {AgentWriteScopePicker, grantAgentWriteAccess, type AgentWriteScope} from './write-access'
+import {
+  AgentWriteScopePicker,
+  grantAgentWriteAccess,
+  prepareAgentWriteAccess,
+  type AgentWriteScope,
+} from './write-access'
 import {keyfile} from '@seed-hypermedia/client'
 import type {HMBlockNode, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
@@ -1039,6 +1050,8 @@ export function CreateAgentDialog({
     input.serverUrls,
     !!preparedMount.current,
   )
+  const localServerUrl = useLocalAgentServerUrl()
+  const isLocalEnvironment = isLocalAgentServer(selectedServerUrl, localServerUrl.data)
   const rememberServer = useRememberAgentServer()
   const providers = useModelProviders(selectedServerUrl, input.selectedAccountId)
   const createAgent = useCreateAgent(selectedServerUrl, input.selectedAccountId)
@@ -1064,7 +1077,10 @@ export function CreateAgentDialog({
     location.data?.type === 'document' ? getDocumentTitle(location.data.document) : input.location?.path?.at(-1)
   const signingKey = useRef<string>()
   const signingAccountId = useRef<string>()
-  // What the agent may write where its document lives; granted as a WRITER capability once created.
+  const space = useAccount(input.location?.uid)
+  const isPrivate = !!space.data?.isPrivate
+  const grantedMount = useRef<string>()
+  // Private membership must be delivered with the document, before the server reads it.
   const [writeScope, setWriteScope] = useState<AgentWriteScope>('document')
   // Only the space owner can grant; a location elsewhere (or one chosen later) leaves it to them.
   const canGrantWrite = !input.location || input.location.uid === input.selectedAccountId
@@ -1109,6 +1125,39 @@ export function CreateAgentDialog({
     ])
   }, [model, providerModels.data, providerName, selectedProviderType])
 
+  async function ensureIdentity(agentName: string) {
+    if (!signingKey.current) {
+      const identity = await createSigningIdentity.mutateAsync(agentName)
+      if (identity._ !== 'CreateSigningIdentityResponse') throw new Error('Unexpected account response')
+      signingKey.current = identity.identity.name
+      signingAccountId.current = identity.identity.accountId
+    }
+    if (!signingAccountId.current) throw new Error('Missing agent account')
+    return signingAccountId.current
+  }
+
+  async function privateGrant(to: UnpackedHypermediaId, agentName: string) {
+    const ownerUid = input.selectedAccountId
+    if (!ownerUid || ownerUid !== to.uid)
+      throw new Error('Only the owner can give an agent access to this private space.')
+    if (writeScope !== 'space') {
+      if (choosingLocation) {
+        setChoosingLocation(false)
+        setCreateError(
+          'For a private space, choose The whole space to grant the agent read and write access, then choose the location again.',
+        )
+      }
+      throw new Error('Choose The whole space to give this agent access to the private space.')
+    }
+    if (!health.data?.authenticatedAgentReads)
+      throw new Error('Update the app environment to support private agents before creating this agent.')
+    const agentAccountId = await ensureIdentity(agentName)
+    const grant = await prepareAgentWriteAccess({client, ownerUid, agentAccountId, docId: to, scope: writeScope})
+    if (!grant) throw new Error('Unable to grant private space access')
+    grantedMount.current = to.id
+    return grant
+  }
+
   async function handleCreateAgent(
     destination: Pick<DocumentDestinationSubmitInput, 'to' | 'name'>,
     mount: NonNullable<CreateAgent['mount']>,
@@ -1118,12 +1167,8 @@ export function CreateAgentDialog({
     }
     const agentName = destination.name?.trim() || name.trim()
     if (!agentName) throw new Error('Agent name is required')
-    if (!signingKey.current) {
-      const identity = await createSigningIdentity.mutateAsync(agentName)
-      if (identity._ !== 'CreateSigningIdentityResponse') throw new Error('Unexpected account response')
-      signingKey.current = identity.identity.name
-      signingAccountId.current = identity.identity.accountId
-    }
+    await ensureIdentity(agentName)
+    if (!signingKey.current) throw new Error('Missing agent signing identity')
     // Retain the exact request and identity across retries, including a lost success response.
     // Deleting the key on a transport error could break an agent the server already created.
     // Reasoning and thoroughness stay at the server defaults; the agent's Settings tab adjusts them.
@@ -1148,7 +1193,12 @@ export function CreateAgentDialog({
     }
     // The agent now lives there: keep listing that server, and offer it first next time.
     rememberServer.mutate(selectedServerUrl)
-    await grantChosenWriteAccess(destination.to)
+    if (grantedMount.current !== destination.to.id) await grantChosenWriteAccess(destination.to)
+    else {
+      invalidateQueries([queryKeys.CAPABILITIES, destination.to.uid])
+      invalidateQueries([queryKeys.DOCUMENT_COLLABORATORS, destination.to.uid])
+      onPushPublished?.(hmId(destination.to.uid))
+    }
     await prefetchAgentDetail(selectedServerUrl, input.selectedAccountId, result.agentId).catch(() => {})
   }
 
@@ -1191,15 +1241,18 @@ export function CreateAgentDialog({
       // The first attempt fixes the path; a retry after a failed server action reuses the same
       // published document rather than publishing a second one.
       if (!preparedMount.current) {
+        const destinationSpace = await checkAgentMountDestination(client, parent, isLocalEnvironment)
         const to = await findFreeAgentMountPath(client, parent, name.trim())
         // The agent's document is its system prompt: it starts as an embed of the Agent Guide.
         const mount = await prepareAgentMount({
           client,
+          space: destinationSpace,
           accountUid,
           serverUrl: selectedServerUrl,
           to,
           name: name.trim(),
           content: defaultAgentSystemPrompt(defaultPromptUrl),
+          privateGrant,
         })
         preparedMount.current = {to, mount}
       }
@@ -1223,9 +1276,11 @@ export function CreateAgentDialog({
       <AgentMountDestination
         accountUid={input.selectedAccountId}
         serverUrl={selectedServerUrl}
+        isLocalEnvironment={isLocalEnvironment}
         name={name}
         content={defaultAgentSystemPrompt(defaultPromptUrl)}
         onClose={onClose}
+        privateGrant={privateGrant}
         onSubmit={handleCreateAgent}
         onSuccess={({to}) => finishCreation(to)}
       />
@@ -1272,7 +1327,13 @@ export function CreateAgentDialog({
     )
   }
 
-  const canSubmit = !!input.selectedAccountId && !!selectedServerUrl && !!name.trim() && !!providerName && !!model
+  const canSubmit =
+    !!input.selectedAccountId &&
+    !!selectedServerUrl &&
+    !!name.trim() &&
+    !!providerName &&
+    !!model &&
+    (!isPrivate || (canGrantWrite && writeScope === 'space'))
 
   return (
     <div className="flex flex-col gap-5 sm:min-w-[520px]">
@@ -1342,10 +1403,20 @@ export function CreateAgentDialog({
         <SizableText size="sm" weight="bold">
           What can it write?
         </SizableText>
-        <AgentWriteScopePicker value={writeScope} onChange={setWriteScope} disabled={!canGrantWrite || creating} />
+        <AgentWriteScopePicker
+          value={writeScope}
+          minimum={isPrivate ? 'space' : undefined}
+          onChange={(value) => {
+            setWriteScope(value)
+            setCreateError(null)
+          }}
+          disabled={!canGrantWrite || creating || !!preparedMount.current}
+        />
         <SizableText size="xs" color="muted">
           {canGrantWrite
-            ? 'You can give it more later from its People tab, but not take access back.'
+            ? isPrivate
+              ? 'This space is private. To read its instructions, the agent needs permission to read and write every document in the space. You cannot revoke this grant.'
+              : 'You can give it more later from its People tab, but not take access back.'
             : 'Only the owner of this space can give the agent write access here.'}
         </SizableText>
       </div>
@@ -1355,7 +1426,7 @@ export function CreateAgentDialog({
         {input.location ? (
           <Button variant="default" onClick={() => void createAtLocation()} disabled={!canSubmit || creating}>
             {creating ? <Spinner /> : null}
-            {preparedMount.current ? 'Retry' : 'Create Agent'}
+            {createError ? 'Retry' : 'Create Agent'}
           </Button>
         ) : (
           <Button variant="ghost" onClick={() => setChoosingLocation(true)} disabled={!canSubmit}>

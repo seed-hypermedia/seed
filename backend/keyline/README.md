@@ -18,6 +18,12 @@ schema, and runs the same suite.
 API contracts live in the godoc. Runnable starting points: `ExampleAllows` in [keyline_test.go](keyline_test.go),
 `ExampleClosure` and `Example_rotation` in [example_test.go](example_test.go).
 
+## Reading authority diagrams
+
+- [Certflow](https://www.inkandswitch.com/keyhive/notebook/07/) shows a snapshot. Solid arrows run from issuer through a grant to its audience. Dashed lines trace the power from its subject.
+- [Rain](https://www.inkandswitch.com/keyhive/notebook/08/) adds lifelines. Read down the page for grants, uses and revocations in causal order. [Try the notation](https://inkandswitch.github.io/rain/).
+- See the upstream [Keyline design](https://github.com/inkandswitch/keyhive/tree/main/design/keyline), [graph patterns](https://github.com/inkandswitch/keyhive/blob/main/design/keyline/patterns.md) (roles, pinning, caretakers, rotation) and [Keyhive sharing examples](https://github.com/inkandswitch/keyhive/tree/main/design/patterns). These illustrate designs, not a list of Seed features.
+
 ## Authority rules
 
 A delegation says that its issuer grants its audience up to a power over a subject. Principals, resources, and roles

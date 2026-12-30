@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   enterprise: false,
   returnUrl: '/private?view=recent#notes',
   handleCallback: vi.fn(),
+  createProfileAlias: vi.fn(async () => ({cid: 'session-alias', data: new Uint8Array([1])})),
   ensureDaemonAuth: vi.fn(),
   publish: vi.fn(),
   writeLocalKeys: vi.fn(),
@@ -25,6 +26,8 @@ vi.mock('@/auth-session', () => ({handleCallback: mocks.handleCallback, clearSes
 vi.mock('@/local-db', () => ({
   AUTH_STATE_DELEGATION_RETURN_URL: 'return',
   AUTH_STATE_DELEGATION_VAULT_URL: 'vault',
+  AUTH_STATE_SESSION_ALIAS: 'alias',
+  setAuthState: vi.fn(),
   getAuthState: async (key: string) => (key === 'return' ? mocks.returnUrl : '/vault/delegate'),
   deleteAuthState: vi.fn().mockResolvedValue(null),
   writeLocalKeys: mocks.writeLocalKeys,
@@ -52,6 +55,7 @@ vi.mock('@shm/shared/blobs', () => ({
     constructor(public keyPair: object) {}
   },
   principalFromString: (uid: string) => uid,
+  createProfileAlias: mocks.createProfileAlias,
   createCapability: async () => ({cid: 'reverse-cap', data: new Uint8Array()}),
 }))
 vi.mock('@shm/ui/button', () => ({Button: ({children}: React.PropsWithChildren) => <button>{children}</button>}))
@@ -64,6 +68,7 @@ describe('sign-in destination navigation', () => {
   let root: Root
   let container: HTMLDivElement
   let flowId = 0
+  const sessionKeyPair = {id: 'session key pair'}
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -85,7 +90,7 @@ describe('sign-in destination navigation', () => {
     root = createRoot(container)
     mocks.handleCallback.mockResolvedValue({
       accountPrincipal: 'account',
-      session: {keyPair: {}, publicKeyRaw: new Uint8Array(), principal: 'session'},
+      session: {keyPair: sessionKeyPair, publicKeyRaw: new Uint8Array(), principal: 'session'},
       capability: {cid: 'capability', data: new Uint8Array()},
     })
     mocks.publish.mockResolvedValue({})
@@ -98,6 +103,23 @@ describe('sign-in destination navigation', () => {
     await act(async () => root.unmount())
     container.remove()
     vi.unstubAllGlobals()
+  })
+
+  it('publishes the session key’s alias with the delegation even when the vault omits the profile', async () => {
+    await act(async () => root.render(<AuthCallbackRoute />))
+
+    expect(mocks.createProfileAlias).toHaveBeenCalledWith(
+      expect.objectContaining({keyPair: sessionKeyPair}),
+      'account',
+      expect.any(Number),
+    )
+    expect(mocks.publish).toHaveBeenCalledWith({
+      blobs: [
+        {cid: 'capability', data: new Uint8Array()},
+        {cid: 'reverse-cap', data: new Uint8Array()},
+        {cid: 'session-alias', data: new Uint8Array([1])},
+      ],
+    })
   })
 
   it('keeps the callback open until the identity is saved and the site session is ready, then loads a fresh destination', async () => {

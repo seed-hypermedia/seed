@@ -20,54 +20,48 @@ import (
 )
 
 // keyline.md describes this projection; keep it in step with this file.
+// For certflow and rain notation see ../keyline/README.md#reading-authority-diagrams.
+// Draw each projected delegation separately, even when they share a blob.
 
-// One key plays three roles, so it gets three authority nodes: the account
-// itself (key), the members of its space (space), and documents inside that
-// space (resource). The space's home document is the space node, since grants
-// are recursive and an empty path already means the whole space.
+// Account authority composes through delegates. A signing key is a leaf:
+// granting it space membership does not grant it to the account's delegates.
 const (
 	authorityKeyPrefix      = "key:"
+	authorityAccountPrefix  = "account:"
 	authoritySpacePrefix    = "space:"
 	authorityResourcePrefix = "resource:"
 )
 
-// keyNode names an account identity.
+// AccountNode names the delegable identity of an account.
+func AccountNode(p core.Principal) keyline.Node {
+	return keyline.Node(authorityAccountPrefix + p.String())
+}
+
+// keyNode names the actual signing key.
 func keyNode(p core.Principal) keyline.Node {
 	return keyline.Node(authorityKeyPrefix + p.String())
 }
 
-// resourceNode names the scope of a document IRI. A space root IRI names the
-// space node.
-func resourceNode(iri IRI) keyline.Node {
-	rest := strings.TrimPrefix(string(iri), "hm://")
-	if !strings.Contains(rest, "/") {
-		return keyline.Node(authoritySpacePrefix + rest)
-	}
+func resourceOwner(iri IRI, account keyline.Node) keyline.Delegation {
+	n := resourceNode(iri)
+	return keyline.Delegation{ID: keyline.ID("owner:" + string(iri)), Issuer: n, Subject: n, Audience: account, Power: keyline.Admin}
+}
 
-	return keyline.Node(authorityResourcePrefix + rest)
+// resourceNode names the document scope, including the root document.
+func resourceNode(iri IRI) keyline.Node {
+	return keyline.Node(authorityResourcePrefix + strings.TrimPrefix(string(iri), "hm://"))
 }
 
 // sqlAuthorityNode is resourceNode in SQL, for an expression holding an hm:// IRI.
 func sqlAuthorityNode(iriExpr string) string {
-	return fmt.Sprintf(`(CASE WHEN instr(substr(%[1]s, 6), '/') = 0 THEN 'space:' ELSE 'resource:' END || substr(%[1]s, 6))`, iriExpr)
+	return `'` + authorityResourcePrefix + `' || substr(` + iriExpr + `, 6)`
 }
 
-// Root edges are implied delegations named after the scope they ground:
-// owner:<space>/<path> for a resource and space-owner:<space> for a space.
-const (
-	authorityOwnerPrefix      = "owner:"
-	authoritySpaceOwnerPrefix = "space-owner:"
-)
-
-// authorityScopes lists the nodes whose authority covers resource, from the
-// owner's key down: key:<owner>, space:<owner>, then each ancestor resource and
-// resource itself. Grants are recursive, so Write over any of them is Write
-// over resource, including resources that do not exist yet.
+// authorityScopes lists the document scopes that cover resource, even before
+// it exists. The root supplies the owner's account through the graph.
 func authorityScopes(resource IRI) []keyline.Node {
 	breadcrumbs := resource.Breadcrumbs()
-	space := strings.TrimPrefix(string(breadcrumbs[0]), "hm://")
-	nodes := make([]keyline.Node, 0, len(breadcrumbs)+1)
-	nodes = append(nodes, keyline.Node(authorityKeyPrefix+space))
+	nodes := make([]keyline.Node, 0, len(breadcrumbs))
 	for _, iri := range breadcrumbs {
 		nodes = append(nodes, resourceNode(iri))
 	}
@@ -82,37 +76,35 @@ func sqlAuthorityCanWrite(scopes, member string) string {
 	return keylinesqlite.SQLReaches(scopes, member, strconv.Itoa(int(keyline.Write)))
 }
 
-// sqlKeyNode and sqlSpaceNode name a principal column's key and space nodes in SQL.
+func sqlAccountNode(principal string) string {
+	return `'` + authorityAccountPrefix + `z' || base58btc_encode(` + principal + `)`
+}
+
 func sqlKeyNode(principal string) string {
 	return `'` + authorityKeyPrefix + `z' || base58btc_encode(` + principal + `)`
 }
 
-func sqlSpaceNode(principal string) string {
-	return `'` + authoritySpacePrefix + `z' || base58btc_encode(` + principal + `)`
+// SQLCanReadPrivateByOwnerID checks Read on the private area for the bound caller.
+func SQLCanReadPrivateByOwnerID(ownerIDExpr string) string {
+	area := `'` + areaNodePrefix + `z' || base58btc_encode(owner.principal) || '/` + string(AreaPrivate) + `'`
+	return `EXISTS (
+	SELECT 1
+	FROM public_keys caller, public_keys owner
+	WHERE caller.principal = ?
+	AND owner.id = ` + ownerIDExpr + `
+	AND ` + keylinesqlite.SQLReaches(area, sqlKeyNode("caller.principal"), strconv.Itoa(int(keyline.Read))) + `
+)`
 }
 
-// projectAuthorityCapability stores a capability's delegation, with the root
-// edges that ground it, and records the new delegate in batch.
+// projectAuthorityCapability runs after checkClaimPlacement has established
+// the signer's and delegate's spaces, including their ownership grants.
 //
-// A WRITER capability's signer owns the space it names, and Keyline grounds a
-// delegation only through its issuer's standing over the subject. Like
-// upstream's root delegation from a document to its owners, two Admin edges
-// carry that ownership: from the resource to its space, issued by the resource,
-// and from the space to the signer's key, issued by the space. A capability on
-// the space root needs only the second. Ownership follows from how nodes are
-// named, not from the capability, so root edges are implied delegations with
-// no blob, named after their scope: every capability that needs one repeats
-// it exactly, and a scope has one however many capabilities it has. Authority
-// over ancestors is checked by callers through authorityScopes, so
-// intermediate path segments need no edges.
-//
-// An AGENT capability gives its delegate Write over the signer's key, in
-// either direction: forward (account to session key) and reverse (session key
-// to account) capabilities look the same, and neither may grant Admin. The
-// signer's key needs no grounding.
+// A root WRITER grants both document authority to an account and space
+// membership to its signing key. Both facts cite the same signed blob.
+// AGENT grants compose between accounts, never out of a signing key.
 func projectAuthorityCapability(conn *sqlite.Conn, batch *indexBatch, blobID int64, c cid.Cid, capability *Capability) error {
-	issuer := keyNode(capability.Signer)
-	delegate := keyNode(capability.Delegate)
+	issuer := AccountNode(capability.Signer)
+	delegate := AccountNode(capability.Delegate)
 	id := c.String()
 	var facts []keyline.Delegation
 
@@ -127,19 +119,15 @@ func projectAuthorityCapability(conn *sqlite.Conn, batch *indexBatch, blobID int
 			return err
 		}
 
-		subject := resourceNode(iri)
-		spaceName := capability.Space().String()
-		space := keyline.Node(authoritySpacePrefix + spaceName)
-
 		facts = append(facts, keyline.Delegation{
-			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: subject, Power: keyline.Write, BlobID: blobID,
-		}, keyline.Delegation{
-			ID: keyline.ID(authoritySpaceOwnerPrefix + spaceName), Issuer: space, Audience: issuer, Subject: space, Power: keyline.Admin,
+			ID: keyline.ID(id), Issuer: issuer, Audience: delegate, Subject: resourceNode(iri), Power: keyline.Write, BlobID: blobID,
 		})
-		if subject != space {
+		if capability.Path != "" {
+			facts = append(facts, resourceOwner(iri, AccountNode(capability.Space())))
+		} else {
 			facts = append(facts, keyline.Delegation{
-				ID:     keyline.ID(authorityOwnerPrefix + strings.TrimPrefix(string(subject), authorityResourcePrefix)),
-				Issuer: subject, Audience: space, Subject: subject, Power: keyline.Admin,
+				ID: keyline.ID("member:" + id), Issuer: keyNode(capability.Signer), Audience: keyNode(capability.Delegate),
+				Subject: SpaceNode(capability.Space()), Power: keyline.Write, BlobID: blobID,
 			})
 		}
 	default:
@@ -193,26 +181,32 @@ func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *block
 	return nil
 }
 
+// Parse only the authority, not the signed path. Legacy NewIRI accepts
+// literal percent characters that are not URL escapes.
+func authoritySpace(resource IRI) (core.Principal, error) {
+	rest, ok := strings.CutPrefix(string(resource), "hm://")
+	if !ok {
+		return nil, fmt.Errorf("invalid authority resource: %q", resource)
+	}
+
+	space, _, _ := strings.Cut(rest, "/")
+	return core.DecodePrincipal(space)
+}
+
 // AuthorityBlobIDs selects existing signed blobs needed to evaluate authority
 // over any of resources. It includes ancestor grants and transitive AGENT
 // capabilities, even when a requested resource has no local record yet. The
 // returned IDs are local to conn, sorted, and distinct.
 //
 // Only Capability blobs need transferring. Implied delegations, such as root
-// edges, have no blob: receivers derive them from the capabilities.
+// edges, have no blob: receivers derive them locally from names and settings.
 //
 // The selection is keyline.Closure over every authorityScopes node of
 // resources, answered from the stored edges in one query.
 func AuthorityBlobIDs(ctx context.Context, conn *sqlite.Conn, resources ...IRI) (ids []int64, err error) {
 	nodes := make(map[keyline.Node]struct{})
 	for _, resource := range resources {
-		if !strings.HasPrefix(string(resource), "hm://") {
-			return nil, fmt.Errorf("invalid authority resource: %q", resource)
-		}
-
-		// Parse only the authority, not the signed path. Legacy NewIRI accepts
-		// literal percent characters that are not URL escapes.
-		if _, _, err := resource.Breadcrumbs()[0].SpacePath(); err != nil {
+		if _, err := authoritySpace(resource); err != nil {
 			return nil, err
 		}
 

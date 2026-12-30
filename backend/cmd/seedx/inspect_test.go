@@ -51,8 +51,8 @@ func TestInspect(t *testing.T) {
 	}, ts.Add(3*time.Minute)))
 	ref2 := must.Do2(blob.NewRef(alice, 1, change2.CID, alice.Principal(), "/doc", []cid.Cid{change2.CID}, ts.Add(4*time.Minute), blob.VisibilityDefault))
 	// /copy republishes /doc, and /moved redirects to it.
-	republish := must.Do2(blob.NewRefRedirect(alice, 0, change2.CID, alice.Principal(), "/copy", blob.RedirectTarget{Path: "/doc", Republish: true}, ts.Add(5*time.Minute)))
-	redirect := must.Do2(blob.NewRefRedirect(alice, 0, change2.CID, alice.Principal(), "/moved", blob.RedirectTarget{Path: "/doc"}, ts.Add(5*time.Minute)))
+	republish := must.Do2(blob.NewRefRedirect(alice, 0, change2.CID, alice.Principal(), "/copy", blob.RedirectTarget{Path: "/doc", Republish: true}, ts.Add(5*time.Minute), blob.VisibilityDefault))
+	redirect := must.Do2(blob.NewRefRedirect(alice, 0, change2.CID, alice.Principal(), "/moved", blob.RedirectTarget{Path: "/doc"}, ts.Add(5*time.Minute), blob.VisibilityDefault))
 	// Carol's space turns private and names its server in a later Profile.
 	carolProfile := must.Do2(blob.NewProfile(carol, "Carol", "", "", blob.ProfileSettings{}, ts))
 	carolPrivate := must.Do2(blob.NewProfile(carol, "Carol Private", "", "", blob.ProfileSettings{Private: true, SiteURL: "https://carol.example"}, ts.Add(time.Minute)))
@@ -189,19 +189,19 @@ func TestInspect(t *testing.T) {
 	require.NoError(t, inspectSpaceProfiles(conn, &out, carol.Principal()))
 	require.Regexp(t, `(?s)`+shortCID(carolPrivate.CID.String())+`\s+Carol Private\s+-\s+-\s+yes\s+https://carol.example\s+-\s+yes\n.*`+shortCID(carolProfile.CID.String())+`\s+Carol\s+-\s+-\s+no\s+-\s+-\s+no\n`, out.String())
 
-	// A private space's default area is read by its members and its server, not by everyone.
+	// Members can write in the default area of a private space. Its server can only read.
 	out.Reset()
 	require.NoError(t, inspectSpaceInfo(conn, &out, carol.Principal()))
 	require.Regexp(t, `(?m)^Private\s+yes`, out.String())
 	require.Regexp(t, `(?m)^Site URL in Profiles\s+https://carol.example \(Profile `+shortCID(carolPrivate.CID.String())+`\)$`, out.String())
 	require.Regexp(t, `(?m)^Name\s+Carol Private$`, out.String())
-	require.Regexp(t, `(?m)^default\s+domain:carol.example read, space:`+shortPrincipal(carol.Principal().String())+` read\s+no\s`, out.String())
-	require.Regexp(t, `(?m)^public\s+anyone read, .*\s+yes\s`, out.String())
+	require.Regexp(t, `(?m)^default\s+domain:carol.example read, space:`+shortPrincipal(carol.Principal().String())+` write\s+no\s`, out.String())
+	require.Regexp(t, `(?m)^public\s+anyone write, .*\s+yes\s`, out.String())
 
 	// A writer Capability for the whole space makes bob a private member, and his access traces to it.
 	out.Reset()
 	require.NoError(t, inspectSpaceAccess(conn, &out, alice.Principal(), blob.KeyNode(bob.Principal())))
-	require.Regexp(t, `(?m)^private\s+yes\s+read\s+area:`+shortPrincipal(alice.Principal().String())+`/private → space:`+shortPrincipal(alice.Principal().String())+` \(read\) → key:`+shortPrincipal(bob.Principal().String())+` \(write\)$`, out.String())
+	require.Regexp(t, `(?m)^private\s+yes\s+write\s+area:`+shortPrincipal(alice.Principal().String())+`/private → space:`+shortPrincipal(alice.Principal().String())+` \(write\) → key:`+shortPrincipal(bob.Principal().String())+` \(write\)$`, out.String())
 	require.Contains(t, out.String(), "blob "+shortCID(capability.CID.String()))
 	require.Contains(t, out.String(), "Private member: yes")
 

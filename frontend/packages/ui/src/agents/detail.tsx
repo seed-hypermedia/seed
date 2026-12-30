@@ -895,198 +895,202 @@ export function AgentDetailPage({
               ) : null}
 
               {tab === 'settings' ? (
-                <section className="flex max-w-2xl flex-col gap-4">
-                  <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                    <div className="min-w-0">
-                      <SizableText size="sm" weight="bold" className="block">
-                        Name
-                      </SizableText>
-                      <SizableText size="xs" color="muted" className="block truncate">
-                        {displayName}
-                        {agentAccountStatus.kind === 'own' ? ' · also the name of its account' : ''}
-                      </SizableText>
+                // The pane does not scroll; like the other tabs, this one scrolls its own list, so
+                // the model, reasoning and save status at the end stay reachable in a short window.
+                <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-4">
+                  <section className="flex max-w-2xl flex-col gap-4">
+                    <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                      <div className="min-w-0">
+                        <SizableText size="sm" weight="bold" className="block">
+                          Name
+                        </SizableText>
+                        <SizableText size="xs" color="muted" className="block truncate">
+                          {displayName}
+                          {agentAccountStatus.kind === 'own' ? ' · also the name of its account' : ''}
+                        </SizableText>
+                      </div>
+                      {canWrite ? (
+                        <Button variant="outline" size="sm" onClick={openRename}>
+                          <Pencil className="size-4" />
+                          Rename
+                        </Button>
+                      ) : null}
                     </div>
-                    {canWrite ? (
-                      <Button variant="outline" size="sm" onClick={openRename}>
-                        <Pencil className="size-4" />
-                        Rename
-                      </Button>
-                    ) : null}
-                  </div>
-                  <AgentServerHostSection
-                    serverUrl={serverUrl}
-                    localServerUrl={localServerUrl.data}
-                    health={serverHealth}
-                  />
-                  {/* The agent's tools, and the way to give it one that lives elsewhere. The full list
+                    <AgentServerHostSection
+                      serverUrl={serverUrl}
+                      localServerUrl={localServerUrl.data}
+                      health={serverHealth}
+                    />
+                    {/* The agent's tools, and the way to give it one that lives elsewhere. The full list
                       is on the permissions page, above the built-in tools. */}
-                  {agentHost ? (
-                    <AgentToolsRow
-                      host={agentHost}
-                      canEdit={canWrite}
+                    {agentHost ? (
+                      <AgentToolsRow
+                        host={agentHost}
+                        canEdit={canWrite}
+                        onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'permissions'})}
+                      />
+                    ) : null}
+                    {/* What the agent's tools need from it: their secrets, kept by the server above, and
+                      their settings. */}
+                    {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}
+                    <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                      <div className="min-w-0">
+                        <SizableText size="sm" weight="bold" className="block">
+                          Instructions
+                        </SizableText>
+                        <SizableText size="xs" color="muted" className="block truncate">
+                          {agentDocId
+                            ? 'Its document, on the Home tab: read at the start of every turn.'
+                            : hasPromptContent(systemPrompt)
+                              ? 'Instructions the agent starts every session with.'
+                              : 'Not set yet.'}
+                        </SizableText>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          // A mounted agent's instructions are its document: open it, to edit like any document.
+                          agentDocId
+                            ? navigate({key: 'document', id: agentDocId})
+                            : navigate({key: 'agent', agentId, serverUrl, tab: 'prompt'})
+                        }
+                      >
+                        <ScrollText className="size-4" />
+                        {agentDocId ? 'Open Home' : canWrite ? 'Edit prompt' : 'View prompt'}
+                      </Button>
+                    </div>
+                    <AgentSettingsPageRow
+                      title="Permissions"
+                      description={describeAgentPermissions(agent.data.agent.definition)}
+                      icon={<Shield className="size-4" />}
+                      actionLabel={canWrite ? 'Edit permissions' : 'View permissions'}
                       onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'permissions'})}
                     />
-                  ) : null}
-                  {/* What the agent's tools need from it: their secrets, kept by the server above, and
-                      their settings. */}
-                  {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}
-                  <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                    <div className="min-w-0">
-                      <SizableText size="sm" weight="bold" className="block">
-                        Instructions
-                      </SizableText>
-                      <SizableText size="xs" color="muted" className="block truncate">
-                        {agentDocId
-                          ? 'Its document, on the Home tab: read at the start of every turn.'
-                          : hasPromptContent(systemPrompt)
-                            ? 'Instructions the agent starts every session with.'
-                            : 'Not set yet.'}
-                      </SizableText>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        // A mounted agent's instructions are its document: open it, to edit like any document.
-                        agentDocId
-                          ? navigate({key: 'document', id: agentDocId})
-                          : navigate({key: 'agent', agentId, serverUrl, tab: 'prompt'})
-                      }
-                    >
-                      <ScrollText className="size-4" />
-                      {agentDocId ? 'Open Home' : canWrite ? 'Edit prompt' : 'View prompt'}
-                    </Button>
-                  </div>
-                  <AgentSettingsPageRow
-                    title="Permissions"
-                    description={describeAgentPermissions(agent.data.agent.definition)}
-                    icon={<Shield className="size-4" />}
-                    actionLabel={canWrite ? 'Edit permissions' : 'View permissions'}
-                    onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'permissions'})}
-                  />
-                  <AgentSettingsPageRow
-                    title="Authorship identities"
-                    description={describeAgentIdentities(agent.data.agent.definition, signingIdentities.data || [])}
-                    icon={<KeyRound className="size-4" />}
-                    actionLabel={isOwner ? 'Manage identities' : 'View identities'}
-                    onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
-                  />
-                  {isOwner ? (
-                    <>
-                      <AgentSettingsPageRow
-                        title="Model providers"
-                        description={`The providers on ${describeAgentServer(
-                          serverUrl,
-                          localServerUrl.data,
-                        )}, where this agent runs.`}
-                        icon={<Settings className="size-4" />}
-                        actionLabel="Manage providers"
-                        onOpen={() => providersDialog.open({serverUrl, selectedAccountId})}
-                      />
-                      <AgentSettingsPageRow
-                        title="Server accounts"
-                        description={`The publishing accounts kept on ${describeAgentServer(
-                          serverUrl,
-                          localServerUrl.data,
-                        )}.`}
-                        icon={<CircleUserRound className="size-4" />}
-                        actionLabel="Manage accounts"
-                        onOpen={() => manageAccountsDialog.open({serverUrl, selectedAccountId})}
-                      />
-                    </>
-                  ) : null}
-                  <AgentSettingsPageRow
-                    title="MCP servers"
-                    description={describeAgentMcpServers(agent.data.agent.definition)}
-                    icon={<Plug className="size-4" />}
-                    actionLabel={canWrite ? 'Edit MCP servers' : 'View MCP servers'}
-                    onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'mcp'})}
-                  />
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <label className="flex flex-col gap-1">
-                      <SizableText size="sm" weight="bold">
-                        Model
-                      </SizableText>
-                      <ProviderModelSelect
-                        serverUrl={serverUrl}
-                        accountUid={selectedAccountId}
-                        agentId={agentId}
-                        disabled={!canWrite}
-                        value={{provider: modelProvider, model}}
-                        onChange={(entry) => {
-                          setModelProvider(entry.provider)
-                          setModel(entry.model)
-                          // Selecting implicitly checks the model, so anything the agent has
-                          // used stays in the header switcher until explicitly unchecked.
-                          setEnabledModels((current) =>
-                            current.some((item) => item.provider === entry.provider && item.model === entry.model)
-                              ? current
-                              : [...current, entry],
-                          )
-                          const nextType = modelProviders.data?.find((provider) => provider.name === entry.provider)
-                            ?.type
-                          setReasoningLevel((level) => coerceReasoningLevel(nextType, entry.model, level))
-                          setNameModelDirty(true)
-                        }}
-                        enabledModels={enabledModels}
-                        onToggleModel={(entry, enabled) => {
-                          setEnabledModels((current) => [
-                            ...current.filter(
-                              (item) => !(item.provider === entry.provider && item.model === entry.model),
-                            ),
-                            ...(enabled ? [entry] : []),
-                          ])
-                          setNameModelDirty(true)
-                        }}
-                        onAddProvider={
-                          isOwner
-                            ? () =>
-                                addProviderDialog.open({serverUrl, selectedAccountId, onSaved: handleProviderChange})
-                            : undefined
-                        }
-                      />
-                    </label>
-                    {selectedProviderType && model && modelReasoningSupport(selectedProviderType, model) ? (
-                      <div className="flex flex-col justify-end gap-1">
-                        <ReasoningSlider
-                          providerType={selectedProviderType}
+                    <AgentSettingsPageRow
+                      title="Authorship identities"
+                      description={describeAgentIdentities(agent.data.agent.definition, signingIdentities.data || [])}
+                      icon={<KeyRound className="size-4" />}
+                      actionLabel={isOwner ? 'Manage identities' : 'View identities'}
+                      onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
+                    />
+                    {isOwner ? (
+                      <>
+                        <AgentSettingsPageRow
+                          title="Model providers"
+                          description={`The providers on ${describeAgentServer(
+                            serverUrl,
+                            localServerUrl.data,
+                          )}, where this agent runs.`}
+                          icon={<Settings className="size-4" />}
+                          actionLabel="Manage providers"
+                          onOpen={() => providersDialog.open({serverUrl, selectedAccountId})}
+                        />
+                        <AgentSettingsPageRow
+                          title="Server accounts"
+                          description={`The publishing accounts kept on ${describeAgentServer(
+                            serverUrl,
+                            localServerUrl.data,
+                          )}.`}
+                          icon={<CircleUserRound className="size-4" />}
+                          actionLabel="Manage accounts"
+                          onOpen={() => manageAccountsDialog.open({serverUrl, selectedAccountId})}
+                        />
+                      </>
+                    ) : null}
+                    <AgentSettingsPageRow
+                      title="MCP servers"
+                      description={describeAgentMcpServers(agent.data.agent.definition)}
+                      icon={<Plug className="size-4" />}
+                      actionLabel={canWrite ? 'Edit MCP servers' : 'View MCP servers'}
+                      onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'mcp'})}
+                    />
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <label className="flex flex-col gap-1">
+                        <SizableText size="sm" weight="bold">
+                          Model
+                        </SizableText>
+                        <ProviderModelSelect
+                          serverUrl={serverUrl}
+                          accountUid={selectedAccountId}
+                          agentId={agentId}
                           disabled={!canWrite}
-                          model={model}
-                          value={reasoningLevel}
-                          onChange={(level) => {
-                            setReasoningLevel(level)
+                          value={{provider: modelProvider, model}}
+                          onChange={(entry) => {
+                            setModelProvider(entry.provider)
+                            setModel(entry.model)
+                            // Selecting implicitly checks the model, so anything the agent has
+                            // used stays in the header switcher until explicitly unchecked.
+                            setEnabledModels((current) =>
+                              current.some((item) => item.provider === entry.provider && item.model === entry.model)
+                                ? current
+                                : [...current, entry],
+                            )
+                            const nextType = modelProviders.data?.find((provider) => provider.name === entry.provider)
+                              ?.type
+                            setReasoningLevel((level) => coerceReasoningLevel(nextType, entry.model, level))
+                            setNameModelDirty(true)
+                          }}
+                          enabledModels={enabledModels}
+                          onToggleModel={(entry, enabled) => {
+                            setEnabledModels((current) => [
+                              ...current.filter(
+                                (item) => !(item.provider === entry.provider && item.model === entry.model),
+                              ),
+                              ...(enabled ? [entry] : []),
+                            ])
+                            setNameModelDirty(true)
+                          }}
+                          onAddProvider={
+                            isOwner
+                              ? () =>
+                                  addProviderDialog.open({serverUrl, selectedAccountId, onSaved: handleProviderChange})
+                              : undefined
+                          }
+                        />
+                      </label>
+                      {selectedProviderType && model && modelReasoningSupport(selectedProviderType, model) ? (
+                        <div className="flex flex-col justify-end gap-1">
+                          <ReasoningSlider
+                            providerType={selectedProviderType}
+                            disabled={!canWrite}
+                            model={model}
+                            value={reasoningLevel}
+                            onChange={(level) => {
+                              setReasoningLevel(level)
+                              setNameModelDirty(true)
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col justify-end gap-1">
+                        <ThoroughnessPicker
+                          value={thoroughness ?? 'normal'}
+                          disabled={!canWrite}
+                          onChange={(next) => {
+                            setThoroughness(next)
                             setNameModelDirty(true)
                           }}
                         />
                       </div>
-                    ) : null}
-                    <div className="flex flex-col justify-end gap-1">
-                      <ThoroughnessPicker
-                        value={thoroughness ?? 'normal'}
-                        disabled={!canWrite}
-                        onChange={(next) => {
-                          setThoroughness(next)
-                          setNameModelDirty(true)
-                        }}
-                      />
                     </div>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <SizableText
-                      size="xs"
-                      className={`h-4 ${settingsSaveState === 'error' ? 'text-destructive' : ''}`}
-                      color={settingsSaveState === 'error' ? undefined : 'muted'}
-                    >
-                      {settingsSaveState === 'saving'
-                        ? 'Saving settings…'
-                        : settingsSaveState === 'saved'
-                          ? 'Settings saved'
-                          : settingsSaveState === 'error'
-                            ? 'Settings save failed'
-                            : ''}
-                    </SizableText>
-                  </div>
-                </section>
+                    <div className="flex flex-col gap-2">
+                      <SizableText
+                        size="xs"
+                        className={`h-4 ${settingsSaveState === 'error' ? 'text-destructive' : ''}`}
+                        color={settingsSaveState === 'error' ? undefined : 'muted'}
+                      >
+                        {settingsSaveState === 'saving'
+                          ? 'Saving settings…'
+                          : settingsSaveState === 'saved'
+                            ? 'Settings saved'
+                            : settingsSaveState === 'error'
+                              ? 'Settings save failed'
+                              : ''}
+                      </SizableText>
+                    </div>
+                  </section>
+                </div>
               ) : null}
             </>
           ) : null}

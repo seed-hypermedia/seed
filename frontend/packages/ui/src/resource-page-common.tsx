@@ -1,4 +1,3 @@
-import {useCitationSourceNavigation} from './citation-sources'
 import {parentDocumentId} from '@seed-hypermedia/client/apps'
 import type {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
 import {
@@ -14,13 +13,16 @@ import {
   HMQueryBlockInput,
   HMQueryTableConfig,
   HMResource,
+  HMSpaceTheme,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
   createInspectNavRoute,
+  deriveDocumentType,
   DocumentPanelRoute,
   extractRefs,
   findContentBlock,
+  getCollectionQueryBlockFromContent,
   getSpaceName,
   hmId,
   NavRoute,
@@ -30,8 +32,6 @@ import {
   routeToHref,
   unpackHmId,
   useUniversalAppContext,
-  deriveDocumentType,
-  getCollectionQueryBlockFromContent,
 } from '@shm/shared'
 import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
 import {
@@ -72,7 +72,6 @@ import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
 import {queryDocumentComments, queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
-import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
 import {
   documentMachine,
@@ -107,9 +106,11 @@ import {
 } from '@shm/shared/models/use-document-machine'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-block-drafts-context'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
+import {getSpaceThemeCssVars} from '@shm/shared/space-theme'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
 import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {
@@ -149,13 +150,14 @@ import {
   Trash,
   Users,
 } from 'lucide-react'
-import {lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
+import {CSSProperties, lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {ErrorBoundary} from 'react-error-boundary'
 import {AccountPage} from './account-page'
 import {ActivityContent, ActivityHeader} from './activity-panel'
 import {ActivityPanelPortal} from './activity-panel-layout'
 import {AgentDocumentView} from './agent-document-view'
+import {agentMountLockedFields} from './site-agents'
 import {AgentHomeComposer} from './agents/home-composer'
 import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
 import {AllDocumentsPage} from './all-documents-page'
@@ -166,6 +168,7 @@ import {ToolDocumentView} from './apps/tool-view'
 import {TriggerDocumentView} from './apps/trigger-view'
 import {Button} from './button'
 import {ChildDeletionPublishDialog} from './child-deletion-publish-dialog'
+import {useCitationSourceNavigation} from './citation-sources'
 import {CollaboratorsPage, getRenderedCollaboratorsCount} from './collaborators-page'
 import {
   AlertDialog,
@@ -223,7 +226,6 @@ import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-mess
 import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
-import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
@@ -248,6 +250,7 @@ import {
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {SiteFileBrowserLayout} from './site-file-browser-layout'
 import {EditNavPanePlacementContext, SiteHeader} from './site-header'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {useSpaceHome, useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText, Text} from './text'
@@ -1405,6 +1408,7 @@ function ResourcePageContent({
             existingDraft={false}
             CommentEditor={CommentEditor}
             siteUrl={siteUrl}
+            spaceTheme={siteHomeDocument?.metadata?.theme}
             pageFooter={pageFooter}
             DocumentContentComponent={DocumentContentComponent}
             ssrContentHTML={ssrContentHTML}
@@ -1535,6 +1539,7 @@ function ResourcePageContent({
             isLatest={isLatest}
             latestVersion={latestDocumentVersion}
             siteUrl={siteUrl}
+            spaceTheme={siteHomeDocument?.metadata?.theme}
             CommentEditor={CommentEditor}
             optionsMenuItems={optionsMenuItems}
             onExtendSchema={onExtendSchema}
@@ -1626,6 +1631,12 @@ export function computeHeaderData(siteHomeDocument: HMDocument | null): HeaderDa
     isCenterLayout: isCenterHeaderLayout(siteHomeDocument?.metadata),
     siteHomeDocument,
   }
+}
+
+/** The inline style carrying a space's theme variables, or none for a space without a theme. */
+function spaceThemeStyle(theme: HMSpaceTheme | null | undefined): CSSProperties | undefined {
+  const vars = getSpaceThemeCssVars(theme)
+  return Object.keys(vars).length ? (vars as CSSProperties) : undefined
 }
 
 /** Whether a space's home metadata asks for the centred layout. */
@@ -1930,6 +1941,7 @@ function DocumentBody({
   isLatest = true,
   latestVersion,
   siteUrl,
+  spaceTheme,
   CommentEditor: CommentEditorProp,
   optionsMenuItems,
   extraMenuItems,
@@ -1979,6 +1991,8 @@ function DocumentBody({
   isLatest?: boolean
   latestVersion?: string | null
   siteUrl?: string
+  /** The space's theme, from its home document. */
+  spaceTheme?: HMSpaceTheme | null
   CommentEditor?: React.ComponentType<CommentEditorProps>
   optionsMenuItems?: MenuItemType[]
   /** Platform handler for "Extend Schema" (see {@link ResourcePageProps.onExtendSchema}). */
@@ -3175,6 +3189,8 @@ function DocumentBody({
             ? 'min-h-[calc(100dvh-var(--site-header-live-h,var(--site-header-default-h,60px))-var(--hm-host-banner-h,0px))]'
             : 'min-h-full',
       )}
+      // The space's fonts reach this document's title and content; agent and app views keep the interface's.
+      style={isAgentView ? undefined : spaceThemeStyle(spaceTheme)}
     >
       {documentConversionDialog}
       {!isAgentDocument && !appKind && (
@@ -3411,6 +3427,13 @@ function DocumentBody({
           <>
             {isAgentDocument && activeView === 'content' ? (
               <>
+                {/* Home is the document, so it shows even when the server has no agent for it.
+                    Say so here: the agent's other tabs, where this notice also lives, are hidden then. */}
+                <AgentDocumentView
+                  document={document}
+                  route={{key: 'document', id: docId}}
+                  homeNotice={{canEdit: !!canEditCurrentRoute}}
+                />
                 <AgentHomeIntro document={document} canEdit={!!canEditCurrentRoute} />
                 <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
               </>
@@ -4456,6 +4479,10 @@ function DocumentMetadataPage({
     draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
 
+  // Where an agent lives is decided when it is created, so its document shows those attributes
+  // read-only. The published attributes decide: a draft cannot unlock them.
+  const lockedFields = useMemo(() => agentMountLockedFields(document.metadata), [document.metadata])
+
   // Open an uploaded IPFS file reference in its own dedicated viewer window/tab.
   const openFile = useCallback((cid: string) => openUrl(`hm://inspect/ipfs/${cid}`, true), [openUrl])
   // Open a blank blob editor (new IPFS object) in its own window; the `new`
@@ -4498,6 +4525,7 @@ function DocumentMetadataPage({
         openUrl={openUrl}
         onCreateBlob={onCreateBlob}
         directEdit={directEdit}
+        lockedFields={lockedFields}
         highlightAttribute={route.key === 'metadata' ? route.attribute : undefined}
         addRawFieldOpen={route.key === 'metadata' && !!route.addRawField}
         onAddRawFieldOpenChange={(open) => {

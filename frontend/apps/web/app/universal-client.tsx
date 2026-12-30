@@ -4,7 +4,7 @@ import type {JsonValue} from '@bufbuild/protobuf'
 import type {HMSigner, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import type {UniversalClient} from '@shm/shared'
 import * as blobs from '@shm/shared/blobs'
-import {AuthenticateRequest} from '@shm/shared/client/grpc-types'
+import {daemonAuthRequest} from '@shm/shared/daemon-auth'
 import {
   ListAccountsRequest,
   ListAccountsResponse,
@@ -18,9 +18,10 @@ import {
 import {createChangeStreamClient} from '@shm/shared/change-stream-client'
 import {createWebUniversalClient} from '@shm/shared/create-web-universal-client'
 import {invalidateQueries} from '@shm/shared/models/query-client'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {encode as cborEncode} from '@ipld/dag-cbor'
-import {peerIdFromString} from '@libp2p/peer-id'
 import {keyPairStore, type LocalWebIdentity} from './auth'
+import {repairSessionAlias} from './auth-session'
 import {createWebIdentitySigner} from './auth-utils'
 import WebCommenting from './commenting'
 import {deleteRecent, getRecents} from './local-db-recents'
@@ -71,6 +72,14 @@ export async function ensureDaemonAuth(): Promise<void> {
     .then(() => {
       if (generation === authGeneration && keyPairStore.get()?.id === kp.id) {
         daemonAuthExpiresAt = Date.now() + DAEMON_AUTH_REFRESH_INTERVAL_MS
+        // Keep a failed repair independent of sign-in. A later page load can retry it.
+        repairSessionAlias(seedClient, kp)
+          .then((repaired) => {
+            if (!repaired) return
+            invalidateQueries([queryKeys.ACCOUNT, kp.id])
+            invalidateQueries([queryKeys.ACTIVITY_FEED])
+          })
+          .catch(logDaemonAuthError)
       } else if (!keyPairStore.get()) {
         fetch('/hm/api/auth', {method: 'DELETE', credentials: 'include'}).catch(logDaemonAuthError)
       }
@@ -112,34 +121,13 @@ async function refreshDaemonAuth(kp: LocalWebIdentity, signal: AbortSignal): Pro
     throw new Error('/hm/api/config missing peerId')
   }
 
-  const daemonPeer = peerIdFromString(config.peerId)
-  if (daemonPeer.type !== 'Ed25519') {
-    throw new Error(`daemon peer is not Ed25519: ${daemonPeer.type}`)
-  }
-
   const rawPublicKey = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))
   const signer = new blobs.WebCryptoKeyPair(kp, rawPublicKey)
-  const caller = signer.principal
-  const audience = blobs.principalFromEd25519(daemonPeer.publicKey.raw)
-  const timestamp = Date.now() as blobs.Timestamp
-  const assertion = await blobs.sign(signer, {
-    type: 'Capability',
-    signer: caller,
-    sig: new Uint8Array(blobs.ED25519_SIGNATURE_SIZE),
-    ts: timestamp,
-    delegate: caller,
-    audience,
-  } satisfies blobs.Blob)
-
   const response = await fetch('/hm/api/auth', {
     method: 'POST',
     credentials: 'include',
     headers: {'Content-Type': 'application/protobuf'},
-    body: new AuthenticateRequest({
-      account: caller,
-      timestamp: BigInt(timestamp),
-      signature: assertion.sig,
-    }).toBinary(),
+    body: await daemonAuthRequest(signer, config.peerId),
     signal,
   })
   if (!response.ok) {
