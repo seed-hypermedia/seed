@@ -240,6 +240,9 @@ vi.mock('../components/hypermedia-highlight', async () => {
   }
 })
 
+// Private-space sign-in has its own component tests. The sidebar needs only the provider slot.
+vi.mock('../components/desktop-private-space', () => ({DesktopPrivateSpace: () => null}))
+
 vi.mock('../components/create-space-dialog', () => ({
   useCreateSpaceDialog: () => ({open: () => {}, close: () => {}, content: null}),
 }))

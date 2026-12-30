@@ -2,6 +2,14 @@ import {describe, expect, test} from 'bun:test'
 import * as config from '@/config'
 
 describe('config', () => {
+  test('only the explicitly identified loopback API uses desktop transport', () => {
+    const env = {DESKTOP_API_HTTP_URL: 'http://localhost:56004'} as NodeJS.ProcessEnv
+    expect(config.isDesktopBridge('http://localhost:56004', env)).toBe(true)
+    expect(config.isDesktopBridge('http://localhost:3498', env)).toBe(false)
+    const remote = 'https://hm.test'
+    expect(config.isDesktopBridge(remote, {...env, DESKTOP_API_HTTP_URL: remote})).toBe(false)
+  })
+
   test('explicit local API and IPFS flags beat the environment', () => {
     // Packaged desktop builds pin both local surfaces explicitly; a developer shell must never
     // redirect the spawned binary to another node.

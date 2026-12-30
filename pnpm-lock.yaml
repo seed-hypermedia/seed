@@ -1840,6 +1840,9 @@ importers:
       '@ipld/dag-cbor':
         specifier: ^9.2.5
         version: 9.2.5
+      '@libp2p/peer-id':
+        specifier: ^6.0.18
+        version: 6.0.18
       '@noble/curves':
         specifier: ^2.0.1
         version: 2.0.1

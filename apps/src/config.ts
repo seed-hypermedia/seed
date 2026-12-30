@@ -235,6 +235,12 @@ export function envVar(env: NodeJS.ProcessEnv, name: string): string | undefined
   return env[`SEED_APPS_${name}`] ?? env[`SEED_AGENTS_${name}`]
 }
 
+// The desktop app and .env.vars identify the embedded /api bridge explicitly.
+// A separate IPFS origin does not imply that the HM server is the desktop.
+export function isDesktopBridge(server: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.DESKTOP_API_HTTP_URL === server && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(server).hostname)
+}
+
 export function flags(env: NodeJS.ProcessEnv = process.env): Flags {
   const v = (name: string) => envVar(env, name)
   return {

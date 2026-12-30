@@ -30,15 +30,16 @@ One of them is the agent's **primary signing account**, named by `signingKey`. I
 
 - the agent signs as it, unless it is asked to sign as another;
 - mentions of it reach the agent, through the mention [trigger](../trigger.md) the server creates for it;
-- it holds the agent's write access in the space of its [document](./mounting.md).
+- a hosted agent reads its [document](./mounting.md), embedded instructions, tool inputs and activity as this account. The server never tries another enabled key to get around a denial;
+- it holds the agent's write access in the space of its document.
 
-When `signingKey` names a key that is no longer granted, the first granted key is the primary.
+Only the owner can change the primary account. When `signingKey` names a key that is no longer granted, the first granted key is the primary. Selecting a new primary does not transfer the previous account's access to [private spaces](../protocol/privacy.md).
 
 Each turn, the model gets the granted identities as a list of profile names and public keys, primary first. So when a user says a name, the model knows which key to sign with. See [what an agent is told](./prompt.md).
 
 An agent with no signing identity cannot publish.
 
-Publishing also needs the `publish` [grant](./grants.md). The agent does not use its identities until that grant is on.
+Publishing also needs the `publish` [grant](./grants.md). The agent can sign in to read with its primary identity even when publishing is off.
 
 # Writing in a person's space
 

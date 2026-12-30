@@ -10,6 +10,7 @@ import {pickCreateAgentServer} from '../agents/server-picker'
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
+  privateSpace: false,
   defaultServer: null as string | null,
   rememberServer: vi.fn(),
   createAgent: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock('../agents/models', () => ({
   useRememberAgentServer: () => ({mutate: mocks.rememberServer}),
   prefetchAgentDetail: vi.fn(async () => {}),
   useAgentServerHealth: () => ({
-    data: {defaultPromptUrl: 'hm://hyper.media/agent/guide'},
+    data: {authenticatedAgentReads: true, defaultPromptUrl: 'hm://hyper.media/agent/guide'},
     isInitialLoading: false,
   }),
   useCreateAgent: () => ({mutateAsync: mocks.createAgent}),
@@ -75,7 +76,7 @@ vi.mock('@shm/shared/routing', () => ({
 vi.mock('@shm/shared/models/entity', () => ({
   useResource: (id?: {id: string}) =>
     id ? {data: {type: 'document', document: {metadata: {name: 'Notes'}, path: '/notes'}}} : {data: undefined},
-  useAccount: () => ({data: null}),
+  useAccount: () => ({data: {isPrivate: mocks.privateSpace}}),
 }))
 vi.mock('@shm/shared/models/query-client', () => ({
   invalidateQueries: vi.fn(),
@@ -114,6 +115,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   vi.clearAllMocks()
+  mocks.privateSpace = false
   mocks.defaultServer = null
   mocks.models = [{id: 'gpt-test', name: 'gpt-test'}]
   mocks.createIdentity.mockResolvedValue({
@@ -147,6 +149,7 @@ function render(input: React.ComponentProps<typeof CreateAgentDialog>['input'], 
 }
 
 function mockDestination({isPrivate = false, visibility = 'DEFAULT'}: {isPrivate?: boolean; visibility?: string}) {
+  mocks.privateSpace = isPrivate
   mocks.request.mockImplementation(async (key) =>
     key === 'StrictAccount' ? {type: 'account', isPrivate} : {type: 'document', document: {visibility}},
   )
@@ -170,9 +173,8 @@ describe('CreateAgentDialog', () => {
       )
       await act(async () => button('Create Agent')!.click())
       await flush()
-      expect(container.textContent).toContain('Hosted app environments can’t read private spaces or documents')
-      await act(async () => button('Retry')!.click())
-      await flush()
+      expect(button('Create Agent')!.disabled).toBe(true)
+      expect(container.textContent).toContain('read and write every document')
       expect(mocks.findFreeAgentMountPath).not.toHaveBeenCalled()
       expect(mocks.prepareAgentMount).not.toHaveBeenCalled()
       expect(mocks.publish).not.toHaveBeenCalled()
@@ -189,13 +191,31 @@ describe('CreateAgentDialog', () => {
     await act(async () => button('Create Agent')!.click())
     await flush()
     expect(container.textContent).toContain('Choose the Local app environment in Seed Desktop')
+    await act(async () => button('Retry')!.click())
+    await flush()
+    expect(mocks.prepareAgentMount).not.toHaveBeenCalled()
     expect(mocks.publish).not.toHaveBeenCalled()
     expect(mocks.createIdentity).not.toHaveBeenCalled()
   })
 
+  it('makes the owner opt in to the irreversible private space grant before creating anything', async () => {
+    mockDestination({isPrivate: true})
+    render({serverUrls: ['https://hosted.test'], selectedAccountId: 'alice', location})
+    await flush()
+    expect(button('Create Agent')!.disabled).toBe(true)
+    expect(container.textContent).toContain('read and write every document')
+    expect(mocks.createIdentity).not.toHaveBeenCalled()
+    expect(mocks.publish).not.toHaveBeenCalled()
+    const whole = Array.from(container.querySelectorAll<HTMLButtonElement>('[role=radio]')).find(
+      (el) => el.textContent?.includes('The whole space'),
+    )!
+    await act(async () => whole.click())
+    await flush()
+    expect(button('Create Agent')!.disabled).toBe(false)
+  })
+
   it('creates the agent at a path under the location without a location step or prompt settings', async () => {
     mocks.createAgent.mockResolvedValue({_: 'CreateAgentResponse', agentId: mountId.id})
-    mockDestination({isPrivate: true})
     const onClose = render({serverUrls: ['http://local.test'], selectedAccountId: 'alice', location})
     await flush()
     expect(container.textContent).toContain('"Notes"')

@@ -1,3 +1,4 @@
+import {installFixtureIdentity} from './integration/agent-identity'
 import {CID} from 'multiformats/cid'
 import {resolveDocumentState} from '../frontend/packages/client/src/document-state'
 import {createServer, type Server} from 'node:http'
@@ -44,6 +45,9 @@ async function send(action: UnsignedAgentAction) {
 
 beforeAll(async () => {
   env = await setupTestEnv({
+    // This fixture must stay public. Other suites use the same deterministic account
+    // with a private Profile, which would change the required grant if peers synced.
+    isolated: true,
     webPort: 3495,
     daemonHttpPort: 59411,
     daemonGrpcPort: 59412,
@@ -154,43 +158,7 @@ describe('agent mounting', () => {
       console.error('Browser error:', error.message)
     })
     await page.goto(env!.web.baseUrl)
-    // Install only this test's deterministic identity in this isolated browser context.
-    await page.evaluate(
-      async ({seed, publicKey, accountId}) => {
-        const prefix = [48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32]
-        const privateKey = await crypto.subtle.importKey(
-          'pkcs8',
-          new Uint8Array([...prefix, ...seed]),
-          {name: 'Ed25519'},
-          false,
-          ['sign'],
-        )
-        const key = await crypto.subtle.importKey('raw', new Uint8Array(publicKey), {name: 'Ed25519'}, true, ['verify'])
-        await new Promise<void>((resolve, reject) => {
-          const request = indexedDB.open('keyStore-04')
-          request.onerror = () => reject(request.error)
-          request.onsuccess = () => {
-            const db = request.result
-            const transaction = db.transaction('keys-01', 'readwrite')
-            transaction.objectStore('keys-01').put(privateKey, 'privateKey')
-            transaction.objectStore('keys-01').put(key, 'publicKey')
-            // The key is the account's own key: record it as the signed-in account so the web
-            // page treats this identity as an editor (local-only keys are comment-only).
-            transaction.objectStore('keys-01').put(accountId, 'delegatedAccountUid')
-            transaction.oncomplete = () => {
-              db.close()
-              resolve()
-            }
-            transaction.onerror = () => reject(transaction.error)
-          }
-        })
-      },
-      {
-        seed: Array.from(FIXTURE_ACCOUNT.keyPair.privateKey),
-        publicKey: Array.from(FIXTURE_ACCOUNT.keyPair.publicKey),
-        accountId: FIXTURE_ACCOUNT.accountId,
-      },
-    )
+    await installFixtureIdentity(page)
     const directoryUrl = `${env!.web.baseUrl}/server-directory`
     await page.goto(`${directoryUrl}/:sessions`)
     await page.getByRole('alert').filter({hasText: 'This agent is not shared with your account'}).waitFor()

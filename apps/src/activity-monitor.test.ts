@@ -1,6 +1,6 @@
 import {Database} from 'bun:sqlite'
 import {describe, expect, test} from 'bun:test'
-import {ActivityMonitor} from '@/activity-monitor'
+import {ActivityMonitor, activityCursorUrl} from '@/activity-monitor'
 import * as apisvc from '@/api-service'
 import * as cbor from '@/cbor'
 import * as sqlite from '@/sqlite'
@@ -10,6 +10,47 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 
 describe('activity monitor', () => {
+  test('two agents of one owner poll and deliver only their own feed', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const owner = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    const delivered: string[] = []
+    const service = {
+      activityReader: (_owner: string, id: string) => ({
+        principal: id,
+        client: {
+          request: async (_key: string, input: {currentAccount: string}) => {
+            expect(input.currentAccount).toBe(id)
+            return {events: [commentEvent(id, Date.now())], nextPageToken: ''}
+          },
+        },
+      }),
+      processActivityEvent: async (_owner: string, event: {newBlob: {cid: string}}, target: string) => {
+        delivered.push(target + ':' + event.newBlob.cid)
+      },
+    } as unknown as apisvc.Service
+    try {
+      insertEnabledTrigger(db, dataDir, owner, 1)
+      db.run(
+        "INSERT INTO agents (id,account_id,definition_cbor,state_dir,status,created_at,updated_at) SELECT 'agent-2',account_id,definition_cbor,state_dir,status,created_at,updated_at FROM agents WHERE id='agent-1'",
+      )
+      db.run(
+        "INSERT INTO agent_triggers (id,account_id,agent_id,name,enabled,source_cbor,prompt,created_at,updated_at) SELECT 'trigger-2',account_id,'agent-2',name,enabled,source_cbor,prompt,created_at,updated_at FROM agent_triggers WHERE id='trigger-1'",
+      )
+      const monitor = new ActivityMonitor(db, service, {
+        hmServerUrl: 'https://hm.example',
+        pollIntervalMs: 1000,
+        pageSize: 10,
+        maxPagesPerPoll: 1,
+      })
+      await monitor.pollOnce()
+      await monitor.pollOnce()
+      expect(delivered.sort()).toEqual(['agent-1:bafyagent-1', 'agent-2:bafyagent-2'])
+    } finally {
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('asks the feed for document attribute mentions, which its default list leaves out', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const account = blobs.principalToString(blobs.generateNobleKeyPair().principal)
@@ -158,7 +199,7 @@ describe('activity monitor', () => {
       db.run(
         `INSERT INTO activity_watermarks (account_id, server_url, cursor_cbor, last_poll_at, last_success_at)
          VALUES (?, ?, ?, ?, ?)`,
-        [account, 'https://hm.example', cbor.encode({seenKeys: []}), 2_000, 2_000],
+        [account, activityCursorUrl('https://hm.example', 'agent-1'), cbor.encode({seenKeys: []}), 2_000, 2_000],
       )
       const recent = Date.now() - 1_000
       const monitor = new ActivityMonitor(db, service, {
@@ -201,7 +242,7 @@ describe('activity monitor', () => {
       db.run(
         `INSERT INTO activity_watermarks (account_id, server_url, cursor_cbor, last_poll_at, last_success_at)
          VALUES (?, ?, ?, ?, ?)`,
-        [account, 'https://hm.example', cbor.encode({seenKeys: []}), 2_000, 2_000],
+        [account, activityCursorUrl('https://hm.example', 'agent-1'), cbor.encode({seenKeys: []}), 2_000, 2_000],
       )
       const monitor = new ActivityMonitor(db, service, {
         hmServerUrl: 'https://hm.example',
