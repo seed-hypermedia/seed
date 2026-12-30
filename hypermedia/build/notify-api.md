@@ -37,11 +37,13 @@ Each client chooses its base in its own order:
 
 **How to sign.** A signed route takes a POST body of [DAG-CBOR](../schema/dag-cbor.md). <!-- id:On90zZsQ -->
 
-1. Build the payload `{action, signer, time, accountUid?}`.
+1. Build the payload `{action, signer, time, audience, accountUid?}`. `audience` is the origin of the notify service the request is written for, such as `https://hyper.media`.
 2. Encode it as DAG-CBOR and sign those bytes.
 3. Send the payload with the signature added as `sig`.
 
 The service encodes the payload again without `sig` and checks the [signature](../signature.md). It accepts Ed25519 signers and compressed P-256 signers.
+
+**Audience.** The `notifications` route refuses a request whose `audience` is not its own origin, with status 403 and code `wrong-audience`. An app finds the notify service of a space in what that space's site says, so a site can make an app send it signed requests; without the audience that site could pass a request on to another notify service and read the person's inbox there. A request with no `audience` comes from an app older than the field. It is served, but without notifications about private content. A service that was not told its own address (`NOTIFY_SERVICE_HOST`) cannot check and accepts any audience.
 
 **Acting for another account.** If `accountUid` is not the signer, the signer must hold an `AGENT` [capability](../protocol/permissions.md) for that account. This is how a browser [session key](./sign-in.md) acts for an account whose key is in the vault.
 

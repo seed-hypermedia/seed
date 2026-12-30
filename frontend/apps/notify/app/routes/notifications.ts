@@ -1,3 +1,4 @@
+import {createRequestAudience} from '@/request-audience'
 import {daemonAuth} from '@/daemon-auth'
 import {grpcClient} from '@/notify-request'
 import {createSpaceCoverage} from '@/space-coverage'
@@ -87,6 +88,8 @@ const spaceCoverage = createSpaceCoverage({
   checkPrivateAccess: async (account) => (await grpcClient.accessControl.checkPrivateAccess({account})).allowed,
 })
 
+const requestAudience = createRequestAudience({ownServiceUrl: process.env.NOTIFY_SERVICE_HOST})
+
 export type NotificationAction = z.infer<typeof notificationAction>
 
 /** Signed CBOR API: POST only. */
@@ -115,6 +118,9 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     throw new BadRequestError('Request time invalid')
   }
 
+  // Signed with the rest of the payload, so nobody but the signer chose it.
+  const {bound: boundToThisService} = requestAudience.check((restPayload as {audience?: unknown}).audience)
+
   const accountId = await resolveAccountId(signedPayload.signer, signedPayload.accountUid)
 
   if (restPayload.action === 'get-email-subscribers') {
@@ -134,8 +140,8 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     limit: restPayload.limit,
     siteUid: restPayload.siteUid,
     // Rows about closed content go only to the account's own key: a delegated session key reads no private
-    // content, so it is told nothing about it.
-    includePrivate: signerUid === accountId,
+    // content, so it is told nothing about it. And only in answer to a request written for this service.
+    includePrivate: signerUid === accountId && boundToThisService,
   }
 
   if (restPayload.action === 'get-notification-state') {

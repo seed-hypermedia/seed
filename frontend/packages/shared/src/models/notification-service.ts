@@ -1,6 +1,6 @@
 import {encode as cborEncode} from '@ipld/dag-cbor'
 import {base58btc} from 'multiformats/bases/base58'
-import {notifyEndpointUrl} from '../notify-url'
+import {normalizeNotifyServiceUrl, notifyEndpointUrl, notifyServiceOrigin} from '../notify-url'
 import type {NotificationMutationAction, NotificationStateSnapshot} from './notification-state'
 
 const DEFAULT_NOTIFICATION_INBOX_LIMIT = 400
@@ -41,9 +41,17 @@ export function isPrivateSpaceNotCovered(error: unknown): boolean {
   return error instanceof NotifyServiceError && error.code === PRIVATE_SPACE_NOT_COVERED
 }
 
+/** The audience of a signed request to a notify service: that service's origin. */
+export function notifyRequestAudience(host: string): string {
+  return notifyServiceOrigin(normalizeNotifyServiceUrl(host) ?? host).toLowerCase()
+}
+
 async function signedNotifPost(host: string, signer: NotificationSigner, payload: Record<string, unknown>) {
   const unsigned = {
     ...payload,
+    // The service this request is written for. A service refuses a request written for another one, so a host
+    // that receives this cannot pass it on elsewhere.
+    audience: notifyRequestAudience(host),
     signer: signer.publicKey,
     time: Date.now(),
     ...(signer.accountUid ? {accountUid: signer.accountUid} : {}),

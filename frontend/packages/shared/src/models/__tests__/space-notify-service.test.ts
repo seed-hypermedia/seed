@@ -37,7 +37,9 @@ describe('space notify service', () => {
     // Not known yet, or the site could not be asked.
     expect(spaceNotifyService({siteUrl, siteNotifyServiceUrl: undefined, defaultServiceUrl})).toEqual({kind: 'default'})
     // A space without a site has no server of its own.
-    expect(spaceNotifyService({siteUrl: null, siteNotifyServiceUrl: null, defaultServiceUrl})).toEqual({kind: 'default'})
+    expect(spaceNotifyService({siteUrl: null, siteNotifyServiceUrl: null, defaultServiceUrl})).toEqual({
+      kind: 'default',
+    })
   })
 
   it('uses the site service on a site and the sign-in service on a gateway', () => {

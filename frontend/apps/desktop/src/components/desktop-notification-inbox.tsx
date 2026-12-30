@@ -58,7 +58,9 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   // space refuses. Asked again every minute, so the notice goes away once the server's operator turns it on.
   const covered = useQuery({
     queryKey: [queryKeys.NOTIFICATION_INBOX, accountUid, 'private-space-covered', spaceUid, serviceHost],
-    enabled: isResolved && isPrivate && !hasNoService && Boolean(serviceHost || notifyServiceHost),
+    // Only the space's own server is asked. A private space without a site has no server, and asking the default
+    // service about it would tell that service who looks at which private space.
+    enabled: isResolved && isPrivate && !hasNoService && Boolean(siteUrl) && Boolean(serviceHost || notifyServiceHost),
     refetchInterval: 60_000,
     useErrorBoundary: false,
     queryFn: () =>
@@ -68,6 +70,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
         .catch(() => null),
   })
   const notCovered = isResolved && isPrivate && covered.data === false
+  const privateWithoutServer = isResolved && isPrivate && !siteUrl
   const readState = useLocalNotificationReadState(accountUid, serviceHost)
   const syncStatus = useNotificationSyncStatus(accountUid, serviceHost)
   const markEventRead = useMarkNotificationEventRead()
@@ -114,7 +117,11 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
-      notice={hasNoService || notCovered ? spaceWithoutNotificationsMessage({siteUrl, isPrivate}) : null}
+      notice={
+        hasNoService || notCovered || privateWithoutServer
+          ? spaceWithoutNotificationsMessage({siteUrl, isPrivate})
+          : null
+      }
       headerActions={
         <>
           {syncNow.isLoading ? <Spinner size="small" /> : null}
