@@ -213,15 +213,17 @@ func pushArea(ctx context.Context, db *sqlitex.Pool, get func(context.Context, c
 
 	// Files have no keys, so equal ranges say nothing about them: the peer
 	// may hold a document and lack its images, after an interrupted push.
-	// Putting the roots of the files the selection links makes the peer
-	// report what it lacks below them. They count as neither wanted nor
-	// processed, since the peer may hold them already.
-	roots, err := pushFileRoots(ctx, db, sel)
+	// Putting the writes that link files makes the peer report which blocks
+	// of those files it lacks. The writes are small and the files are not, so
+	// a file goes only when the peer asks for it. The writes the peer lacks
+	// go below, and count; these count as neither wanted nor processed,
+	// since the peer holds them already.
+	linking, err := pushFileWrites(ctx, db, sel, wants)
 	if err != nil {
 		return err
 	}
 
-	for chunk := range slices.Chunk(roots, maxPutBlocks) {
+	for chunk := range slices.Chunk(linking, pushFileWritesBatch) {
 		_, missing, err := put(ctx, get, c, sel.Area, chunk, nil)
 		if err != nil {
 			return err
@@ -315,16 +317,26 @@ func liveWants(ctx context.Context, db *sqlitex.Pool, a blob.Area, missing []cid
 	return out, err
 }
 
-// maxPushFileRoots bounds the file roots one push of an area sends.
-const maxPushFileRoots = 10_000
+const (
+	// maxPushFileWrites bounds the writes with files one push of an area sends.
+	maxPushFileWrites = 10_000
 
-// pushFileRoots lists the roots of the files that writes in the selection's
-// ranges link to, and that this node holds live in the area.
-func pushFileRoots(ctx context.Context, db *sqlitex.Pool, sel PushSelection) ([]cid.Cid, error) {
+	// pushFileWritesBatch is how many of them one Put sends. The peer reports
+	// at most maxMissing blocks per call, and a write can link many files.
+	pushFileWritesBatch = 1000
+)
+
+// pushFileWrites lists the writes in the selection's ranges that link to
+// files this node holds live in the area, without the ones in skip.
+func pushFileWrites(ctx context.Context, db *sqlitex.Pool, sel PushSelection, skip []cid.Cid) ([]cid.Cid, error) {
 	var (
 		out  []cid.Cid
-		seen = make(map[cid.Cid]struct{})
+		seen = make(map[cid.Cid]struct{}, len(skip))
 	)
+
+	for _, c := range skip {
+		seen[c] = struct{}{}
+	}
 
 	err := db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		id, err := areaID(conn, sel.Area)
@@ -333,15 +345,15 @@ func pushFileRoots(ctx context.Context, db *sqlitex.Pool, sel PushSelection) ([]
 		}
 
 		for _, r := range sel.ranges() {
-			if err := sqlitex.Exec(conn, qPushFileRoots(), func(stmt *sqlite.Stmt) error {
+			if err := sqlitex.Exec(conn, qPushFileWrites(), func(stmt *sqlite.Stmt) error {
 				c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))) //nolint:gosec
-				if _, ok := seen[c]; !ok && len(out) < maxPushFileRoots {
+				if _, ok := seen[c]; !ok && len(out) < maxPushFileWrites {
 					seen[c] = struct{}{}
 					out = append(out, c)
 				}
 
 				return nil
-			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxPushFileRoots); err != nil {
+			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxPushFileWrites+len(skip)); err != nil {
 				return err
 			}
 		}
@@ -352,17 +364,18 @@ func pushFileRoots(ctx context.Context, db *sqlitex.Pool, sel PushSelection) ([]
 	return out, err
 }
 
-// The file roots (Raw or DagPB) that writes in the indexes of the area ?1
-// from ?2 up to ?3 link to, held and live in the area. The CROSS JOINs start
-// from the range: otherwise SQLite goes through every placement in the area
-// on each call.
-var qPushFileRoots = dqb.Str(`
-	SELECT DISTINCT t.codec, t.multihash
+// The writes in the indexes of the area ?1 from ?2 up to ?3 that link to file
+// roots (Raw or DagPB) held and live in the area. The CROSS JOINs start from
+// the range: otherwise SQLite goes through every placement in the area on
+// each call.
+var qPushFileWrites = dqb.Str(`
+	SELECT DISTINCT w.codec, w.multihash
 	FROM sync_indexes ix
 	CROSS JOIN sync_items si ON si.idx = ix.id
 	CROSS JOIN blob_links bl ON bl.source = si.blob
 	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112) AND t.size >= 0
 	CROSS JOIN blob_placements p ON p.blob = t.id AND p.area = ?1 AND p.live
+	CROSS JOIN blobs w INDEXED BY blobs_metadata ON w.id = si.blob
 	WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
 	LIMIT ?4
 `)

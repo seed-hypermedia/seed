@@ -96,8 +96,8 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 			"the walk must drive the last step, not be looked up from the blobs\nplan:\n%s", got)
 	})
 
-	t.Run("a push finds file roots from the range", func(t *testing.T) {
-		got := plan(t, qPushFileRoots())
+	t.Run("a push finds the writes with files from the range", func(t *testing.T) {
+		got := plan(t, qPushFileWrites())
 
 		require.NotContains(t, got, "blob_placements_by_area",
 			"going through every placement in the area puts the whole area on every range pushed\nplan:\n%s", got)
