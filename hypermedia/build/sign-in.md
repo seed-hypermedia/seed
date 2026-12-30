@@ -132,7 +132,7 @@ To sign out, call `clearSession(vaultUrl)`. The capability stays valid on the ne
 
 - It is not OAuth. No server talks to another server. The redirect carries everything. <!-- id:BbV4nDw5 -->
 - It does not give a server a way to sign. A backend that must act for an account holds its own key and a capability. See [Keys](./keys.md). <!-- id:zf7JGE9M -->
-- It does not, alone, let you read [private](../protocol/privacy.md) content. That needs a bearer token from a daemon. You get one by signing an authentication request with the account key or a delegated key. See [Privacy](../protocol/privacy.md). <!-- id:86cEfe6Z -->
+- It does not let you read [private](../protocol/privacy.md) content. A daemon gives private content only to a key that is itself a private member of the [space](../protocol/spaces.md), and a delegated session key is not one. See [Privacy](../protocol/privacy.md). <!-- id:86cEfe6Z -->
 - It is not how a second device joins an account in the Seed app. That uses capabilities too, with a different flow. See [Identity](../protocol/identity.md). <!-- id:aem07qyZ -->
 
 # Working with it <!-- id:Y8_al4MS -->

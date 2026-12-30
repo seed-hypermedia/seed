@@ -189,7 +189,7 @@ Each `document create` did three things on your machine: <!-- id:bAqNTaqi -->
 
 The gateway's daemon checked the signatures and indexed the blobs. It gives them to any [peer](../protocol/network.md) that asks for your space.
 
-When a new document is two or more levels deep and its parent exists, the CLI also adds a link card to the parent. `hello` sits directly under the root, so the home document did not change.
+The CLI also adds a link card for a new document to the document above it. `hello` sits directly under the root, so the home document got a card for it, in the same publish. `--no-parent` leaves the home document as it is.
 
 You did not log in anywhere. You may publish at `hm://z6Mk…/hello` because the Ref is signed by the key that owns the space. Anyone can fetch the blobs and [verify](../protocol/integrity.md) that. [Documents](../protocol/documents.md) explains changes, versions and Refs. [Blobs](../protocol/blobs.md) explains signing and content ids. <!-- id:69PS8YKY -->
 

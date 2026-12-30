@@ -26,7 +26,7 @@ Clients and servers are updated at different times. So the API has a version: on
 
 - A client says which version it speaks in `envelope.protocol`. An envelope with no `protocol` field is read as version 1.
 - The server answers in the shape of that version. The code that converts is in `apps/src/protocol-compat.ts`.
-- The server's version is 3, and `MIN_CLIENT_PROTOCOL` is 1.
+- The server's version is 4, and `MIN_CLIENT_PROTOCOL` is 1.
 - Below `MIN_CLIENT_PROTOCOL` the server refuses with HTTP 426 and `{_: 'Error', code: 'protocol_too_old'}`.
 - A client below protocol 3 also gets this `426` when it tries to read or change a [trigger](../trigger.md) that needs protocol 3.
 
@@ -195,6 +195,7 @@ Reference: [running apps](./signed-api-apps.md). "Space writer" means the signer
 | `CallAppTool` | none | Calls a tool of a running app. |
 | `ListAppToolCalls` | none | Lists a tool's recorded calls. |
 | `GetAppToolCall` | none | Returns one recorded call. |
+| `TestAppTool` | space writer | Runs a tool's unpublished source once, without recording it. |
 
 # Responses <!-- id:P0ID1IyU -->
 
@@ -236,7 +237,7 @@ An agent has one owner. It can have collaborators that accepted an invitation, e
 | reader | owner, writer, reader, chatter | read the agent, its sessions, triggers, memory and tools |
 | chat | owner, writer, chatter (not a plain reader) | create a session, send it a message, upload an attachment, stop or retry a session |
 | writer | owner, writer | edit the agent, its triggers, memory and tools; rename or delete a session; run a verb as the user; cancel or signal a run |
-| owner | owner | manage collaborators and public access; mount, unmount and delete the agent; use the session browser |
+| owner | owner | manage collaborators and public access; mount and delete the agent; use the session browser |
 
 Whatever your role, the agent's data is stored under its owner's account.
 

@@ -39,9 +39,9 @@ createSeedClient(baseUrl: string, options?: {fetch?, headers?, retry?}): SeedCli
 type SeedClient = {
   baseUrl: string
   request<K extends HMRequest['key']>(key: K, input, options?: {signal?: AbortSignal}): Promise<output>
-  publish(input: {blobs: {cid?: string; data: Uint8Array}[]}): Promise<{cids: string[]}>
+  publish(input: {space?, area?, blobs: {cid?: string; data: Uint8Array}[]}): Promise<{cids: string[]}>
   publishBlobs: same as publish
-  putBlob(blob: {cid: string; data: Uint8Array}, options?: {signal?: AbortSignal}): Promise<void>   // one blob through POST /ipfs/<cid>
+  putBlob(blob: {cid: string; data: Uint8Array}, area: {space, area}, options?: {signal?: AbortSignal}): Promise<void>   // one blob through POST /ipfs/<cid>
   daemonBlobCid(data: Uint8Array): string   // the CID the daemon gives a DAG-CBOR blob published without one
   publishDocument(input: PublishDocumentInput, signer: AnySigner): Promise<{version, genesis, generation}>
 }
@@ -49,11 +49,13 @@ type SeedClient = {
 
 `baseUrl` is the address of any Seed web server: `https://hyper.media`, your own site, or the desktop app's local bridge (`http://localhost:56004` in the installed app, `58004` in a dev build). The client speaks the [Seed API](./web-api.md) at `/api/<Key>`. It never talks to the daemon's [gRPC](./grpc.md) port. <!-- id:PZyny0Lq -->
 
-`request(key, input)` validates the input against the zod schema for that key, sends it, and validates the output. Read keys go out as `GET /api/<Key>?…`. The five action keys (`PublishBlobs`, `PrepareDocumentChange`, `QueryDocuments`, `ListDocumentAttributeNames`, `ListDocumentAttributeValues`) go out as `POST /api/<Key>` with a [DAG-CBOR](../schema/dag-cbor.md) body. The client unwraps every response for you. Three keys (`QueryDocuments` and the two attribute listings) return the daemon's own JSON, so their field names follow the proto files.
+`request(key, input)` validates the input against the zod schema for that key, sends it, and validates the output. Read keys go out as `GET /api/<Key>?…`. The six action keys (`PublishBlobs`, `PrepareDocumentChange`, `QueryDocuments`, `BatchDocumentInfo`, `ListDocumentAttributeNames`, `ListDocumentAttributeValues`) go out as `POST /api/<Key>` with a [DAG-CBOR](../schema/dag-cbor.md) body. The client unwraps every response for you. Three keys (`QueryDocuments` and the two attribute listings) return the daemon's own JSON, so their field names follow the proto files.
+
+`publish` takes the `space` and the `area` (`public`, `default` or `private`) that the blobs go into. Signed blobs name their own area, so you can leave both out. Give both when you publish only files. [Privacy](../protocol/privacy.md) explains the areas.
 
 Some sites limit the size of an API body. When a site refuses a `publish` body as too large (`413`), the client sends the blobs one by one with `putBlob`. <!-- id:XhGgqBm0 -->
 
-A busy server answers `429 Too Many Requests` or `503 Service Unavailable`. The client then sends the request again, up to three more times, when doing so cannot change the result: every read key, the five action keys above (they only read, or store content-addressed blobs) and `putBlob`. It waits for the server's `Retry-After` if one is given, up to 30 seconds; a server that asks for longer gets its error back at once. Without `Retry-After` it waits a random time below a ceiling that starts at 250 ms and doubles up to 4 seconds. A `signal` aborts the wait. Tune this with `retry: {retries?, baseDelayMs?, maxDelayMs?, maxRetryAfterMs?}`, or turn it off with `retry: false`. Any other error is thrown at once.
+A busy server answers `429 Too Many Requests` or `503 Service Unavailable`. The client then sends the request again, up to three more times, when doing so cannot change the result: every read key, `putBlob`, and the action keys above except `BatchDocumentInfo` (they only read, or store content-addressed blobs). It waits for the server's `Retry-After` if one is given, up to 30 seconds; a server that asks for longer gets its error back at once. Without `Retry-After` it waits a random time below a ceiling that starts at 250 ms and doubles up to 4 seconds. A `signal` aborts the wait. Tune this with `retry: {retries?, baseDelayMs?, maxDelayMs?, maxRetryAfterMs?}`, or turn it off with `retry: false`. Any other error is thrown at once.
 
 `headers` can be an object or a function returning one, which is how you attach `Authorization: Bearer <token>` for [private](../protocol/privacy.md) reads. Errors are typed: `SeedValidationError` (bad input or unknown key), `SeedNetworkError` (fetch itself failed) and `SeedClientError` (a non-2xx status, with the server's `error` text folded into the message and the status and body kept on the error). <!-- id:6IVkEoy5 -->
 

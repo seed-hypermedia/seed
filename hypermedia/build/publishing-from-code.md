@@ -12,10 +12,10 @@ If you have not published with the [CLI](./cli.md) before, read [Getting started
 
 # 1. Install and load a key
 
-Install the SDK. It needs `zod` beside it, and the update step imports `multiformats`.
+Install the SDK. It needs `zod` beside it.
 
 ```sh
-npm install @seed-hypermedia/client zod@^4.6.6 multiformats
+npm install @seed-hypermedia/client zod@^4.6.6
 ```
 
 Everything you publish is signed by a key. So the SDK needs a signer, an object that can sign with your key. Load the key file and rebuild the key pair from the seed inside it.
@@ -57,33 +57,35 @@ Let the builder make the document's first change. That first change is made in o
 
 An edit takes three steps:
 
-1. Fetch the document's current state.
-2. Build a change on top of its heads. The heads are the latest changes of the document.
-3. Publish the change with a new Ref.
+1. Fetch the document and its current state. The state holds the heads, which are the latest changes of the document.
+2. Build a change on top of the heads, with a new Ref. `documentUpdateBlobs` makes both.
+3. Publish them.
 
 ```ts
-import {CID} from 'multiformats/cid'
-import {resolveDocumentState, createChangeOps, createChange, createVersionRef} from '@seed-hypermedia/client'
+import {documentUpdateBlobs, resolveEditableDocument, unpackHmId} from '@seed-hypermedia/client'
 
-const state = await resolveDocumentState(client, 'hm://' + myUid + '/notes/first')
-const {unsignedBytes, ts} = createChangeOps({
-  ops: [{type: 'ReplaceBlock', block: {id: 'b1', type: 'Paragraph', text: 'Hello again.', annotations: []}}],
-  genesisCid: CID.parse(state.genesis),
-  deps: state.heads.map((h) => CID.parse(h)),
-  depth: state.headDepth + 1,
-})
-const change = await createChange(unsignedBytes, signer)
-const ref = await createVersionRef(
-  {space: myUid, path: '/notes/first', genesis: state.genesis, version: change.cid.toString(), generation: Number(ts)},
+const id = unpackHmId('hm://' + myUid + '/notes/first')!
+const {document, state} = await resolveEditableDocument(client, id)
+const update = await documentUpdateBlobs({
+  client,
   signer,
-)
-await client.publish({blobs: [{data: change.bytes, cid: change.cid.toString()}, ...ref.blobs]})
+  account: myUid,
+  path: '/notes/first',
+  state,
+  ops: [{type: 'ReplaceBlock', block: {id: 'b1', type: 'Paragraph', text: 'Hello again.', annotations: []}}],
+  content: document.content ?? [],
+  documentVersion: document.version,
+  currentGeneration: document.generationInfo?.generation,
+})
+if (update.changed) await client.publish({blobs: update.blobs})
 ```
 
 Two rules to keep:
 
 - **Reuse block ids.** The edit uses the id `b1` again, so it changes the same [block](../protocol/blocks.md). Comments attached to that block stay attached.
-- **Keep the `cid` on every blob you put together yourself.** A [CID](../cid.md) is the id of a blob, computed from its bytes. When another blob points at a blob, you must publish it with the CID the SDK computed.
+- **Pass `currentGeneration`.** A generation names one life of a document at its path. An edit continues that life, so its Ref carries the same generation. An edit with a new generation replaces the document instead of continuing it.
+
+If you put blobs together yourself, publish each one with the [CID](../cid.md) the SDK computed for it. A CID is the id of a blob, computed from its bytes, and other blobs point at it.
 
 # 4. Write into someone else's space
 
@@ -91,7 +93,7 @@ Your key can write in a space it does not own when that space has published a [c
 
 1. Find the capability with `resolveCapability(client, targetAccount, signerAccount, path?)`. It returns the capability's CID.
 2. Check the result. It is `undefined` when you are the owner, and also when no capability was found. If you are not the owner and you get `undefined`, stop: the site refuses what you publish without a capability.
-3. Pass the CID as `capability` to `createDocumentBlobs` and `createVersionRef`.
+3. Pass the CID as `capability` to `createDocumentBlobs` and `documentUpdateBlobs`.
 
 [A key for a bot](./keys.md) shows how the owner gives a capability.
 

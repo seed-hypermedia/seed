@@ -79,7 +79,7 @@ A filter node holds exactly one of these twelve members.
 
 The grammar maps onto this directly. `key=value` is a `comparison`, `key:text` a `stringMatch`, `key^text` a `stringMatch` with `prefix`, `has:` an `exists`, `in:` a `spaceMatch` or `urlMatch`, `path:` a `pathMatch`, `$author:` an `authorMatch`, and `$created` or `$updated` a `timeRange`. Built-in fields carry a `$` so they never clash with your own attributes: `$author:<account uid>` matches any one of a document's authors, and `$created` and `$updated` take `<`, `<=`, `>`, `>=` against an ISO date or date-time; a bare date covers its whole UTC day, so `$created<=2026-09-01` includes the 1st. In a shell, single-quote such a query, since `$` is expanded inside double quotes. When a query runs inside one [site](../protocol/sites.md), the compiler adds that site's `urlMatch` so results stay within it. <!-- id:NkoYXfSa -->
 
-Over HTTP, `QueryDocuments` is a `POST /api/QueryDocuments` whose body is the request as protobuf JSON. The answer is protobuf JSON too, unlike the superjson envelope the other keys use. The [Seed API](./web-api.md) page explains how requests are sent. <!-- id:16VXvag6 -->
+Over HTTP, `QueryDocuments` is a `POST /api/QueryDocuments` whose body is the protobuf JSON form of the request, encoded as [CBOR](../schema/dag-cbor.md). The answer is protobuf JSON too, unlike the superjson envelope the other keys use. The [Seed API](./web-api.md) page explains how requests are sent. <!-- id:16VXvag6 -->
 
 # Attribute listings <!-- id:_42Wv7fB -->
 
@@ -113,7 +113,7 @@ The grammar lives in `@seed-hypermedia/client/explore-query`: `parseExploreQuery
 
 ## Seed API <!-- id:HReYtQEH -->
 
-`POST /api/QueryDocuments`, `POST /api/ListDocumentAttributeNames`, `POST /api/ListDocumentAttributeValues` with protobuf-JSON bodies. `GET /api/Query?…` serves directory listings. See [Seed API](./web-api.md). <!-- id:-pLLMU5r -->
+`POST /api/QueryDocuments`, `POST /api/ListDocumentAttributeNames`, `POST /api/ListDocumentAttributeValues` with a CBOR body that holds the protobuf JSON form of the request. `GET /api/Query?…` serves directory listings. See [Seed API](./web-api.md). <!-- id:-pLLMU5r -->
 
 ## Agents <!-- id:PsKjae1a -->
 
