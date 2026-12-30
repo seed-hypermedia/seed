@@ -96,7 +96,7 @@ So the types live on the same network as the data they describe. When you browse
 - `params`, `var` and `args` become real generics, so `Change<Block>` in the schema is `HMChange<Block>` in TypeScript.
 - A schema that refers to itself becomes a recursive type.
 
-`typegen.mjs --check` fails when the generated file is out of date. The schemas are the one source for the app's data types. Nobody writes those type declarations by hand. <!-- id:e53sOros -->
+`typegen.mjs --check` fails when the generated file is out of date. The app's own code uses only a few of these types so far. Its document, metadata and block types are still written by hand, as zod schemas in `hm-types.ts`, so a change to one of those schemas needs a change there too. <!-- id:e53sOros -->
 
 `gen-registry.mjs` bundles the library for the apps: every schema, its CID, and the name and summary of the page that defines it. The apps resolve `hm://hyper.media/…` references from this bundle and need no network for it.
 

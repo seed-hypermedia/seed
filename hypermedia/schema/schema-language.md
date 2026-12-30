@@ -115,10 +115,10 @@ A [property](./property.md) may carry a `default`: the value an editor writes in
 
 ```json <!-- id:j9rCJigX -->
 // a new task starts as "todo" with no tags
-{ "type": "struct",
+{ "type": "hm://hyper.media/struct",
   "properties": {
     "status": { "value": { "anyOf": ["todo", "doing", "done"] }, "required": true, "default": "todo" },
-    "tags":   { "value": { "type": "list", "items": { "type": "string" } }, "default": [] } } }
+    "tags":   { "value": { "type": "hm://hyper.media/list", "items": { "type": "hm://hyper.media/string" } }, "default": [] } } }
 ```
 
 `required` and `default` answer different questions. `required` says a value must include the field. `default` says what a new value starts with. [Property](./property.md) spells out each combination, and how defaults work for nested structs, lists, links and unions. `validate.mjs` checks every default in the library against its property (see its `Property defaults` section). <!-- id:y9IO6KBT -->

@@ -6,7 +6,7 @@ A **table block** is the container of a table. Its children are TableColumn bloc
 
 There is no cell block type. A cell is an ordinary [paragraph](./paragraph.md) under a [table row](./table-row.md) whose `columnId` names a [table column](./table-column.md) id. The order of cells inside a row is ignored. Editing a cell is a text edit on one block. Inserting, reordering or deleting a column is one sibling operation on one column block, and no cell renumbers. Two people who concurrently add a row and reorder the columns merge cleanly. Readers drop cells whose column is gone, render missing cells empty, honor `isHeader` only on the first row and the first column, and ignore rows or columns outside a Table. These are client conventions: the [daemon](../software/daemon.md) enforces none of them. <!-- id:ygTkeFRQ -->
 
-The Table block's own attributes are only the parent-layout pair. In the [markdown dialect](../build/markdown-dialect.md) a table is a GFM table with a `<!-- id:… -->` line before it, a `<!-- col:… -->` [comment](../protocol/comments.md) in each header cell and a row id comment in each row's last cell. Cell ids are re-derived from (row, column) on update. [Blocks](../protocol/blocks.md) has the worked example and the reasoning. <!-- id:R53P9MRO -->
+The Table block's own attributes are only the parent-layout pair. In the [markdown dialect](../build/markdown-dialect.md) a table is a GFM table with a `<!-- id:… -->` line before it, a `<!-- col:… -->` marker in each header cell and a row id marker in each row's last cell. Cell ids are re-derived from (row, column) on update. [Blocks](../protocol/blocks.md) has the worked example and the reasoning. <!-- id:R53P9MRO -->
 
 # See also <!-- id:TsgOyNBa -->
 

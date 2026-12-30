@@ -64,7 +64,7 @@ These types describe the data that the Hypermedia Network stores, and the docume
 - [Comment](../comment.md) (`comment`): A signed [comment](../protocol/comments.md) on a document version, threaded through threadRoot and replyParent, with a body that is a tree of comment blocks.
 - [Capability](../capability.md) (`capability`): A signed grant from a space owner to another key: a role (WRITER or AGENT), an optional [path scope](../protocol/permissions.md), and nothing that expires or revokes it.
 - [Contact](../contact.md) (`contact`): A public address-book entry: one account's name for another account, with flags that say whether it joined that account's [site](../protocol/sites.md) or follows its profile.
-- [Profile](../profile.md) (`profile`): A [snapshot blob](../protocol/blobs.md) giving an account its display name, avatar and description, or an alias that redirects one key to another; readers merge every profile for an account field by field.
+- [Profile](../profile.md) (`profile`): A [snapshot blob](../protocol/blobs.md) giving an account its display name, avatar and description, or an alias that redirects one key to another; readers show the newest profile signed by the account's own key.
 
 ## Parts of blobs
 
@@ -148,13 +148,14 @@ These types describe schemas themselves. [The schema language](./schema-language
 - [Link schema](./link-schema.md) (`schema/link-schema`): The variant for a link (a CID), which can name the type it expects to point at.
 - [Include schema](./include-schema.md) (`schema/include-schema`): The variant for a reference, which is a bare include or, when it carries refinements, an extension.
 - [Union schema](./anyof.md) (`schema/anyof`): The variant for a union, which accepts a value that matches any one of the schemas listed under anyOf.
+- [Intersection schema](./allof.md) (`schema/allof`): The variant for an intersection, which accepts a value that satisfies every schema listed under allOf, by merging its struct arms into one.
 - [Variable Schema](./var-schema.md) (`schema/var-schema`): A type-variable reference, written { "var": "\<name>" }, that matches whatever a generic's parameter is bound to.
 - [Literal Schema](./literal-schema.md) (`schema/literal-schema`): The variant for a literal, which is a schema that accepts exactly one value and can describe what that value means.
 - [Property](./property.md) (`schema/property`): One field of a struct, holding its value schema, whether a value must include it, and a description of what it is for.
 
 # Examples
 
-The library also holds thirty-two schemas for learning and five instance documents under `example/`. [Examples](../example.md) lists them, grouped by the feature each one shows.
+The library also holds thirty-six schemas for learning and five instance documents under `example/`. [Examples](../example.md) lists them, grouped by the feature each one shows.
 
 # See also
 

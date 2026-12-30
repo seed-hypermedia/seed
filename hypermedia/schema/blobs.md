@@ -85,7 +85,11 @@ See [`example/poll-block`](../example/poll-block.md), a custom block that extend
 
 An app can also make Change itself strict about its blocks. `change` is a [generic](./generic.md), **`Change<Block>`**: a type with a blank named `Block`. The parameter passes through `change`, `change/body`, `change/op` and [`change/op/replace-block`](../change/op/replace-block.md). Each level hands it down with `args`. Its default is the open `block`.
 
-An app fills in the blank. [`example/myapp-change`](../example/myapp-change.md) is `Change<example/app-block>`. A `ReplaceBlock` op that carries a block type the app does not know is then rejected four levels deep, at `$.body.ops[0].block`. The default Change still accepts any block. This uses the generics of the language (`params`, `var` and `args`), described in [the schema language](./schema-language.md). <!-- id:-HAjdTZA -->
+An app fills in the blank. [`example/myapp-change`](../example/myapp-change.md) is `Change<example/app-block>`. A `ReplaceBlock` op that carries a block type the app does not know is then rejected four levels deep, at `$.body.ops[0].block`. The default Change still accepts any block.
+
+One limit applies. The strict block types describe the form the [Seed API](../build/web-api.md) and the [SDK](../build/sdk.md) use, with attributes nested under `attributes`. A signed Change carries a block's attributes at the [top level of the block](../block.md). So a strict Change type also rejects a real signed Change whose blocks have attributes.
+
+This uses the generics of the language (`params`, `var` and `args`), described in [the schema language](./schema-language.md). <!-- id:-HAjdTZA -->
 
 # CBOR value shapes <!-- id:IMRnqrVW -->
 

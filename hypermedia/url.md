@@ -1,6 +1,6 @@
 ---
 name: URL
-summary: "A string holding a URL of any scheme, which `format: url` tells an editor to render as a link and to validate as one."
+summary: "A string holding a URL of any scheme, which `format: url` marks as a URL, so a tool can show it as a link."
 ---
 A **URL** is a string that holds a web address of any scheme: `https://…`, `hm://…`, `ipfs://…`. `format: url` marks the string as a URL, so a tool that reads the schema can show it as a link. The [Seed app](./software/desktop.md) shows a plain text field for it, and the validator does not check the shape. <!-- id:TbrRQ-xc -->
 

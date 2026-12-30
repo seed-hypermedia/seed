@@ -112,7 +112,7 @@ Wherever you edit a typed document, the editor tells you what the type requires 
 
 **Through an agent** <!-- id:XFxKCawf -->
   1. `read hm://<acct>/<path>` of a typed document returns a `schema` block, `{schema, via, required, missing, violations}`. It names the type. It says whether the type came from the document's own `attributesSchema` or was inherited. It lists what does not match. <!-- id:U9EmE1SJ -->
-  2. A `write` to a typed document returns the violations as `warnings` beside the published id. It publishes anyway, because the check only warns. `dryRun: true` returns the same warnings without publishing.
+  2. A `write` that would break the document's type is refused with a `400`, and the answer lists what does not match. `options.force: true` publishes it anyway. An update is refused only for problems it adds, not for problems the document already had. A type that cannot be loaded gives a warning and does not block. `dryRun: true` reports the problems without publishing.
 
 # Find documents by type or attribute
 
@@ -162,15 +162,15 @@ One piece of code resolves schemas, checks values and signs blobs. It lives in `
 <!-- id:6w1mDiJR -->
 | check <!-- col:uHLqTxKK --> | app <!-- col:gnzMVi5D --> | CLI <!-- col:Ns7OZ6Dp --> | SDK <!-- col:7jEnbHjn --> | agent <!-- col:-LGOrIwr --> <!-- id:kdoR2ikK --> |
 | --- | --- | --- | --- | --- |
-| a document against its effective schema | Attributes tab, live | `document validate`, `space import --check` | `checkDocumentSchema` | `read` → `schema`; `write` → `warnings` <!-- id:5IqlaciT --> |
-| a `schemaDefinition` is a valid schema | schema editor, live | `schema validate` | `checkSchemaDefinition` | `write` → `warnings` <!-- id:M6OmkQ1C --> |
+| a document against its effective schema | Attributes tab, live | `document validate`, `space import --check` | `checkDocumentSchema` | `read` → `schema`; `write` (refuses) <!-- id:5IqlaciT --> |
+| a `schemaDefinition` is a valid schema | schema editor, live | `schema validate` | `checkSchemaDefinition` | `write` (refuses) <!-- id:M6OmkQ1C --> |
 | a raw object against a type | value editor, live | `blob validate`, `blob create` | `validate` + `loadSchemaRef` | `read ipfs://`, `write ipfs://` (refuses) <!-- id:TPh1S_Dr --> |
 | a signed blob's signature | inspector | `blob verify` | `verifySignedBlob` | `read ipfs://` → `signature` <!-- id:B-puiZbk --> |
 | resolve a type by URL, CID or name | Schema view | `schema get [--resolve]` | `resolveSchemaRef`, `loadSchemaRef` | `read hm://` (type page), `read ipfs://` (blob) <!-- id:ILY7c43w --> |
 | find documents by attribute, or typed by a schema | Explore (advanced search) | `query --where`, `query --filter` | `QueryDocuments` | `call` → `query` <!-- id:dC9EEwVd --> |
 | which attribute keys exist, and their values | Explore's attribute pickers | `attributes`, `attributes --values` | `ListDocumentAttributeNames`, `ListDocumentAttributeValues` | `call` → `attributes` <!-- id:p0-yKm3E --> |
 
-The editors warn and never block. The CLI's checks exit with an error. `blob create` and an agent's `write ipfs://` refuse a raw object that does not match its type, unless you force them.
+The editors warn and never block. The CLI's checks exit with an error. `blob create` refuses a raw object that does not match its type, and an agent's `write` refuses a document, a schema or a raw object that does not match, unless you force them.
 
 # See also <!-- id:WvQ9u3os -->
 

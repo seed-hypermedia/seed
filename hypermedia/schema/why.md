@@ -26,7 +26,7 @@ Hypermedia Schemas replace those separate systems with one type system. It lives
 - **New resource types without a release.** To add a kind of thing, publish a schema document. Any app that can resolve the URL can check that kind, draw forms for it and generate code for it. The core does not change. <!-- id:Ku-kyWNg -->
 - **Typed documents.** A document can say which schema it follows, which schema its children follow, or which schema it _defines_. The editor shows required fields as rows that are always present, and it marks data that does not match. See [typed documents](./typed-documents.md). <!-- id:5kYrfz-H -->
 - **One schema system for content and for tools.** A tool's contract is an input schema and an output schema. Those are Hypermedia schemas, the same objects that type documents. So a [tool](../tool.md) can return a real document, and a document can be a tool's typed input. Both sides use the same language. <!-- id:EWBxFyCH -->
-- **Generated code.** Every schema becomes a TypeScript type. The app's types come from the published schemas. There is no second copy that can fall out of step. <!-- id:du8NMRdv -->
+- **Generated code.** Every schema becomes a TypeScript type, so code can use the published schemas directly. The app itself uses only a few of these types so far. Its document, metadata and block types are still written by hand. <!-- id:du8NMRdv -->
 - **Machine-readable meaning for agents.** An agent that lands on an `hm://` document can follow its `attributesSchema` link and learn which fields to expect and what they mean. It reads a tool's contract the same way. An agent finds a type by its URL and needs no other agreement. <!-- id:wnqV6OF- -->
 
 # Who it serves <!-- id:YPiEjlT9 -->

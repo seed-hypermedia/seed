@@ -17,11 +17,11 @@ This page defines the **schema/property** type. The type's formal schema is atta
 
 ```json <!-- id:xVOMLks1 -->
 // a task: status starts as "todo", priority starts at 2, and due starts out absent
-{ "type": "struct",
+{ "type": "hm://hyper.media/struct",
   "properties": {
     "status":   { "value": { "anyOf": ["todo", "doing", "done"] }, "required": true, "default": "todo" },
-    "priority": { "value": { "type": "integer", "minimum": 1, "maximum": 3 }, "default": 2 },
-    "due":      { "value": { "type": "date" } } } }
+    "priority": { "value": { "type": "hm://hyper.media/integer", "minimum": 1, "maximum": 3 }, "default": 2 },
+    "due":      { "value": { "type": "hm://hyper.media/date" } } } }
 ```
 
 # Defaults <!-- id:V2fx8oaq -->
