@@ -44,7 +44,7 @@ The wizard asks: <!-- id:V8Vv6kDw -->
 | Release channel | Stable (`latest`) for the released images; Bleeding edge (`dev`) tracks `main` <!-- id:K40FtFaY --> |
 | Log level | Info <!-- id:sq8TazXi --> |
 | Gateway mode | No, for a site that publishes one space; Yes makes the node serve every public account it learns about, like `hyper.media` <!-- id:ULr-bkUF --> |
-| Agents | No, unless you want to run [Seed Agents](../agent.md) on the site itself, at `https://example.org/hm/api/apps` <!-- id:v1UGWEYM --> |
+| Agents | No, unless you want the site to have its own [app environment](../software/app-environment.md), the server that runs [agents](../agent.md), [apps](../app.md) and [tools](../tool.md). It answers at `https://example.org/hm/api/apps`. The wizard calls it "the agents service" <!-- id:v1UGWEYM --> |
 | Contact email | optional, for security notices <!-- id:6Xta8RjE --> |
 
 The contact email is the only way a security notice reaches you. The script does not tell the Seed team about your deployment.
@@ -67,7 +67,7 @@ Until you register a space, the site shows a "not registered" page. `seed-deploy
 # 3. Register your space from the Seed app <!-- id:7NO6ywu_ -->
 
 1. In the desktop app, open the space.
-2. Choose **Publish Site** from the options menu at the top right.
+2. Choose **Publish Space to Domain** from the options menu at the top right.
 3. Paste the registration URL and confirm.
 
 This is what happens: <!-- id:ojfgDQRq -->
@@ -97,7 +97,7 @@ Three containers run. The compose file that the script downloads from the reposi
 How the pieces fit together: <!-- id:vOtNmSQ4 -->
 
 - **Routing.** Caddy sends `/ipfs/*` to the daemon and everything else to the web app.
-- **Agents.** With agents on, a fourth container runs: `seed-agents` (image `seedhypermedia/agents`, compose profile `agents`, data in `agents/`). It answers `/hm/api/apps` and `/hm/api/agents` and everything under them, open like the rest of the site. The web app offers it as the site's [app environment](../software/app-environment.md) (`SEED_AGENT_SERVER_URL`). With agents off, the web app offers the hosted one.
+- **App environment.** With agents on, a fourth container runs the site's own [app environment](../software/app-environment.md), which runs agents, apps and tools. It keeps the older name: container `seed-agents`, image `seedhypermedia/agents`, compose profile `agents`, data in `agents/`. It answers `/hm/api/apps` and `/hm/api/agents` and everything under them, open like the rest of the site. The web app offers it for new agents and apps (`SEED_AGENT_SERVER_URL`). With agents off, the web app offers the hosted one.
 - **Notify.** Email notifications always go through the hosted [notify service](../software/notify.md) at `https://hyper.media/hm/api/notify`.
 - **Private ports.** The daemon's own HTTP and gRPC ports (`56001` and `56002`) are not published on the host. Trusted services reach them over the container network. Keep them private, and pass only the public `/ipfs/*` routes through the proxy.
 - **Server mode.** The Docker image turns on [server mode](../protocol/integrity.md) with `SEED_SERVER_MODE=true`, though the compose file passes no mode flag. In server mode the daemon trusts the network it is deployed on and does not serve private content to readers without a sign-in. It does not check who may write (see [daemon gRPC](../build/grpc.md)).
@@ -109,7 +109,7 @@ The daemon must be reachable from the internet: <!-- id:TzLz7e3d -->
 - Host port 143 leads to the same listener, and the daemon announces it as `/dns4/example.org/tcp/143`. Some university networks, such as eduroam, do not allow port 56000 but allow 143 (IMAP). A Seed app on such a network reaches the site through 143. Open 143 in the host firewall too.
 - A host that already runs a mail server on port 143 cannot start the daemon container until one of the two moves.
 
-**Agents and code execution.** Code execution in a sandbox needs `/dev/kvm`, which ordinary virtual servers do not have. This is true for a site and for an enterprise node. The compose file comes without it, and then agents are not offered `execute`. On a host with KVM, set `"agents_kvm": true` in `config.json`. The deploy then adds the device and the `kvm` group to the container, the way it adds `/dev/dri` to the daemon on a host with a GPU. See the [code execution backend](./code-execution-backend.md), and [operations](./operations.md) for running the app environment. <!-- id:4WR_fupu -->
+**The app environment and code execution.** Code execution in a sandbox needs `/dev/kvm`, which ordinary virtual servers do not have. This is true for a site and for an enterprise node. The compose file comes without it, and then agents are not offered `execute`. On a host with KVM, set `"agents_kvm": true` in `config.json`. The deploy then adds the device and the `kvm` group to the container, the way it adds `/dev/dri` to the daemon on a host with a GPU. See the [code execution backend](./code-execution-backend.md), and [operations](./operations.md) for running the app environment. <!-- id:4WR_fupu -->
 
 Everything lives under one directory, `/opt/seed` by default. <!-- id:L3C83lx- -->
 
@@ -144,7 +144,7 @@ The `seed-deploy` command manages the node. <!-- id:XqYfefmx -->
 | `seed-deploy upgrade` | update the deploy script itself <!-- id:h1DRBc9S --> |
 | `seed-deploy uninstall` | remove containers, data and configuration <!-- id:Xj7rMjuS --> |
 
-**Updates.** The wizard installs two cron jobs. One runs `upgrade` then `deploy` every ten minutes, so the node follows its release channel. The other removes unused images older than an hour, every hour. The deploy script itself always follows the `main` branch, whatever the image channel is, so fixes to the script reach every node. `SEED_DEPLOY_URL` and `SEED_REPO_URL` point the script at another source, for testing a branch. <!-- id:FQiu7j7S -->
+**Updates.** The wizard installs two cron jobs. One runs `upgrade` then `deploy` every ten minutes, so the node follows its release channel. The other removes untagged images older than an hour, every hour. The deploy script itself always follows the `main` branch, whatever the image channel is, so fixes to the script reach every node. `SEED_DEPLOY_URL` and `SEED_REPO_URL` point the script at another source, for testing a branch. <!-- id:FQiu7j7S -->
 
 **Which version is running.** `https://example.org/hm/api/version` returns the commit, branch and build date of both the web app and the daemon. <!-- id:ivRZzWHc -->
 

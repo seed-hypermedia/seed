@@ -4,7 +4,7 @@ summary: This page shows how the owner of a space gives it a web address from th
 ---
 A [space](../protocol/spaces.md) becomes a website when a [site](../protocol/sites.md) serves it at a domain. This page is for the owner of a space. It gives the steps: choose where the site runs, sign in to Seed Hosting if you use it, point your own domain at it, and change or hand over the address later.
 
-The first thing to know: you start from **Web Domain**, in the options menu of the space's [home document](../protocol/spaces.md) or in the space's settings. The [desktop app](../software/desktop.md) and the [web app](../software/web.md) use the same dialogs, so the steps are the same in both.
+The first thing to know: you start from the options menu of the space's [home document](../protocol/spaces.md). In the [desktop app](../software/desktop.md) the entry is **Publish Space to Domain**. In the [web app](../software/web.md) it is **Web Domain**. The space's settings have a **Web Domain** page in both apps. Both use the same dialogs, so the steps are the same.
 
 To run the server yourself, start with [Self-hosting](./self-hosting.md) and come back here for the registration step. The parts of this page about Seed Hosting describe the hosted service, which can change.
 

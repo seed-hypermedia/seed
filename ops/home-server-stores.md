@@ -47,8 +47,9 @@ service logs in CasaOS.
 
 ## Update the store
 
-- **Umbrel:** Update the pinned image digests and `version` in `seed-site/umbrel-app.yml`, copy the updated `seed-site/`
-  into the store checkout, commit, and push `main`. Umbrel offers an app update when the version changes.
+- **Umbrel:** Update the pinned image digests in `seed-site/docker-compose.yml` and `version` in
+  `seed-site/umbrel-app.yml`, copy the updated `seed-site/` into the store checkout, commit, and push `main`. Umbrel
+  offers an app update when the version changes.
 - **CasaOS:** Bump `version` and `update_at` in `Apps/Seed/docker-compose.yml`, then commit and push `main`.
 
 This combined layout is based on source inspection. Local git/ZIP store installs were tested, but the GitHub-hosted

@@ -2,7 +2,7 @@
 name: The app environment
 summary: The app environment is the server that runs Seed Agents and apps, and this page says where its code is, how clients reach it, how it ships, and where to read more.
 ---
-The app environment is the server that runs [Seed Agents](../agent.md) and [apps](../app.md). People do not open it directly. They use it through the [desktop app](./desktop.md), the [web app](./web.md) and the [mobile app](./mobile.md), which are its clients. It is a Bun server with one SQLite database and no web pages of its own. <!-- id:XahmX6O- -->
+The app environment is the server that runs [Seed Agents](../agent.md) and [apps](../app.md). People do not open it directly. They use it through the [desktop app](./desktop.md), the [web app](./web.md) and the [mobile app](./mobile.md), which are its clients. It is a Bun server with one SQLite database and no web pages of its own. It used to be called the agents server or agent server, and it is the same thing. The deploy script, the `seed-agents` container and the `agents` setting still use the old name. <!-- id:XahmX6O- -->
 
 This page is the map of the program. Other pages cover the rest:
 
@@ -127,7 +127,7 @@ A server that the app spawns is set up like this:
 
 ## In the Seed app <!-- id:Jgb3MPaj -->
 
-The [desktop app](./desktop.md) puts apps and agents on the hosted server by default and runs tools on its own local one. Hosted or self-hosted servers can be added in Settings. The [web app](./web.md)'s agent pages under `/hm/agents/` and the [mobile app](./mobile.md) use the hosted server unless configured otherwise. [Agents in the app](../agent/in-the-app.md) describes the screens. <!-- id:0YhSXMcx -->
+The [desktop app](./desktop.md) puts apps and agents on the hosted server by default and runs tools on its own local one. You choose another server, hosted or your own, when you create an agent or an app. The [web app](./web.md)'s agent pages under `/hm/agents/` and the [mobile app](./mobile.md) use the hosted server unless configured otherwise. [Agents in the app](../agent/in-the-app.md) describes the screens. <!-- id:0YhSXMcx -->
 
 ## CLI <!-- id:K-BtnXe- -->
 

@@ -2,7 +2,7 @@
 name: The notify service
 summary: The notify service is the Seed program that watches a daemon's activity feed, keeps each account's notification inbox and read state, sends email, and answers signed requests from the Seed apps.
 ---
-The notify service tells people what happened on the network while they were not looking. For example, when someone replies to your [comment](../protocol/comments.md), notify adds a row to your inbox and sends you an email. The [web app](./web.md), the [desktop app](./desktop.md), the [vault](./vault.md) and the [mobile app](./mobile.md) all read their notification inbox from it. <!-- id:Tf42QftB -->
+The notify service tells people what happened on the network while they were not looking. For example, when someone replies to your [comment](../protocol/comments.md), notify adds a row to your inbox and sends you an email. The [web app](./web.md), the [desktop app](./desktop.md) and the [mobile app](./mobile.md) read their notification inbox from it. The [vault](./vault.md) registers accounts with it and sets their email. <!-- id:Tf42QftB -->
 
 The service does four jobs:
 
@@ -11,7 +11,7 @@ The service does four jobs:
 - It keeps an inbox and a read state for each [account](../protocol/identity.md).
 - It sends email for mentions, replies and discussions.
 
-Notify always lives on a [site](../protocol/sites.md)'s own origin, at `/hm/api/notify`. The hosted service is `https://hyper.media/hm/api/notify`, and the development one is `https://dev.hyper.media/hm/api/notify`. A self-hosted site serves it at `https://<site>/hm/api/notify`. The reverse proxy in front of the site sends that prefix to the service.
+Notify always lives on a [site](../protocol/sites.md)'s own origin, at `/hm/api/notify`. The hosted service is `https://hyper.media/hm/api/notify`, and the development one is `https://dev.hyper.media/hm/api/notify`. An [enterprise node](../operate/enterprise-node.md) runs its own at `https://<site>/hm/api/notify`, where the reverse proxy sends that prefix to the service. Other self-hosted sites use the hosted one.
 
 Notifications come from one place. The desktop app does not find its own notifications over peer-to-peer [sync](../protocol/network.md). The notify server is the only source, and read state syncs only when a client is online. <!-- id:qMcMuREL -->
 

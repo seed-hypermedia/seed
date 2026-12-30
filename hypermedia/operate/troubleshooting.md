@@ -19,7 +19,7 @@ A `200` with `"status": "ok"` means the server is up. Anything else, start with 
 First, ask the server for its health. The port is `3051` in the dev shell and `3050` for a release or packaged build: <!-- id:sSDnBlHJ -->
 
 ```bash <!-- id:IQWdeZq8 -->
-curl http://localhost:3051/hm/api/apps/health
+curl http://localhost:3051/api/health
 ```
 
 If nothing answers, start the server: <!-- id:5MRKd6bI -->
@@ -101,8 +101,9 @@ Common causes: <!-- id:IduHYGln -->
   - the [hm:// URL](../protocol/urls.md) or the web URL is malformed; <!-- id:3hhBhi48 -->
   - the URL cannot be resolved with hypermedia headers; <!-- id:Z9Zr9GwW -->
   - the fetch of the resource fails; <!-- id:YN5Nk5CI -->
-  - the output is larger than 256 KiB (`MAX_TOOL_RESULT_BYTES`); <!-- id:ewq_Eqlg -->
   - the memory path does not exist. A directory address without its trailing slash does not fail: `read` answers with the listing. <!-- id:PhOREC0x -->
+
+An output larger than 256 KiB (`MAX_TOOL_RESULT_BYTES`) does not fail. It is cut there and ends with `[truncated]`.
 
 An `hm://` read can answer `not-found` for a [document](../protocol/documents.md) the agent just published. This means `SEED_APPS_HM_SERVER_URL` points at a different node than the one the write went through. `/api/health` shows the URL in use as `hmServerUrl`. A read never falls back to a public [gateway](../protocol/sites.md). <!-- id:wvTAioKf -->
 
@@ -110,7 +111,7 @@ Every request a read makes to the HM server times out after 30 seconds, and the 
 
 ## `call` came back with a tool contract instead of a result <!-- id:TwNmKW4- -->
 
-This is expected. A [`call`](../agent/call.md) with a missing or invalid input answers with the tool's [contract](../agent/contract.md), and the model calls again correctly. So does a call for a tool the thread has not used yet. [Promotion](../agent/promotion.md) explains what the contract does to the thread. <!-- id:i1t-NwX7 -->
+This is expected. A [`call`](../agent/call.md) with a missing or invalid input answers with the tool's [contract](../agent/contract.md), and the model calls again correctly. A first call with valid input runs the tool. [Promotion](../agent/promotion.md) explains what the contract does to the thread. <!-- id:i1t-NwX7 -->
 
 If a tool keeps returning its contract, compare the model's input with the `input` schema in `read ~/tools/<name>`. <!-- id:c8HVk-cZ -->
 

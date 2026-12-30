@@ -24,7 +24,7 @@ Each step logs `[agents/boot] step finished` with how long it took. Then the sta
 
 These run for as long as the process lives:
 
-- **Activity monitor.** Every `SEED_APPS_ACTIVITY_POLL_INTERVAL_MS` (5 seconds by default) it reads the HM activity feed for each [account](../protocol/identity.md) that has an enabled [trigger](../trigger.md) that needs the feed. It offers each event to trigger matching and to runs that wait for an event. It never polls for an account with no such trigger. See [triggers](../agent/triggers.md#the-monitors).
+- **Activity monitor.** Every `SEED_APPS_ACTIVITY_POLL_INTERVAL_MS` (5 seconds by default) it reads the HM activity feed for each [account](../protocol/identity.md) that has an enabled [trigger](../trigger.md) other than a schedule. It offers each event to trigger matching and to runs that wait for an event. It never polls for an account with no such trigger. See [triggers](../agent/triggers.md#the-monitors).
 - **Schedule monitor.** On the same interval it looks at the enabled `schedule` triggers and records a firing for each time that is due.
 - **Trigger document task.** Every minute it turns the trigger [documents](../protocol/documents.md) under mounted [agents](../agent.md) and running apps into triggers on this server. It follows their edits and removals.
 - **Mount name task.** Every minute it renames mounted agents after their documents.

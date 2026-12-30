@@ -56,7 +56,7 @@ The values come from `apps/src/build-info.ts`. Docker build arguments fill them:
 # CI build and push <!-- id:TT-1OVn2 -->
 
 Three GitHub Actions workflows build and push `apps/Dockerfile`. You can also start each one by hand, with `workflow_dispatch` from the Actions tab: <!-- id:9ag8Sj9F -->
-  - `.github/workflows/release-docker-images.yml` runs when a release tag of the form `*.*.*` is pushed. It pushes `seedhypermedia/apps:<tag>` and `seedhypermedia/agents:<tag>`. The tag is the version, or `latest` for a run by hand with no tag. `agents-stable` on the production host follows `:latest`. <!-- id:dqZxrWX0 -->
+  - `.github/workflows/release-docker-images.yml` runs when a release tag of the form `*.*.*` is pushed. It pushes `seedhypermedia/apps:latest` and `seedhypermedia/agents:latest`. A run by hand from a branch other than `main` pushes a tag with the branch name. No image carries a version number as its tag. `agents-stable` on the production host follows `:latest`. <!-- id:dqZxrWX0 -->
   - `.github/workflows/dev-docker-images.yml` runs on a push to `main` that touches `apps/**`. It pushes the `:dev` tag under both names. **Both** `agents-staging` and `agents-dev` follow `:dev`. While this workflow fails on `main`, `:dev` stops moving. Staging then keeps testing an older commit than the one you are about to release, and nothing warns you. Check `/api/version` on staging to catch this. <!-- id:-c40zu4a -->
   - `.github/workflows/hotfix-agents-image.yml` runs only by hand, and only from `main`. It runs the app environment's tests and pushes only the `:latest` tag, under both names. Use it to fix the production app environment without a full release of every image. <!-- id:i8GnJuWs -->
 
