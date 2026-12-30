@@ -204,12 +204,8 @@ const privateActivityHeadline: Record<CreatePrivateActivityEmailInput['reason'],
 export async function createPrivateActivityEmail(input: CreatePrivateActivityEmailInput) {
   const headline = privateActivityHeadline[input.reason]
   const subject = `${headline} ${input.spaceName}`
-  const explanation =
-    'This space is private, so this email leaves out who wrote it and what it says. Open the space to read it.'
 
   const text = `${subject}
-
-${explanation}
 
 Open ${input.spaceName}: ${input.actionUrl}
 
@@ -228,14 +224,6 @@ Manage notifications: ${input.unsubscribeUrl}`
           <MjmlColumn>
             <MjmlText fontSize="24px" fontWeight="bold" lineHeight="1.25" color={emailTheme.heading} padding="0">
               {headline} <em>{input.spaceName}</em>
-            </MjmlText>
-          </MjmlColumn>
-        </MjmlSection>
-
-        <MjmlSection padding={`8px ${emailTheme.gutter} 0`}>
-          <MjmlColumn>
-            <MjmlText fontSize="14px" lineHeight="1.5" color={emailTheme.muted} padding="0">
-              {explanation}
             </MjmlText>
           </MjmlColumn>
         </MjmlSection>
