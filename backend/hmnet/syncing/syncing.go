@@ -455,7 +455,8 @@ type Index interface {
 	Get(context.Context, cid.Cid) (blocks.Block, error)
 	IsOpen(context.Context, blob.Area) (bool, error)
 	CanRead(ctx context.Context, a blob.Area, principals ...keyline.Node) (bool, error)
-	IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error)
+	IsPrivateMember(ctx context.Context, space core.Principal, keys ...core.Principal) (bool, error)
+	PrivateMembers(ctx context.Context, spaces, keys []core.Principal) ([]bool, error)
 	PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error)
 	GetSiteURL(ctx context.Context, space core.Principal) (string, error)
 	ResolveSiteURL(ctx context.Context, siteURL string) (peer.AddrInfo, error)
@@ -1301,22 +1302,17 @@ func (s *Service) shouldPull(ctx context.Context, pid peer.ID, a blob.Area, auth
 		return false, false, err
 	}
 
+	principals := make([]core.Principal, 0, len(keys))
+
 	for _, kp := range keys {
-		if kp.KeyPair == nil {
-			continue
-		}
-
-		ok, err := s.index.IsPrivateMember(ctx, a.Space, kp.Principal())
-		if err != nil {
-			return false, false, err
-		}
-
-		if ok {
-			return false, true, nil
+		if kp.KeyPair != nil {
+			principals = append(principals, kp.Principal())
 		}
 	}
 
-	return false, false, nil
+	pull, err = s.index.IsPrivateMember(ctx, a.Space, principals...)
+
+	return false, pull, err
 }
 
 // classifySyncOutcome maps a (phase, err) pair to a counter label.

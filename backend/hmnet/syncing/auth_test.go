@@ -388,13 +388,30 @@ func (f *fakeAuthIndex) CanRead(context.Context, blob.Area, ...keyline.Node) (bo
 	panic("unexpected CanRead call")
 }
 
-func (f *fakeAuthIndex) IsPrivateMember(_ context.Context, space, key core.Principal) (bool, error) {
-	for _, granted := range f.authorizedSpaces[key.String()] {
-		if space.Equal(granted) {
-			return true, nil
+func (f *fakeAuthIndex) IsPrivateMember(_ context.Context, space core.Principal, keys ...core.Principal) (bool, error) {
+	for _, key := range keys {
+		for _, granted := range f.authorizedSpaces[key.String()] {
+			if space.Equal(granted) {
+				return true, nil
+			}
 		}
 	}
+
 	return false, nil
+}
+
+func (f *fakeAuthIndex) PrivateMembers(ctx context.Context, spaces, keys []core.Principal) ([]bool, error) {
+	out := make([]bool, len(keys))
+
+	for i, key := range keys {
+		for _, space := range spaces {
+			if ok, _ := f.IsPrivateMember(ctx, space, key); ok {
+				out[i] = true
+			}
+		}
+	}
+
+	return out, nil
 }
 
 func (f *fakeAuthIndex) PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error) {
@@ -500,6 +517,40 @@ func TestSyncReadsDontGrowWithSigners(t *testing.T) {
 
 	few, many := readsWith(2), readsWith(60)
 	require.Equal(t, few, many, "a sync that finds nothing new must not read more because more people signed")
+}
+
+// A sync asks whether a local key is a member of each closed area it meets, so
+// that it may pull it. Somebody with twenty accounts must not pay twenty reads
+// where somebody with two pays two.
+func TestSyncReadsDontGrowWithLocalKeys(t *testing.T) {
+	readsWith := func(keys int) uint64 {
+		svc, eids := newSignerSync(t, 2, 2)
+
+		store := &fakeAuthKeyStore{}
+		for i := range keys {
+			kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+			require.NoError(t, err)
+			store.keyPairs = append(store.keyPairs, core.NamedKeyPair{Name: fmt.Sprintf("key-%d", i), KeyPair: kp})
+		}
+
+		svc.keyStore = store
+
+		peerID := coretest.NewTester("carol").Device.PeerID()
+		client := &recordingSyncingClient{asked: make(map[peer.ID][]blob.AreaKind)}
+		svc.rbsrClient = func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			return client.forPeer(pid), nil
+		}
+
+		before := sqlitex.ReadsForTests()
+		require.NoError(t, svc.syncWithPeer(t.Context(), peerID, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+		require.Positive(t, store.listKeyPairsCalls, "the sync must have met a closed area")
+		require.NotContains(t, client.asked[peerID], blob.AreaPrivate, "none of the keys is a member")
+
+		return sqlitex.ReadsForTests() - before
+	}
+
+	few, many := readsWith(2), readsWith(20)
+	require.Equal(t, few, many, "a sync must not read more because this node holds more keys")
 }
 
 func newSignerSync(t testing.TB, signers, profiles int) (*Service, map[string]entityScope) {

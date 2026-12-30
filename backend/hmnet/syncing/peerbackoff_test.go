@@ -89,7 +89,59 @@ func TestPeerBackoffExpiryRestoresEligibility(t *testing.T) {
 	b.mu.Unlock()
 
 	require.True(t, b.Eligible(p), "expired backoff makes the peer eligible again")
-	require.Zero(t, b.Benched(), "and the entry is forgotten, so it starts clean")
+	require.Zero(t, b.Benched(), "and it no longer sits out")
+}
+
+// A dead peer fails, waits, is tried again and fails again. Each of those
+// failures must count on top of the last, or the wait never grows: a desktop
+// made 47,000 failed sync dials in four hours with never more than 190 peers
+// sitting out.
+func TestPeerBackoffKeepsCountingAcrossWaits(t *testing.T) {
+	b := newPeerBackoff()
+	p := testPeer(1)
+
+	for range 5 {
+		b.Fail(p)
+		b.mu.Lock()
+		b.state[p].until = time.Now().Add(-time.Second)
+		b.mu.Unlock()
+		require.True(t, b.Eligible(p))
+	}
+
+	b.Fail(p)
+
+	b.mu.Lock()
+	failures := b.state[p].failures
+	b.mu.Unlock()
+	require.Equal(t, 6, failures, "a wait that ended must not erase the failures before it")
+
+	b.Succeed(p)
+	b.Fail(p)
+
+	b.mu.Lock()
+	failures = b.state[p].failures
+	b.mu.Unlock()
+	require.Equal(t, 1, failures, "only an answer starts the peer afresh")
+}
+
+// A peer nobody has tried for an hour is forgotten, so the map holds the
+// peers in use and not every peer that ever failed.
+func TestPeerBackoffForgetsPeersNobodyTries(t *testing.T) {
+	b := newPeerBackoff()
+	p := testPeer(1)
+
+	b.Fail(p)
+	b.mu.Lock()
+	b.state[p].until = time.Now().Add(-backoffForget)
+	b.state[p].touched = time.Now().Add(-backoffForget - time.Second)
+	b.mu.Unlock()
+
+	require.True(t, b.Eligible(p))
+
+	b.mu.Lock()
+	_, kept := b.state[p]
+	b.mu.Unlock()
+	require.False(t, kept)
 }
 
 // TestSamplePeersRespectsCeiling is the whole point of the change: the fan-out

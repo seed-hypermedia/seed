@@ -116,10 +116,13 @@ func (b *peerBackoff) Eligible(pid peer.ID) bool {
 	if now.Before(e.until) {
 		return false
 	}
-	// Timer expired: forget it entirely so the peer re-enters the pool with a
-	// clean slate. If it fails again it starts a fresh ladder, which is the
-	// behaviour we want for peers that are intermittently reachable.
-	delete(b.state, pid)
+	// The wait is over, so the peer may be tried again. Its failures still
+	// count: only an answer (Succeed) starts it afresh, or a peer that is gone
+	// for good would come back after the shortest wait every time.
+	if now.Sub(e.touched) > backoffForget {
+		delete(b.state, pid)
+	}
+
 	return true
 }
 

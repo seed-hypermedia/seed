@@ -333,8 +333,9 @@ const (
 	// process list of the operating system.
 	perfDebugBusiest = 25
 	// psColumns is what the process list asks for. parseProcessList reads
-	// these columns; the name is last because it can hold spaces.
-	psColumns = "pid,ppid,user,pri,nice,stat,time,comm"
+	// these columns; the name is last because it can hold spaces. rss is the
+	// memory of each process that is in RAM, without what is compressed.
+	psColumns = "pid,ppid,user,pri,nice,stat,rss,time,comm"
 )
 
 // systemCommand is a program of the operating system whose output a capture

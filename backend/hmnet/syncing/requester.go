@@ -1381,23 +1381,28 @@ func syncTrigger(ctx context.Context) string {
 
 // memberKeys selects each local key that belongs to at least one requested space.
 func (s *Service) memberKeys(ctx context.Context, keys []core.NamedKeyPair, spaces ...core.Principal) ([]*core.KeyPair, error) {
-	var out []*core.KeyPair
+	var (
+		pairs      []*core.KeyPair
+		principals []core.Principal
+	)
 
 	for _, kp := range keys {
-		if kp.KeyPair == nil {
-			continue
+		if kp.KeyPair != nil {
+			pairs = append(pairs, kp.KeyPair)
+			principals = append(principals, kp.Principal())
 		}
+	}
 
-		for _, space := range spaces {
-			ok, err := s.index.IsPrivateMember(ctx, space, kp.Principal())
-			if err != nil {
-				return nil, err
-			}
+	members, err := s.index.PrivateMembers(ctx, spaces, principals)
+	if err != nil {
+		return nil, err
+	}
 
-			if ok {
-				out = append(out, kp.KeyPair)
-				break
-			}
+	var out []*core.KeyPair
+
+	for i, ok := range members {
+		if ok {
+			out = append(out, pairs[i])
 		}
 	}
 

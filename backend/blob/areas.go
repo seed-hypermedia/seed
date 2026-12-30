@@ -336,9 +336,50 @@ func (idx *Index) IsOpen(ctx context.Context, a Area) (bool, error) {
 	return idx.CanRead(ctx, a)
 }
 
-// IsPrivateMember reports whether a key is a private member of a space.
-func (idx *Index) IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error) {
+// IsPrivateMember reports whether any of the keys is a private member of a
+// space. It reads the database once, however many keys there are.
+func (idx *Index) IsPrivateMember(ctx context.Context, space core.Principal, keys ...core.Principal) (bool, error) {
+	if len(keys) == 0 {
+		return false, nil
+	}
+
 	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
-		return IsPrivateMemberInDB(conn, space, key)
+		return anyPrivateMember(conn, []core.Principal{space}, keys)
 	})
+}
+
+// PrivateMembers reports, for each key, whether it is a private member of any
+// of the spaces. It reads the database once.
+func (idx *Index) PrivateMembers(ctx context.Context, spaces, keys []core.Principal) ([]bool, error) {
+	if len(spaces) == 0 || len(keys) == 0 {
+		return make([]bool, len(keys)), nil
+	}
+
+	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) ([]bool, error) {
+		out := make([]bool, len(keys))
+
+		for i := range keys {
+			ok, err := anyPrivateMember(conn, spaces, keys[i:i+1])
+			if err != nil {
+				return nil, err
+			}
+
+			out[i] = ok
+		}
+
+		return out, nil
+	})
+}
+
+func anyPrivateMember(conn *sqlite.Conn, spaces, keys []core.Principal) (bool, error) {
+	for _, space := range spaces {
+		for _, key := range keys {
+			ok, err := IsPrivateMemberInDB(conn, space, key)
+			if err != nil || ok {
+				return ok, err
+			}
+		}
+	}
+
+	return false, nil
 }

@@ -425,19 +425,19 @@ func TestParseCPUTime(t *testing.T) {
 }
 
 func TestBusiestProcesses(t *testing.T) {
-	const start = `  PID  PPID USER       PRI NI STAT      TIME COMM
-    1     0 root        37  0 Ss     1:00.00 /sbin/launchd
-  300     1 root         4  0 Rs    10:00.00 /System/Library/Frameworks/CoreServices.framework/Support/mds_stores
-  410     1 me          31  0 S      0:05.00 /Applications/Seed.app/Contents/Frameworks/Seed Helper (Renderer).app/Contents/MacOS/Seed Helper (Renderer)
-  420   400 me          31  0 S      0:02.00 /Applications/Seed.app/Contents/Resources/seed-daemon-aarch64-apple-darwin
+	const start = `  PID  PPID USER       PRI NI STAT    RSS      TIME COMM
+    1     0 root        37  0 Ss  2048     1:00.00 /sbin/launchd
+  300     1 root         4  0 Rs  2048    10:00.00 /System/Library/Frameworks/CoreServices.framework/Support/mds_stores
+  410     1 me          31  0 S  2048      0:05.00 /Applications/Seed.app/Contents/Frameworks/Seed Helper (Renderer).app/Contents/MacOS/Seed Helper (Renderer)
+  420   400 me          31  0 S  2048      0:02.00 /Applications/Seed.app/Contents/Resources/seed-daemon-aarch64-apple-darwin
 `
 
-	const end = `  PID  PPID USER       PRI NI STAT      TIME COMM
-    1     0 root        37  0 Ss     1:00.00 /sbin/launchd
-  300     1 root         4  0 Rs    10:20.00 /System/Library/Frameworks/CoreServices.framework/Support/mds_stores
-  410     1 me          31  0 S      0:09.00 /Applications/Seed.app/Contents/Frameworks/Seed Helper (Renderer).app/Contents/MacOS/Seed Helper (Renderer)
-  420   400 me          31  0 S      0:03.00 /Applications/Seed.app/Contents/Resources/seed-daemon-aarch64-apple-darwin
-  500     1 _spotlight   4  0 R      0:05.00 /usr/libexec/started later
+	const end = `  PID  PPID USER       PRI NI STAT    RSS      TIME COMM
+    1     0 root        37  0 Ss  2048     1:00.00 /sbin/launchd
+  300     1 root         4  0 Rs  2048    10:20.00 /System/Library/Frameworks/CoreServices.framework/Support/mds_stores
+  410     1 me          31  0 S  2048      0:09.00 /Applications/Seed.app/Contents/Frameworks/Seed Helper (Renderer).app/Contents/MacOS/Seed Helper (Renderer)
+  420   400 me          31  0 S  2048      0:03.00 /Applications/Seed.app/Contents/Resources/seed-daemon-aarch64-apple-darwin
+  500     1 _spotlight   4  0 R  2048      0:05.00 /usr/libexec/started later
 `
 
 	lines := busiestProcesses(parseProcessList([]byte(start)), parseProcessList([]byte(end)), 10*time.Second, 420, 3)
@@ -470,9 +470,9 @@ func TestPerfDebugCaptureKeepsSystemOutput(t *testing.T) {
 
 	// A process list whose CPU times grow with each run, as those of ps do.
 	list := fmt.Sprintf(`n=$(cat %[1]s 2>/dev/null || echo 0); echo $((n+1)) > %[1]s
-echo "PID PPID USER PRI NI STAT TIME COMM"
-echo "%[2]d 1 me 31 0 S 0:0$n.00 /opt/seed daemon"
-echo "7 1 root 4 0 R 0:0$((n*3)).00 /usr/libexec/busy"`, counter, os.Getpid())
+echo "PID PPID USER PRI NI STAT RSS TIME COMM"
+echo "%[2]d 1 me 31 0 S 2048 0:0$n.00 /opt/seed daemon"
+echo "7 1 root 4 0 R 2048 0:0$((n*3)).00 /usr/libexec/busy"`, counter, os.Getpid())
 	rec.lists = []systemCommand{
 		{file: "processes", argv: []string{"/bin/sh", "-c", list}},
 		{file: "threads", argv: []string{"/bin/sh", "-c", "echo threads"}},

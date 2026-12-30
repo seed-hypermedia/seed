@@ -188,8 +188,8 @@ func appThreadCommands() []systemCommand {
 
 // systemStateCommands describe the machine: which Mac and which macOS it
 // is, the power source, low power mode and the limits macOS puts on the
-// CPUs when the machine is hot, whether the machine is fully awake, and what
-// top sees over five seconds.
+// CPUs when the machine is hot, whether the machine is fully awake, what top
+// sees over five seconds, and which processes hold the most memory.
 func systemStateCommands() []systemCommand {
 	return []systemCommand{
 		{file: "system", argv: []string{"/usr/bin/sw_vers"}},
@@ -204,7 +204,12 @@ func systemStateCommands() []systemCommand {
 		{file: "system", argv: []string{"/usr/bin/pmset", "-g", "assertions"}},
 		{file: "top", argv: []string{
 			"/usr/bin/top", "-l", "2", "-s", "5", "-n", "40", "-o", "cpu",
-			"-stats", "pid,command,cpu,time,threads,state,user",
+			"-stats", "pid,command,cpu,time,threads,state,mem,cmprs,user",
+		}},
+		// Whoever holds the memory is often idle, so it needs its own list.
+		{file: "top", argv: []string{
+			"/usr/bin/top", "-l", "1", "-n", "40", "-o", "mem",
+			"-stats", "pid,command,mem,cmprs,cpu,state,user",
 		}},
 	}
 }

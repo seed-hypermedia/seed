@@ -200,6 +200,13 @@ func TestSpaceMembershipFollowsKeyline(t *testing.T) {
 		t.Helper()
 		require.True(t, must.Do2(idx.IsValidWriter(ctx, owner, "/public", session)))
 		require.Equal(t, want, must.Do2(idx.IsPrivateMember(ctx, owner, session)))
+
+		stranger := coretest.NewTester("bob").Account.Principal()
+		require.Equal(t, want, must.Do2(idx.IsPrivateMember(ctx, owner, stranger, session)), "any of the keys is enough")
+		require.False(t, must.Do2(idx.IsPrivateMember(ctx, owner)), "no key is no member")
+		require.Equal(t, []bool{want, false},
+			must.Do2(idx.PrivateMembers(ctx, []core.Principal{coretest.NewTester("carol").Account.Principal(), owner}, []core.Principal{session, stranger})),
+			"each key gets its own answer, over all the spaces")
 		require.Equal(t, want, must.Do2(idx.CanRead(ctx, area, KeyNode(session))))
 		require.NoError(t, db.WithSave(ctx, func(conn *sqlite.Conn) error {
 			allowed, err := keyline.Allows(ctx, keylinesqlite.Tx{Conn: conn}, area.Node(), KeyNode(session), keyline.Read)
