@@ -1,6 +1,7 @@
 import {MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
 import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {Button} from '@shm/ui/button'
 import {IMAGE_FILE_ACCEPT} from '@shm/ui/image-processing'
 import {OptionsDropdown} from '@shm/ui/options-dropdown'
@@ -9,7 +10,7 @@ import {toast} from '@shm/ui/toast'
 import {cn} from '@shm/ui/utils'
 import {Node as PMNode} from 'prosemirror-model'
 import {NodeSelection} from 'prosemirror-state'
-import {useRef, useState} from 'react'
+import {useContext, useRef, useState} from 'react'
 import {useBlockLinkItem} from './block-link-item'
 import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
@@ -135,6 +136,9 @@ export const MediaContainer = ({
   const copyLink = useBlockLinkItem({editor, block})
   const canEditMedia = editor.renderType !== 'viewer' && editor.renderType !== 'embed' && canEdit
   const mediaLabel = mediaType === 'image' ? 'Image options' : 'Video options'
+  // Published comments are previews: readers open the source for its actions.
+  const inComment = useContext(CommentContentContext)
+  const commentPreview = inComment && !editor.commentEditor
 
   const handleDragReplace = async (file: File) => {
     if (file.size > MAX_FILE_SIZE_B) {
@@ -426,7 +430,7 @@ export const MediaContainer = ({
             )}
           </>
         )}
-        {onSubmitUrl && !canEditMedia && copyLink && (
+        {onSubmitUrl && !canEditMedia && copyLink && !commentPreview && (
           <div
             className="bn-block-menu absolute top-2 right-2 z-10"
             onPointerDown={(event) => event.stopPropagation()}

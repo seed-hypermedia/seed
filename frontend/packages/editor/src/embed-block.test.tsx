@@ -1,5 +1,6 @@
 import {unpackHmId} from '@seed-hypermedia/client/hm-types'
 // @vitest-environment jsdom
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {createRoot, type Root} from 'react-dom/client'
 import {type HTMLAttributes} from 'react'
 import {act} from 'react-dom/test-utils'
@@ -165,24 +166,30 @@ function renderEmbedBlock({
   isEditing = false,
   view = 'Card',
   renderType = 'document',
+  inComment = false,
+  commentEditor = false,
   beginEditIfNeeded = vi.fn(),
 }: {
   canEdit?: boolean
   isEditing?: boolean
   view?: 'Card' | 'Content' | 'Comments' | 'Link'
   renderType?: 'document' | 'viewer' | 'embed'
+  inComment?: boolean
+  commentEditor?: boolean
   beginEditIfNeeded?: ReturnType<typeof vi.fn>
 } = {}) {
   editorGateMock.current = {canEdit, isEditing, beginEditIfNeeded}
   act(() => {
     root.render(
-      EmbedBlock.render({
-        block: {
-          id: 'block-1',
-          props: {draftId: '', url: 'hm://uid/doc', view, parentBlockId: ''},
-        } as any,
-        editor: {renderType} as any,
-      }),
+      <CommentContentContext.Provider value={inComment}>
+        {EmbedBlock.render({
+          block: {
+            id: 'block-1',
+            props: {draftId: '', url: 'hm://uid/doc', view, parentBlockId: ''},
+          } as any,
+          editor: {renderType, commentEditor} as any,
+        })}
+      </CommentContentContext.Provider>,
     )
   })
 }
@@ -321,6 +328,39 @@ describe('EmbedBlock card navigation mode', () => {
       'false',
     )
   })
+})
+
+describe('EmbedBlock comment preview menus', () => {
+  // Published comments render embeds as previews: the comment's own "..." menu
+  // owns the actions, so an embed inside a read-only comment shows no menu of
+  // its own. The comment composer keeps its Edit/Remove menu.
+  for (const renderType of ['viewer', 'embed'] as const) {
+    it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+      `hides the embed menu for %s embeds in a published comment rendered as ${renderType}`,
+      (view) => {
+        renderEmbedBlock({canEdit: false, isEditing: false, view, renderType, inComment: true})
+
+        expect(container.querySelector('[aria-label="Subdocument options"]')).toBeNull()
+        expect(container.querySelector('[aria-label="Embed options"]')).toBeNull()
+      },
+    )
+  }
+
+  it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+    'keeps the %s embed menu in the comment composer',
+    (view) => {
+      renderEmbedBlock({
+        canEdit: true,
+        isEditing: true,
+        view,
+        renderType: 'document',
+        inComment: true,
+        commentEditor: true,
+      })
+
+      expect(container.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
+    },
+  )
 })
 
 describe('EmbedLauncherInput paste handling', () => {

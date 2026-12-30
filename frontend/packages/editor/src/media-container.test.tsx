@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {Schema} from 'prosemirror-model'
@@ -267,5 +268,58 @@ describe('MediaContainer image caption', () => {
     expect(container.querySelector('[data-testid="image-more"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="image-copy-link"]')).toBeNull()
     expect(container.querySelector('[data-testid="image-comment"]')).toBeNull()
+  })
+})
+
+describe('MediaContainer comment preview options', () => {
+  function makeImageBlock() {
+    return {id: 'block-1', type: 'image', props: {url: 'ipfs://bafyimage'}, content: [], children: []} as any
+  }
+
+  function makeReadonlyViewerEditor() {
+    return {
+      ...makeEditor(false),
+      renderType: 'viewer',
+    } as any
+  }
+
+  it('shows the Image options menu for a read-only image outside a comment', () => {
+    const editor = makeReadonlyViewerEditor()
+    act(() => {
+      root.render(
+        <MediaContainer
+          editor={editor}
+          block={makeImageBlock()}
+          mediaType="image"
+          assign={() => {}}
+          onSubmitUrl={() => {}}
+        >
+          <div data-testid="media-child" />
+        </MediaContainer>,
+      )
+    })
+
+    expect(container.querySelector('[aria-label="Image options"]')).not.toBeNull()
+  })
+
+  it('hides the Image options menu for a read-only image inside a published comment', () => {
+    const editor = makeReadonlyViewerEditor()
+    act(() => {
+      root.render(
+        <CommentContentContext.Provider value={true}>
+          <MediaContainer
+            editor={editor}
+            block={makeImageBlock()}
+            mediaType="image"
+            assign={() => {}}
+            onSubmitUrl={() => {}}
+          >
+            <div data-testid="media-child" />
+          </MediaContainer>
+        </CommentContentContext.Provider>,
+      )
+    })
+
+    expect(container.querySelector('[aria-label="Image options"]')).toBeNull()
   })
 })
