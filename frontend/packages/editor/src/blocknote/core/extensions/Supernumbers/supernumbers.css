@@ -2,12 +2,12 @@
    Visual appearance is handled by Tailwind utility classes set on the element. */
 .bn-supernumber-badge {
   position: absolute;
-  top: 0px;
-  right: -24px;
+  top: 3px;
+  right: -32px;
   z-index: 10;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
 
 /* On narrow viewports the badge stays at its right gutter position; it is
-   already small enough that most mobile margins can accommodate -24px. */
+   already small enough that most mobile margins can accommodate -32px. */
