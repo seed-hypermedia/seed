@@ -123,7 +123,7 @@ How the activity monitor works: <!-- id:nkzChSE8 -->
 - The event's create time does not matter. A comment that reaches the server hours after it was written still fires when the monitor first sees it.
 - There is one filter by time, on the first poll for a feed. That poll only admits events created after the earliest enabled trigger for that feed.
 - The watermark moves forward after each firing is saved. The watermark is saved too (`activity_watermarks`). So after a restart the monitor continues from the last handled event and does not replay.
-- Polling depends on triggers. A wait for activity on an account with no enabled activity trigger only ends by timeout. A wait for a signal does not depend on polling.
+- Polling depends on triggers. A wait for activity on an account with no enabled trigger other than a schedule only ends by timeout. A wait for a signal does not depend on polling.
 
 The **schedule monitor** checks enabled `schedule` triggers on the same interval, records their firings, and disables a `once` trigger at fire time, before its run starts. <!-- id:4faqwRaM -->
 

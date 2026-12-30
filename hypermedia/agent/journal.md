@@ -42,7 +42,7 @@ A client can watch a run over a [WebSocket subscription](../build/websocket-subs
 
 - `GetRunJournal {runId, afterSeq?}` in the [signed API](../build/signed-api.md) returns a run's entries in order. <!-- id:yAPi0BzU -->
 - A subscription to `runs/<rootRunId>` replays the journal of every run in the [run tree](./runs.md) and then streams new entries. <!-- id:PjoWgS37 -->
-- On a run page, **Activity** lists the entries and **Tool calls** shows each call with its result. A failed run's error names the `callSeq` of the call it came from, so the error chip can open that call. <!-- id:F1udfU0y -->
+- On a run page, **How it ran** shows each call with its result, and **Raw journal** lists the entries. A failed run's error names the `callSeq` of the call it came from, so the error chip can open that call. <!-- id:F1udfU0y -->
 
 # See also <!-- id:rHTm9gpi -->
 

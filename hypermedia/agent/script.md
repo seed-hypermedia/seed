@@ -39,7 +39,7 @@ Two rules:
 
 A script can park on a timer, an event, or its children. It holds nothing while it waits. On resume the runtime runs the source again from the top and answers each effect from the journal.
 
-A loop that would grow past the journal's limit ends into a fresh run with [continueAsNew](./continue-as-new.md). A script can also have a time budget; see [delegation budgets](./delegation-budgets.md#the-wall-clock-budget-of-a-script).
+A loop that would grow past the journal's limit ends into a fresh run with [continueAsNew](./continue-as-new.md).
 
 # See also <!-- id:7VeMo9KX -->
 

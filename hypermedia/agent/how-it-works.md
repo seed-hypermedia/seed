@@ -16,7 +16,7 @@ This page has three parts: the principles the design follows, the components, an
 5. **Secret redaction**: the server stores API keys encrypted and never returns them in a response. <!-- id:0HDC4TeT -->
 6. **Visible tools**: every tool call and every tool result is a saved session event, and the app shows it. <!-- id:MArR08vh -->
 7. **Shared Hypermedia behavior**: [`read`](./read.md) uses the same [SDK](../build/sdk.md) code as the [CLI](../build/cli.md) to resolve URLs. It does not run the CLI as a program. <!-- id:1_gfqzKV -->
-8. **Inspectable operation**: saved session events, the signed read actions, and diagnostic logs help you debug. Nothing can be inspected without a signature. <!-- id:ldqXhH-1 -->
+8. **Inspectable operation**: saved session events, the signed read actions, and diagnostic logs help you debug. An agent's data can be inspected only with a signature. A running [app](../app.md) is different: anyone can read its tools and [their recent calls](../tool.md). <!-- id:ldqXhH-1 -->
 9. **Few verbs, one address space**: the model starts with five verbs, `read`, [`write`](./write.md), `call`, `delegate` and `plan`, plus the two session verbs `status` and [`continue_session`](./session-continuation.md). A new feature arrives as a new address or a new [callable](./callables.md). It never adds a verb. A callable the thread has used is [promoted](./promotion.md) to a tool of its own. <!-- id:Y-pjolWg -->
 10. **Configuration is content**: an agent's tools and memory are in its [Space](./space.md). The agent and its owner can both address and read them. <!-- id:5lhl3lKX -->
 11. **The log is symmetric**: the person holds the same verbs as the agent. Every event in the [Log](./log.md) has an [actor](./actor.md), and there is no hidden channel between the two. <!-- id:3AOgn7T0 -->
@@ -70,7 +70,7 @@ Steps 1 to 8 set an agent up. Steps 9 to 21 follow one message.
 3. The app opens a signed WebSocket subscription for the selected account. <!-- id:tn8sA958 -->
 4. The person sets up a [model provider](./model-providers.md) in the **Model providers** dialog. <!-- id:Ckat4Ybf -->
 5. The app sends signed `SetSecret` and `SetModelProvider` actions. <!-- id:TNB496ji -->
-6. The person creates an agent from the **New** menu of the [home document](../protocol/spaces.md). <!-- id:6rIhCXQw -->
+6. The person picks **Agent** from the plus button beside Home in the file browser. This creates the agent under the [home document](../protocol/spaces.md). <!-- id:6rIhCXQw -->
 7. The app publishes the agent's document and sends a signed `CreateAgent`. <!-- id:Mw42bAcf -->
 8. The server saves the agent and tells subscribed clients that the account changed. <!-- id:U2T3lUGx -->
 9. The person opens the agent and creates or opens a [session](./session.md). <!-- id:Mx7jRmmi -->
@@ -82,7 +82,7 @@ Steps 1 to 8 set an agent up. Steps 9 to 21 follow one message.
 15. The server emits `session-partial` events with new model text, token usage so far, and what the turn is doing. <!-- id:Tmz1FBxK -->
 16. The WebSocket sends `appendPartial` events to subscribed clients. <!-- id:t5ien6K3 -->
 17. The app draws the partial text with the shared markdown renderer. <!-- id:5V6t_xTb -->
-18. The server copies tool calls and results from the store into the log as saved events. They carry no actor field, so they read as the agent's. A [`call`](./call.md) for a tool the thread has not used returns that tool's [contract](./contract.md) in place of an error. Once the contract is in the transcript, the tool is promoted for the rest of the thread. <!-- id:aSLd8Isz -->
+18. The server copies tool calls and results from the store into the log as saved events. They carry no actor field, so they read as the agent's. A [`call`](./call.md) whose input does not match the tool's schema returns that tool's [contract](./contract.md) with the errors. Once a thread has called a tool, or read its contract, the tool is promoted for the rest of the thread. <!-- id:aSLd8Isz -->
 19. If the turn used [`delegate`](./delegate.md), each [child](./child.md) gets its own run row: a model child with its own session, or a [script](./script.md) child in the QuickJS engine. The parent's run [parks](./park.md) on them, holds no resources, and goes on when they finish. <!-- id:nKBBy1Gx -->
 20. The server saves the final assistant message as an event. Then the run finishes: it adds up the token usage of its children, settles the [plan](./plan.md) steps whose children all succeeded, and records any [obligation](./obligations.md) it did not meet. <!-- id:ZwcfQgzb -->
 21. The session status becomes `idle`, or `error` when the latest run failed. <!-- id:2lxTmx1B -->
