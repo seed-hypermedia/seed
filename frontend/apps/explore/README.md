@@ -6,26 +6,26 @@ Browse the data on the Hypermedia network
 
 ### Prerequisites
 
-- Node.js (v16+)
-- Yarn
+- Node.js (v22+)
+- pnpm
 
 ### Setup
 
-1. Install dependencies:
+1. Install dependencies, from the project root:
 
    ```bash
-   yarn install
+   pnpm install
    ```
 
 2. Start the development server:
 
    ```bash
-   yarn dev
+   pnpm explore
    ```
 
 3. Build for production:
    ```bash
-   yarn build
+   pnpm explore:build
    ```
 
 ## Environment Variables
@@ -43,16 +43,14 @@ The app includes a settings panel accessible via the gear icon in the lower left
 - Explore API Host: The URL of the API server
 
 ```
-cd frontend/apps/explore
-yarn
-yarn dev
+pnpm install
+pnpm explore
 ```
 
 ## Deploy
 
 ```
-cd frontend/apps/explore
-yarn
-yarn build
+pnpm install
+pnpm explore:build
 # the build is in frontend/apps/explore/dist
 ```

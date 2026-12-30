@@ -123,7 +123,7 @@ is optional caption.
 }
 ```
 
-`view`: `"Content"` (inline), `"Card"` (preview card), `"Comments"` (comment thread).
+`view`: `"Content"` (inline), `"Card"` (preview card), `"Comments"` (comment thread), `"Link"` (plain link).
 
 ### WebEmbed
 
@@ -180,8 +180,8 @@ The `attributes.childrenType` field on a parent block controls how its `children
 
 ## Annotations (Inline Formatting)
 
-Annotations mark spans within a block's `text` using byte-offset arrays `starts` and `ends`. Multiple spans of the same
-annotation type are encoded in the same annotation object.
+Annotations mark spans within a block's `text` using offset arrays `starts` and `ends`, counted in Unicode code points.
+Multiple spans of the same annotation type are encoded in the same annotation object.
 
 | Type        | Fields                   | Description            |
 | ----------- | ------------------------ | ---------------------- |

@@ -27,7 +27,7 @@ The daemon is in `backend/`, written in Go. The entry point is `backend/cmd/seed
 
 The protobuf definitions are in `proto/`. They generate both the Go server and the TypeScript clients. Run `./dev gen` after you change them.
 
-`backend/cmd` holds other binaries beside the daemon: `monitord` (health checks of sites), `relayd` (a libp2p [relay](../protocol/network.md), a server that forwards connections for peers behind NAT), `pingp2p` (a connectivity test), and `mkdb` (a database tool). The `seed-daemon` binary also has maintenance subcommands. `seed-daemon -help` lists them. <!-- id:XR_ivu-Q -->
+`backend/cmd` holds other binaries beside the daemon: `monitord` (health checks of sites), `relayd` (a libp2p [relay](../protocol/network.md), a server that forwards connections for peers behind NAT), `pingp2p` (a connectivity test), and `mkdb` (a database tool). `seedx` holds the maintenance commands. The end of this page describes it. <!-- id:XR_ivu-Q -->
 
 # How programs talk to it <!-- id:Xn2Taszv -->
 

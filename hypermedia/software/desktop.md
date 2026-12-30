@@ -132,7 +132,7 @@ The renderer publishes with `@seed-hypermedia/client`, the [SDK](../build/sdk.md
 
 ## Agents <!-- id:n3tPWtmN -->
 
-The desktop app shows the agents interface. It talks to the hosted [app environment](./app-environment.md) by default. It can also run a local one, and you can add hosted or self-hosted app environments in Settings. [Seed Agents](../agent.md) describes the chat, the tools and the [triggers](../trigger.md), and [Agents in the app](../agent/in-the-app.md) describes the interface. <!-- id:tUaDmTAs -->
+The desktop app shows the agents interface. It talks to the hosted [app environment](./app-environment.md) by default. It can also run a local one. You choose another app environment, hosted or your own, when you create an agent or an app. [Seed Agents](../agent.md) describes the chat, the tools and the [triggers](../trigger.md), and [Agents in the app](../agent/in-the-app.md) describes the interface. <!-- id:tUaDmTAs -->
 
 ## Notifications <!-- id:riGr4_J9 -->
 

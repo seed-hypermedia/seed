@@ -159,7 +159,7 @@ panel, policy modules and the real Electron fixture in `frontend/apps/desktop/te
 
 ## Third-party cookies (Phase 1.5)
 
-Electron 44.5.1 exposes cookie storage and Storage Access permissions, but no supported per-session third-party cookie
+Electron 44.9.3 exposes cookie storage and Storage Access permissions, but no supported per-session third-party cookie
 toggle. Chromium feature switches are process-wide and are not a stable partition policy. The browser's network hooks
 strip `Cookie` and `Set-Cookie` on requests outside the top-level document's approximate registrable domain. Main-frame
 navigations, including every OAuth redirect, retain their cookies. GPC shares the same header hook.
