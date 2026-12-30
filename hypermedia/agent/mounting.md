@@ -41,12 +41,13 @@ The dialog asks for a name, a model, and what the agent may write. It shows the 
 
 The [reasoning level](./reasoning-levels.md) and [thoroughness](./delegation-budgets.md) start at their defaults. You change them later in the agent's Settings.
 
-Creating the agent does these things in order:
+In a [private space](../protocol/privacy.md), use the space owner's key and select **The whole space**. This grants the agent's account permission to read and write every document in the space. The grant cannot be revoked. Neither **Its own document** nor **Nothing here** grants private membership. The app leaves the choice to the owner.
 
-1. The server creates a [signing identity](./identity.md) for the agent.
-2. The app publishes the document under home, at a path made from the name. A number is added to the path when a document already exists there. The body is an embed of the [Agent Guide](./guide.md).
-3. The server creates the agent under that document id, with the default [grants](./grants.md): [`search`](./callables.md), `web_search`, [`execute`](./code-execution.md) and `publish`.
-4. The app publishes the write access chosen in the dialog as a [capability](../capability.md).
+The app publishes the document under home, at a path made from the name. A number is added to the path when a document already exists there. The body is an embed of the [Agent Guide](./guide.md).
+
+For a private space, the server creates the agent's [signing identity](./identity.md) first. The app includes the signed private [profile](../profile.md) and the owner's [capability](../capability.md) for that identity with the document. The hosted server signs in as the agent to verify its document and read its instructions on each turn. Access follows the agent's own account, even when its owner has other agents.
+
+The server registers the agent under the document id with the default [grants](./grants.md). In a public space the app publishes the selected write scope after registration.
 
 If the document is published and the server action fails, **Retry** uses the same document, signing identity and request again. The server also creates an enabled `activity` trigger for mentions, replies and [comments](../protocol/comments.md), so mentioning the agent's [account](../protocol/identity.md), replying to it, or commenting on its documents starts a [session](./session.md). See [triggers](./triggers.md).
 
@@ -82,7 +83,7 @@ Two capabilities connect the agent and the space that holds its document.
 
 | Scope | Capability | Effect |
 | --- | --- | --- |
-| **Its own document** (the default) | `WRITER` at the document's path | The agent can edit its document and publish its tools, pages and notes under it. |
+| **Its own document** (public space default) | `WRITER` at the document's path | The agent can edit its document and publish its tools, pages and notes under it. |
 | **The whole space** | `WRITER` at the root | The agent can publish and edit anywhere in the space, like any writer. |
 | **Nothing here** | none | The agent can publish only into its own account. |
 

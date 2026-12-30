@@ -116,12 +116,12 @@ The **activity monitor** polls the Hypermedia server's activity feed, which is t
 
 How the activity monitor works: <!-- id:nkzChSE8 -->
 
-- The monitor only polls for accounts that have at least one enabled trigger that is not a schedule. Webhook and run-completed triggers keep polling alive too.
-- Each event goes to two consumers through one shared matcher: trigger matching, and any run parked on `ctx.waitForEvent({eventType, resource, author})` for that account.
+- The monitor polls separately for each agent with an enabled trigger other than a schedule. A hosted agent reads the feed as its [primary account](./identity.md). Webhook and run-completed triggers keep polling alive too.
+- Only that agent's triggers and its runs parked on `ctx.waitForEvent({eventType, resource, author})` receive its events. Apps poll separately.
 - The monitor asks for the feed in **observed** order. So a [blob](../protocol/blobs.md) that reached the server late appears at the top when it arrives.
-- An event is new when its key is not in the account's watermark. The watermark is a ring of the most recently seen keys.
+- An event is new when its key is not in the watermark for this agent and its current primary account. The watermark is a ring of the most recently seen keys.
 - The event's create time does not matter. A comment that reaches the server hours after it was written still fires when the monitor first sees it.
-- There is one filter by time, on the first poll for an account. That poll only admits events created after the account's earliest enabled trigger.
+- There is one filter by time, on the first poll for a feed. That poll only admits events created after the earliest enabled trigger for that feed.
 - The watermark moves forward after each firing is saved. The watermark is saved too (`activity_watermarks`). So after a restart the monitor continues from the last handled event and does not replay.
 - Polling depends on triggers. A wait for activity on an account with no enabled activity trigger only ends by timeout. A wait for a signal does not depend on polling.
 

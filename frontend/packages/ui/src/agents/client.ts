@@ -107,6 +107,7 @@ type AgentsResponse = AgentsProtocol.AgentResponse
 
 /** Health payload returned by the app environment status route. */
 export type AgentServerHealth = {
+  authenticatedAgentReads?: boolean
   status: string
   uptime: number
   /** The Seed HM API server the agent publishes to; desktop connects its local node to this for discovery. */

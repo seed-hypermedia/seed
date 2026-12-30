@@ -168,6 +168,7 @@ export function createAPIRoutes(
         protocol: buildInfo.protocol,
         minClientProtocol: buildInfo.minClientProtocol,
         hmServerUrl: svc.hmServerUrl,
+        authenticatedAgentReads: true,
         // Where clients reach this server (null when not configured).
         publicUrl: svc.publicUrl ?? null,
         // Stable identity: a server checks that the URL an app names is itself by matching this.
@@ -668,6 +669,7 @@ async function main(): Promise<void> {
   const svc = new apisvc.Service(db, cfg.dataDir, {
     onEvent: publish,
     hmServerUrl: cfg.activity.hmServerUrl,
+    desktopBridge: config.isDesktopBridge(cfg.activity.hmServerUrl),
     ipfsServerUrl: cfg.activity.ipfsServerUrl,
     publicUrl: cfg.publicUrl,
     web: cfg.web,

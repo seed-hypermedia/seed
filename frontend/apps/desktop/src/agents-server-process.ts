@@ -311,7 +311,7 @@ async function spawnAgentsServer(features: readonly AppEnvironmentFeature[]): Pr
   const child = spawn(binaryPath, args, {
     // Run from the binary's own directory, beside the files it ships with; see agents-server-path.ts.
     cwd: getAgentsServerWorkingDirectory(),
-    env: {...process.env},
+    env: {...process.env, DESKTOP_API_HTTP_URL: API_HTTP_URL},
     stdio: 'pipe',
   })
   serverProcess = child

@@ -45,7 +45,7 @@ const DEFAULT_POLL_TIMEOUT_MS = 60_000
 
 type Watermark = {seenKeys: string[]; lastSuccessAt?: number}
 
-type EnabledTriggerRow = {account_id: string; created_at: number; source_cbor: Uint8Array}
+type EnabledTriggerRow = {account_id: string; agent_id: string | null; created_at: number; source_cbor: Uint8Array}
 
 /** Polls HM ActivityFeed and asks the agent service to fire matching triggers. */
 export class ActivityMonitor {
@@ -84,7 +84,13 @@ export class ActivityMonitor {
    * a cycle repeatedly cut short still makes progress — the next cycle starts again from the first account.
    */
   async pollOnce(signal?: AbortSignal): Promise<void> {
-    for (const accountId of this.#enabledTriggerAccounts()) {
+    const feeds = new Map<string, EnabledTriggerRow>()
+    for (const row of this.#enabledActivityTriggerRows()) {
+      const key = JSON.stringify([row.account_id, row.agent_id])
+      const first = feeds.get(key)
+      if (!first || row.created_at < first.created_at) feeds.set(key, row)
+    }
+    for (const {account_id: accountId, agent_id: agentId, created_at: earliest} of feeds.values()) {
       if (signal?.aborted) {
         console.warn('[Agents Activity] Poll cycle aborted, skipping remaining accounts', {
           nextAccountId: accountId,
@@ -92,7 +98,7 @@ export class ActivityMonitor {
         })
         return
       }
-      await this.#pollAccount(accountId, signal)
+      await this.#pollAccount(accountId, agentId, earliest, signal)
     }
   }
 
@@ -106,13 +112,17 @@ export class ActivityMonitor {
     return cycle ? AbortSignal.any([perRequest, cycle]) : perRequest
   }
 
-  async #pollAccount(accountId: string, signal?: AbortSignal): Promise<void> {
+  async #pollAccount(accountId: string, agentId: string | null, earliest: number, signal?: AbortSignal): Promise<void> {
     const startedAt = Date.now()
-    const client = this.#options.client ?? createSeedClient(this.#options.hmServerUrl)
-    const previous = this.#getWatermark(accountId)
+    let cursorUrl = this.#options.hmServerUrl
     const fetched: activityTriggers.ActivityFeedEvent[] = []
     let pageToken: string | undefined
     try {
+      // This fragment partitions the stored cursor only. No request sends it to the node.
+      const reader = agentId && !this.#options.client ? this.#service.activityReader(accountId, agentId) : null
+      if (agentId) cursorUrl = activityCursorUrl(cursorUrl, agentId, reader?.principal)
+      const client = this.#options.client ?? reader?.client ?? createSeedClient(this.#options.hmServerUrl)
+      const previous = this.#getWatermark(accountId, cursorUrl)
       log.debug('[Agents Activity] Polling feed', {
         accountId,
         serverUrl: this.#options.hmServerUrl,
@@ -128,7 +138,7 @@ export class ActivityMonitor {
           {
             pageSize: this.#options.pageSize,
             pageToken,
-            currentAccount: accountId,
+            currentAccount: reader?.principal ?? accountId,
             filterEventType: ACTIVITY_EVENT_TYPES,
             // Order by local observation, not the event's claimed/create time, so a comment that
             // propagates late (old create time) surfaces at the TOP of the feed when it finally arrives —
@@ -162,18 +172,18 @@ export class ActivityMonitor {
         const seenKeys = uniqueKeys(fetched).slice(0, this.#options.pageSize)
         const firstRunEvents = fetched.filter((event) => {
           const eventAt = activityTriggers.activityEventTimeMs(event)
-          return eventAt !== null && eventAt >= this.#earliestEnabledTriggerCreatedAt(accountId)
+          return eventAt !== null && eventAt >= earliest
         })
         console.log('[Agents Activity] First poll processing events', {
           accountId,
           fetched: fetched.length,
           processing: firstRunEvents.length,
-          earliestTriggerCreatedAt: this.#earliestEnabledTriggerCreatedAt(accountId),
+          earliestTriggerCreatedAt: earliest,
         })
         for (const event of firstRunEvents.reverse()) {
-          await this.#service.processActivityEvent(accountId, event)
+          await this.#service.processActivityEvent(accountId, event, agentId)
         }
-        this.#setWatermark(accountId, {seenKeys}, startedAt, Date.now())
+        this.#setWatermark(accountId, cursorUrl, {seenKeys}, startedAt, Date.now())
         return
       }
 
@@ -203,14 +213,14 @@ export class ActivityMonitor {
         // Safe to stop early: the watermark advances after each event below, so an aborted cycle resumes
         // from the last handled event rather than replaying the batch.
         if (signal?.aborted) break
-        await this.#service.processActivityEvent(accountId, event)
+        await this.#service.processActivityEvent(accountId, event, agentId)
         const key = activityTriggers.activityEventKey(event)
         if (key) cursor = [key, ...cursor.filter((seen) => seen !== key)].slice(0, this.#options.pageSize)
-        this.#setWatermark(accountId, {seenKeys: cursor}, startedAt, Date.now())
+        this.#setWatermark(accountId, cursorUrl, {seenKeys: cursor}, startedAt, Date.now())
       }
       if (newEvents.length === 0) {
         // Nothing new this poll: still record success (refresh lastSuccessAt) and keep the cursor.
-        this.#setWatermark(accountId, {seenKeys: previous.seenKeys}, startedAt, Date.now())
+        this.#setWatermark(accountId, cursorUrl, {seenKeys: previous.seenKeys}, startedAt, Date.now())
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -225,38 +235,24 @@ export class ActivityMonitor {
         return
       }
       console.error('[Agents Activity] Poll failed', {accountId, serverUrl: this.#options.hmServerUrl, error: message})
-      this.#recordWatermarkError(accountId, startedAt, message)
+      this.#recordWatermarkError(accountId, cursorUrl, startedAt, message)
     }
-  }
-
-  #earliestEnabledTriggerCreatedAt(accountId: string): number {
-    const createdAt = this.#enabledActivityTriggerRows()
-      .filter((row) => row.account_id === accountId)
-      .reduce<number | null>(
-        (earliest, row) => (earliest === null ? row.created_at : Math.min(earliest, row.created_at)),
-        null,
-      )
-    return createdAt ?? Number.MAX_SAFE_INTEGER
-  }
-
-  #enabledTriggerAccounts(): string[] {
-    return Array.from(new Set(this.#enabledActivityTriggerRows().map((row) => row.account_id)))
   }
 
   #enabledActivityTriggerRows(): EnabledTriggerRow[] {
     return stmt<EnabledTriggerRow, []>(
       this.#db,
-      `SELECT account_id, created_at, source_cbor FROM agent_triggers WHERE enabled = 1`,
+      `SELECT account_id, agent_id, created_at, source_cbor FROM agent_triggers WHERE enabled = 1`,
     )
       .all()
       .filter((row) => cbor.decode<api.AgentTriggerSource>(row.source_cbor).type !== 'schedule')
   }
 
-  #getWatermark(accountId: string): Watermark | null {
+  #getWatermark(accountId: string, cursorUrl: string): Watermark | null {
     const row = stmt<{cursor_cbor: Uint8Array; last_success_at: number | null}, [string, string]>(
       this.#db,
       `SELECT cursor_cbor, last_success_at FROM activity_watermarks WHERE account_id = ? AND server_url = ?`,
-    ).get(accountId, this.#options.hmServerUrl)
+    ).get(accountId, cursorUrl)
     if (!row) return null
     const decoded = cbor.decode<Watermark>(row.cursor_cbor)
     return Array.isArray(decoded.seenKeys)
@@ -267,7 +263,13 @@ export class ActivityMonitor {
       : null
   }
 
-  #setWatermark(accountId: string, watermark: Watermark, lastPollAt: number, lastSuccessAt: number): void {
+  #setWatermark(
+    accountId: string,
+    cursorUrl: string,
+    watermark: Watermark,
+    lastPollAt: number,
+    lastSuccessAt: number,
+  ): void {
     stmt(
       this.#db,
       `INSERT INTO activity_watermarks (account_id, server_url, cursor_cbor, last_poll_at, last_success_at, last_error)
@@ -277,10 +279,10 @@ export class ActivityMonitor {
          last_poll_at = excluded.last_poll_at,
          last_success_at = excluded.last_success_at,
          last_error = NULL`,
-    ).run([accountId, this.#options.hmServerUrl, cbor.encode(watermark), lastPollAt, lastSuccessAt])
+    ).run([accountId, cursorUrl, cbor.encode(watermark), lastPollAt, lastSuccessAt])
   }
 
-  #recordWatermarkError(accountId: string, lastPollAt: number, error: string): void {
+  #recordWatermarkError(accountId: string, cursorUrl: string, lastPollAt: number, error: string): void {
     stmt(
       this.#db,
       `INSERT INTO activity_watermarks (account_id, server_url, cursor_cbor, last_poll_at, last_error)
@@ -288,8 +290,13 @@ export class ActivityMonitor {
        ON CONFLICT(account_id, server_url) DO UPDATE SET
          last_poll_at = excluded.last_poll_at,
          last_error = excluded.last_error`,
-    ).run([accountId, this.#options.hmServerUrl, cbor.encode({seenKeys: []} satisfies Watermark), lastPollAt, error])
+    ).run([accountId, cursorUrl, cbor.encode({seenKeys: []} satisfies Watermark), lastPollAt, error])
   }
+}
+
+/** A private feed must not share its list of seen events with any other identity or agent. */
+export function activityCursorUrl(server: string, agentId: string, principal?: string | null) {
+  return server + '#' + encodeURIComponent(JSON.stringify([agentId, principal]))
 }
 
 function uniqueKeys(events: activityTriggers.ActivityFeedEvent[]): string[] {

@@ -534,7 +534,7 @@ describe('assistant sidebar', () => {
     expect(buttonByTitle('Expand agents')).toBeFalsy()
   })
 
-  it('with no agents, the body says so and points at the home document New menu, with no composer', () => {
+  it('with no agents, the body says so and points at the plus button beside Home, with no composer', () => {
     mockState.agentLists = [{data: []}, {data: []}]
     mockState.sessionEntries = []
     act(() => {
@@ -542,7 +542,8 @@ describe('assistant sidebar', () => {
     })
 
     expect(document.body.textContent).toContain('No agents yet')
-    expect(document.body.textContent).toContain('New menu')
+    expect(document.body.textContent).toContain('plus button beside Home')
+    expect(document.body.textContent).toContain('pick Agent')
     expect(document.body.textContent).not.toContain('Create an agent')
     expect(composer()).toBeNull()
     expect(mockState.createAgentDialogMounts).toBe(0)

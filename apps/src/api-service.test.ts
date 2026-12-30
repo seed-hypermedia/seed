@@ -1,3 +1,4 @@
+import {base58btc} from 'multiformats/bases/base58'
 import {Database} from 'bun:sqlite'
 import {describe, expect, mock, test} from 'bun:test'
 import * as nodeCrypto from 'node:crypto'
@@ -205,6 +206,7 @@ describe('api service', () => {
     // The agent document, as published: first only its tool card (not migrated yet), then with text.
     let content: unknown[] = [card]
     let version = 'v1'
+    let denied = false
     // The body of the tool's document, which is the tool's documentation: none at first.
     let toolBody: unknown[] = []
     const doc = (id: string, metadata: Record<string, unknown>, body: unknown[], v: string) =>
@@ -229,6 +231,7 @@ describe('api service', () => {
     const hm = Bun.serve({
       port: 0,
       fetch: (req) => {
+        if (denied) return new Response(null, {status: 403})
         const href = decodeURIComponent(req.url)
         if (href.includes('/agents/helper/forecast'))
           return doc(
@@ -311,6 +314,9 @@ describe('api service', () => {
       content = [...content, movedCard]
       version = 'v4'
       expect(await prompt(sessionId)).toContain(`- convert — Converts a file. (${movedFrom})`)
+      // A previously cached document must not supply instructions after a denial.
+      denied = true
+      await expect(prompt(sessionId)).rejects.toMatchObject({status: 403})
     } finally {
       hm.stop(true)
       sqlite.closeDatabase(db)
@@ -1935,6 +1941,26 @@ describe('api service', () => {
         }),
       )
       expect(regranted).toMatchObject({_: 'GetAgentResponse'})
+      // Retaining the same grant set does not authorize a collaborator to switch the
+      // account that reads private documents.
+      const switched = {
+        ...definition,
+        signingKeys: [granted.identity.name, secret.identity.name],
+        signingKey: secret.identity.name,
+      }
+      await expect(
+        svc.message(
+          await apisvc.createSignedEnvelope(writer, {
+            action: {_: 'UpdateAgent', agentId, definition: switched},
+          }),
+        ),
+      ).rejects.toThrow('Only the agent owner can change signing accounts')
+      const updated = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'UpdateAgent', agentId, definition: switched},
+        }),
+      )
+      expect(updated).toMatchObject({agent: {definition: {signingKey: secret.identity.name}}})
     } finally {
       globalThis.fetch = originalFetch
       sqlite.closeDatabase(db)
@@ -6425,6 +6451,8 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         // Profile updates read the current Profile first; the identity has none yet.
         if (href.includes('/api/StrictAccount?')) {
           return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
@@ -6836,6 +6864,8 @@ describe('api service', () => {
       const resourceRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishCount += 1
           return Response.json(serialize({cids: [`published-${publishCount}`]}))
@@ -6978,6 +7008,8 @@ describe('api service', () => {
       const publishes: number[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishes.push((init?.body as ArrayBuffer).byteLength)
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
@@ -7267,6 +7299,8 @@ describe('api service', () => {
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishes.push((init?.body as ArrayBuffer).byteLength)
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
@@ -7399,6 +7433,8 @@ describe('api service', () => {
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
           return Response.json(serialize({cids: ['published']}))
@@ -7565,6 +7601,8 @@ describe('api service', () => {
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
@@ -7822,6 +7860,8 @@ describe('api service', () => {
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
@@ -7982,6 +8022,8 @@ describe('api service', () => {
       const publishedBodies: Uint8Array[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -8221,6 +8263,8 @@ describe('api service', () => {
       let publishedGenerations: number[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           const {blobs: published} = cbor.decode<{blobs: {data: Uint8Array}[]}>(
             new Uint8Array(init?.body as ArrayBuffer),
@@ -8323,6 +8367,8 @@ describe('api service', () => {
       const publishedBodies: Uint8Array[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -8551,6 +8597,8 @@ describe('api service', () => {
       const publishedBodies: Uint8Array[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -8795,6 +8843,8 @@ describe('api service', () => {
       const publishedBodies: Uint8Array[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        const session = mockAgentLogin(href)
+        if (session) return session
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -14604,3 +14654,16 @@ describe('CodexClientVersionResolver', () => {
     expect(apisvc.compareCodexVersions('1.0.0', '0.999.9')).toBeGreaterThan(0)
   })
 })
+
+// The write-tool fixtures stand in for a web node as well as the model provider.
+function mockAgentLogin(url: string) {
+  if (url.endsWith('/hm/api/config')) {
+    const peer = blobs.generateNobleKeyPair()
+    return Response.json({
+      peerId: base58btc.encode(new Uint8Array([0, 36, 8, 1, 18, 32, ...peer.principal.slice(2)])).slice(1),
+    })
+  }
+  if (url.endsWith('/hm/api/auth'))
+    return new Response(null, {status: 204, headers: {'set-cookie': 'HM-Auth-Token=test; Path=/; HttpOnly'}})
+  return null
+}
