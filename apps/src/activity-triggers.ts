@@ -634,6 +634,46 @@ function siteUpdateEventTypes(event: ActivityFeedEvent): string[] {
   return types
 }
 
+/** Event types the activity feed's ListEvents filter accepts (backend/api/activity/v1alpha/activity.go). */
+const FEED_EVENT_TYPES = [
+  'Capability',
+  'Ref',
+  'Comment',
+  'DagPB',
+  'Profile',
+  'Contact',
+  'Comment/Target',
+  'Comment/Embed',
+  'Doc/Embed',
+  'Doc/Link',
+  'Doc/Button',
+  'Metadata/Link',
+]
+const CITATION_FEED_TYPES = FEED_EVENT_TYPES.filter((type) => type.includes('/'))
+// Trigger sources name events doc-update, comment, citation, capability, contact (see activityTypeMatches); agents
+// reuse those names in `read activity:`, which the feed rejected with an opaque 500 (overseer 2026-12-29).
+const FEED_EVENT_TYPE_ALIASES: Record<string, string[]> = {
+  'doc-update': ['Ref'],
+  'document-update': ['Ref'],
+  'doc-create': ['Ref'],
+  change: ['Ref'],
+  citation: CITATION_FEED_TYPES,
+  mention: CITATION_FEED_TYPES,
+}
+
+/** Map event type names (feed or trigger vocabulary, any case) to the feed's own; unknown names pass through. */
+export function feedEventTypeFilter(eventTypes: readonly string[]): string[] {
+  const out = new Set<string>()
+  for (const raw of eventTypes) {
+    const name = raw.trim()
+    if (!name) continue
+    const lower = name.toLowerCase()
+    const canonical = FEED_EVENT_TYPES.find((type) => type.toLowerCase() === lower)
+    for (const type of canonical ? [canonical] : FEED_EVENT_TYPE_ALIASES[lower] || [name]) out.add(type)
+  }
+  return [...out]
+}
+
 function activityTypeMatches(configured: string, actual: string): boolean {
   const configuredType = configured.trim().toLowerCase()
   const actualType = actual.trim().toLowerCase()

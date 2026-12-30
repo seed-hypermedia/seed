@@ -3,6 +3,7 @@
  * Handles the auth flow with a Seed Hypermedia Vault, storing sessions in local IDB.
  */
 
+import type {SeedClient} from '@seed-hypermedia/client'
 import * as base64 from '@seed-hypermedia/client/base64'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
@@ -28,7 +29,16 @@ import {
   validateClientId,
   validateRedirectUri,
 } from '@shm/shared/hmauth'
-import {type DBSessionRecord, deleteAuthSession, getAuthSession, putAuthSession} from './local-db'
+import type {LocalWebIdentity} from './auth'
+import {
+  AUTH_STATE_SESSION_ALIAS,
+  type DBSessionRecord,
+  deleteAuthSession,
+  getAuthSession,
+  getAuthState,
+  putAuthSession,
+  setAuthState,
+} from './local-db'
 
 const AUTH_STATE_BYTES = 16
 
@@ -284,6 +294,34 @@ export async function handleCallback(config?: Partial<HypermediaAuthConfig>): Pr
     notifyServerUrl,
     ...(emailPrevalidation ? {emailPrevalidation} : {}),
   }
+}
+
+/** Repair a vault session saved while sign-in published the capabilities without the profile alias. */
+export async function repairSessionAlias(
+  client: Pick<SeedClient, 'request' | 'publish'>,
+  {id, vaultUrl, delegatedAccountUid, capabilityCid}: LocalWebIdentity,
+): Promise<boolean> {
+  if (!vaultUrl || !delegatedAccountUid || !capabilityCid || id === delegatedAccountUid) return false
+  if ((await getAuthState(AUTH_STATE_SESSION_ALIAS)) === id) return false
+
+  // StrictAccount follows aliases. A missing target or a failed lookup must never replace an existing alias.
+  const current = await client.request('StrictAccount', id)
+  const missing = current.type === 'account-not-found' && current.uid === id
+  if (missing) {
+    // The browser may have signed out or switched sessions during the lookup.
+    const session = await getAuthSession(vaultUrl)
+    if (!session || session.principal !== id || session.authState) return false
+    const signer = new blobs.WebCryptoKeyPair(session.keyPair, session.publicKeyRaw)
+    // Concurrent tabs produce the same blob, and any newer profile still wins.
+    const alias = await blobs.createProfileAlias(
+      signer,
+      blobs.principalFromString(delegatedAccountUid),
+      session.createTime,
+    )
+    await client.publish({blobs: [{cid: alias.cid.toString(), data: alias.data}]})
+  }
+  await setAuthState(AUTH_STATE_SESSION_ALIAS, id)
+  return missing
 }
 
 /**

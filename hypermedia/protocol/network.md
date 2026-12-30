@@ -136,7 +136,7 @@ You open `hm://ACC/notes/foo` in the Seed app and nothing about `ACC` is on your
   2. The scheduler starts the task at once, in the slot it keeps for hot work. <!-- id:rI9GIrsT -->
   3. The daemon looks for `ACC`'s `siteUrl`. It knows nothing about `ACC`, so it has no site server to ask. The wave is a full search: every bootstrap gateway plus a sample of 20 peers. <!-- id:aW6eMg6v -->
   4. The daemon turns the scope into ranges: the `doc.1` and `comment.1` entries for `/notes/foo`, and `ACC`'s identity. It holds nothing in any of them. <!-- id:foNjEbdE -->
-  5. Tier `authority` runs first. For each gateway the daemon opens (or reuses) a gRPC stream over libp2p. For each of `ACC`'s areas it may read (those everyone reads, because it is no private member) it calls `Summarize` on the ranges until it knows the keys it lacks. <!-- id:Ow6Xre8P -->
+  5. Tier `authority` runs first. For each gateway the daemon opens (or reuses) a gRPC stream over libp2p. It reconciles `ACC`'s public `id.1` range with that gateway first. It applies any Profiles it receives before deciding which other areas to request, because a private Profile closes the default area. <!-- id:Ow6Xre8P -->
   6. It fetches the writes with `Fetch`, then the identities of their signers, then icons and inline images, then bulk files if the media slot is free. The pieces of data pass through one writer into the index, which places each in the area it was synced from. <!-- id:K0CNVaEB -->
   7. The authority tier found everything. So the daemon skips the connected and cold tiers, unless this is the exhaustive wave. <!-- id:OcxqwPsy -->
   8. `GetResource` now resolves. The task completes with the version. It runs again every ten seconds while you keep looking. <!-- id:hdCaY0qt -->

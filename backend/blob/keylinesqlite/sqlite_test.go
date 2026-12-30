@@ -55,6 +55,34 @@ func TestSQLitePersistence(t *testing.T) {
 	}
 }
 
+func TestSQLiteWithdrawImplied(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteTestStore(t, keyline.Batch{Delegations: []keyline.Delegation{
+		{ID: "owner", Subject: "role", Issuer: "role", Audience: "alice", Power: keyline.Admin},
+		{ID: "supply", Subject: "doc", Issuer: "doc", Audience: "role", Power: keyline.Write, BlobID: 1},
+		{ID: "share", Subject: "doc", Issuer: "alice", Audience: "bob", Power: keyline.Write, BlobID: 2},
+	}})
+	require.NoError(t, store.Pool.WithTx(ctx, func(conn *sqlite.Conn) error {
+		tx := keylinesqlite.Tx{Conn: conn}
+		check := func(want bool) {
+			t.Helper()
+			for subject, audience := range map[keyline.Node]keyline.Node{"role": "alice", "doc": "bob"} {
+				allowed, err := tx.Allows(ctx, subject, audience, keyline.Write)
+				require.NoError(t, err)
+				require.Equal(t, want, allowed)
+				raw, err := keyline.Allows(ctx, tx, subject, audience, keyline.Write)
+				require.NoError(t, err)
+				require.Equal(t, raw, allowed)
+			}
+		}
+		require.ErrorIs(t, tx.UpdateImplied(ctx, nil, []keyline.ID{"owner", "share"}), keyline.ErrConflict)
+		check(true) // The signed grant conflict rolled back the whole update.
+		require.NoError(t, tx.UpdateImplied(ctx, nil, []keyline.ID{"owner"}))
+		check(false) // The last grant on role also grounded Alice's grant to Bob.
+		return nil
+	}))
+}
+
 func TestSQLiteNestedBatchRollback(t *testing.T) {
 	ctx := t.Context()
 	store := newSQLiteTestStore(t, keyline.Batch{})

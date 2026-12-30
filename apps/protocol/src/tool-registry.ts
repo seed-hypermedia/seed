@@ -103,7 +103,7 @@ const readVerb = {
     '- A comment id is `<authorUid>/<tsid>` (the value in replyTo, replyParent, threadRoot and activity `comment.id` fields). Read a comment at `hm://<authorUid>/<tsid>` — a bare `<authorUid>/<tsid>` works too — and the result includes the whole thread it belongs to (oldest first, the requested comment marked) plus the exact write call that replies to it. Never prefix a comment id with the target document: `hm://<docUid>/<authorUid>/<tsid>` is not an address (it is corrected when recognizable, but do not rely on it).',
     '- `ipfs://<cid>` — a file: fetched by CID into memory and returned (binary files return metadata only). A DAG-CBOR object (a schema, a typed blob, a signed blob) is decoded instead: `value` as JSON, `signature` (who signed, when, whether it verifies; null when unsigned), and `schema` (violations against the schema it links to, or options {schema}).',
     '- `https://…` — read a public web page as markdown.',
-    '- `activity:` — the recent activity feed; filter with options {authors, eventTypes, resource, pageSize, pageToken}.',
+    '- `activity:` — the recent activity feed; filter with options {authors, eventTypes, resource, pageSize, pageToken}; eventTypes from Ref (document changes; doc-update also works), Comment, Capability, Contact, Profile, DagPB, or citation (Doc/Link, Doc/Embed, Doc/Button, Comment/Target, Comment/Embed, Metadata/Link).',
     '- `attachment:<id>` — a file attached to this conversation (images are shown to you when the model supports it).',
     "- `thread:<id>` — another of YOUR OWN conversation transcripts, as `[seq] who: text` lines (newest 200 by default; options {fromSeq, toSeq} select an exact range — the way to recall material a continuation handoff cites — and {limit} caps the count), with its continuation lineage. `thread:` alone lists your conversations, newest first; options {query} searches titles and message text, {limit} caps results. Other agents' threads are not reachable — talk to other agents through documents and comments. `run:<id>` — a run journal.",
     'Directory listings return {entries: [{path, type, size}]}; memory file reads return {content}. Prefer reading exactly what you need; directory listings are cheap, whole trees are not.',
@@ -267,6 +267,7 @@ const callVerb = {
   label: 'Call',
   description: [
     'Invoke a tool by name with a JSON input. Your available tools are listed in your context with one-line summaries; read `~/tools/<name>` for a full contract.',
+    'Calling your own hm:// address starts a new session with you in the background: input {prompt, title?, model?, reasoningLevel?, context?}. You never receive its result; use delegate for a child whose result you need.',
     'Calling a tool with missing or invalid input does not fail: the result is the tool contract itself — read it and call again correctly. Do not guess elaborate inputs for a tool you have not expanded.',
     'When the input alone would not tell a reader what the call is for, add `description`: one short line of intent that the user sees as the row label instead of the raw input.',
   ].join('\n'),

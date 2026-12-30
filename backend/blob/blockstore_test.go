@@ -2,9 +2,12 @@ package blob
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"seed/backend/blob/keylinesqlite"
 	"seed/backend/core/coretest"
 	"seed/backend/ipfs"
+	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
 	"seed/backend/util/must"
@@ -117,6 +120,23 @@ func TestBlobCanCallerAccessFollowsAreaReaders(t *testing.T) {
 	members := Area{Space: alice.Principal(), Kind: AreaPrivate}
 	require.NoError(t, idx.Place(ctx, Send{Area: members, Origin: OriginLocal}, []blocks.Block{image, change, ref}))
 
+	agent := coretest.NewTester("bob").Device
+	grant, err := NewCapability(bob, agent.Principal(), bob.Principal(), "", RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.PlaceLocal(ctx, grant))
+	require.NoError(t, (keylinesqlite.Store{Pool: db}).View(ctx, func(tx keyline.ReadTx) error {
+		for who, want := range map[keyline.Node]bool{KeyNode(alice.Principal()): true, KeyNode(bob.Principal()): true, KeyNode(agent.Principal()): false} {
+			allowed, err := keyline.Allows(ctx, tx, members.Node(), who, keyline.Read)
+			require.NoError(t, err)
+			require.Equal(t, want, allowed, "Keyline itself must decide private reads for %s", who)
+		}
+
+		return nil
+	}))
+	allowed, err := idx.CanRead(ctx, members, KeyNode(agent.Principal()))
+	require.NoError(t, err)
+	require.False(t, allowed)
+
 	conn, release, err := db.WriteConn(ctx)
 	require.NoError(t, err)
 	defer release()
@@ -124,9 +144,22 @@ func TestBlobCanCallerAccessFollowsAreaReaders(t *testing.T) {
 	imageBlob, err := dbBlobsGet(conn, image.Cid().Hash(), false)
 	require.NoError(t, err)
 
-	allowed, err := dbBlobCanCallerAccess(conn, imageBlob.ID, bob.Principal())
+	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, bob.Principal())
 	require.NoError(t, err)
 	require.True(t, allowed, "a member reads the private area")
+
+	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, agent.Principal())
+	require.NoError(t, err)
+	require.False(t, allowed, "a member's agent cannot download a private image")
+
+	areas, err := ReadableAreas(WithAuthenticatedCaller(ctx, agent.Principal()), conn, true)
+	require.NoError(t, err)
+	privateID, err := sqlitex.QueryOne[int64](conn, qAreaID(), string(members.Node()))
+	require.NoError(t, err)
+	var ids []int64
+
+	require.NoError(t, json.Unmarshal([]byte(areas.(string)), &ids))
+	require.NotContains(t, ids, privateID)
 
 	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, carol.Principal())
 	require.NoError(t, err)

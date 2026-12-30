@@ -25,6 +25,28 @@ import {useQuery} from '@tanstack/react-query'
 /** The `type` attribute of an agent's mount document. */
 export const AGENT_DOCUMENT_TYPE = 'hm://hyper.media/agent'
 
+/**
+ * The attributes of an agent's document that say where the agent lives, with the reason an editor
+ * gives for showing each one read-only. The server registers an agent under the document's id when
+ * the agent is created and has no action that moves one, so writing another address here would
+ * only point the document at a server that has no agent for it. Undefined for any other document,
+ * including one whose address is not usable yet: that one still has to be fixed by hand.
+ */
+export function agentMountLockedFields(
+  metadata: Record<string, unknown> | null | undefined,
+): Record<string, string> | undefined {
+  const serverUrl = metadata?.agentServerUrl
+  if (typeof serverUrl !== 'string' || !isMountableAgentServerUrl(serverUrl)) return undefined
+  const server = 'Set when the agent was created. An agent cannot be moved to another server.'
+  // Agent documents from before the type existed name a server only.
+  if (metadata?.type === undefined) return {agentServerUrl: server}
+  if (metadata.type !== AGENT_DOCUMENT_TYPE) return undefined
+  return {
+    agentServerUrl: server,
+    type: 'Set when the agent was created. To delete the agent, delete this document.',
+  }
+}
+
 /** One agent mounted in a space, as its document declares it. */
 export type SiteAgentMount = {
   /** The agent's id: the document's versionless hm:// id. */

@@ -43,6 +43,96 @@ func TestAuthorityDeleteCited(t *testing.T) {
 	require.True(t, allowed)
 }
 
+func TestSpaceOwnershipBeforeDelegation(t *testing.T) {
+	ctx := t.Context()
+	alice := coretest.NewTester("alice").Account
+	owner := alice.Principal()
+	clock := cclock.New()
+	profile := must.Do2(NewProfile(alice, "Alice", "", "", ProfileSettings{Private: true}, clock.MustNow()))
+	change := must.Do2(NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow()))
+	ref := must.Do2(NewRef(alice, 0, change.CID, owner, "/notes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault))
+	for name, claims := range map[string][]blocks.Block{"private": {profile}, "legacy": {change, ref}} {
+		t.Run(name, func(t *testing.T) {
+			db := storage.MakeTestDB(t)
+			idx := must.Do2(OpenIndex(ctx, db, zap.NewNop()))
+			checkOwner := func() {
+				t.Helper()
+				require.True(t, must.Do2(idx.IsValidWriter(ctx, owner, "/new", owner)))
+				require.True(t, must.Do2(idx.IsValidAgent(ctx, owner, owner)))
+				require.True(t, must.Do2(idx.IsPrivateMember(ctx, owner, owner)))
+			}
+			checkOwner() // Preflight must allow the first publication.
+			require.NoError(t, idx.PlaceLocal(ctx, claims...))
+			checkOwner()
+			require.Zero(t, countStashedBlobs(t, db))
+			require.NoError(t, (keylinesqlite.Store{Pool: db}).View(ctx, func(tx keyline.ReadTx) error {
+				root := resourceNode(must.Do2(NewIRI(owner, "")))
+				for _, subject := range []keyline.Node{AccountNode(owner), root, SpaceNode(owner)} {
+					power, err := keyline.EffectivePower(ctx, tx, subject, KeyNode(owner))
+					require.NoError(t, err)
+					require.Equal(t, keyline.Admin, power, "owner of %s", subject)
+				}
+
+				return nil
+			}))
+			before := authorityTables(t, db)
+			require.NoError(t, idx.Reindex(ctx))
+			require.Equal(t, before, authorityTables(t, db))
+		})
+	}
+}
+
+func TestAreaGrantsMatchReaders(t *testing.T) {
+	ctx := t.Context()
+	db := storage.MakeTestDB(t)
+	idx := must.Do2(OpenIndex(ctx, db, zap.NewNop()))
+	alice := coretest.NewTester("alice").Account
+	owner := alice.Principal()
+	clock := cclock.New()
+	check := func(settings ProfileSettings, readers ...keyline.Node) {
+		t.Helper()
+		profile := must.Do2(NewProfile(alice, "Alice", "", "", settings, clock.MustNow()))
+		require.NoError(t, idx.PlaceLocal(ctx, profile))
+		require.NoError(t, (keylinesqlite.Store{Pool: db}).View(ctx, func(tx keyline.ReadTx) error {
+			for _, kind := range []AreaKind{AreaPublic, AreaDefault, AreaPrivate} {
+				area := Area{Space: owner, Kind: kind}
+				var got []keyline.Node
+
+				for grant, err := range tx.DelegationsBySubject(ctx, area.Node()) {
+					require.NoError(t, err)
+
+					if slices.Contains(readers, grant.Audience) {
+						require.Equal(t, keyline.Read, grant.Power)
+					} else {
+						require.Equal(t, keyline.Write, grant.Power)
+					}
+
+					got = append(got, grant.Audience)
+				}
+
+				want := []keyline.Node{SpaceNode(owner)}
+				if kind != AreaPublic {
+					want = append(want, readers...)
+				}
+
+				if kind == AreaPublic || kind == AreaDefault && !settings.Private {
+					want = append(want, AnyoneNode())
+				}
+
+				require.ElementsMatch(t, want, got, "%s readers", kind)
+			}
+
+			return nil
+		}))
+	}
+	check(ProfileSettings{})
+	check(ProfileSettings{Private: true})
+	check(ProfileSettings{Private: true, SiteURL: "https://site.example"}, DomainNode("site.example"))
+	before := authorityTables(t, db)
+	require.NoError(t, idx.Reindex(ctx))
+	require.Equal(t, before, authorityTables(t, db))
+}
+
 func TestAuthorityPowerThresholds(t *testing.T) {
 	for _, tc := range []struct {
 		power keyline.Power
@@ -72,8 +162,8 @@ func TestAuthorityPowerThresholds(t *testing.T) {
 			// facts directly to exercise the lower ranks through SQL authorization.
 			require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
 				_, err := (keylinesqlite.Tx{Conn: conn}).Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{{
-					ID: "grant", Issuer: keyNode(alice.Principal()),
-					Audience: keyNode(bob.Principal()), Subject: keyNode(alice.Principal()),
+					ID: "grant", Issuer: AccountNode(alice.Principal()),
+					Audience: keyNode(bob.Principal()), Subject: AccountNode(alice.Principal()),
 					Power: tc.power, BlobID: 1,
 				}}})
 				return err
@@ -89,6 +179,91 @@ func TestAuthorityPowerThresholds(t *testing.T) {
 			require.Equal(t, tc.agent, agent)
 		})
 	}
+}
+
+// A key can act for another account and independently hold membership.
+// No authorization path should filter keys by role or count graph hops.
+func TestSpaceMembershipFollowsKeyline(t *testing.T) {
+	ctx := t.Context()
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(ctx, db, zap.NewNop())
+	require.NoError(t, err)
+	alice := coretest.NewTester("alice")
+	owner, session := alice.Account.Principal(), alice.Device.Principal()
+	clock := cclock.New()
+	agent, err := NewCapability(alice.Account, session, owner, "", RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.PlaceLocal(ctx, agent))
+	area := Area{Space: owner, Kind: AreaPrivate}
+
+	check := func(want bool) {
+		t.Helper()
+		require.True(t, must.Do2(idx.IsValidWriter(ctx, owner, "/public", session)))
+		require.Equal(t, want, must.Do2(idx.IsPrivateMember(ctx, owner, session)))
+		require.Equal(t, want, must.Do2(idx.CanRead(ctx, area, KeyNode(session))))
+		require.NoError(t, db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			allowed, err := keyline.Allows(ctx, keylinesqlite.Tx{Conn: conn}, area.Node(), KeyNode(session), keyline.Read)
+			require.NoError(t, err)
+			require.Equal(t, want, allowed)
+			listed, err := sqlitex.QueryOne[int](conn, `SELECT `+SQLCanReadPrivateByOwnerID("(SELECT id FROM public_keys WHERE principal = ?2)"), []byte(session), []byte(owner))
+			require.NoError(t, err)
+			require.Equal(t, want, listed == 1)
+			return nil
+		}))
+	}
+	check(false)
+
+	// A role between the space and the key exercises ordinary composition.
+	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+		space := SpaceNode(owner)
+		_, err := (keylinesqlite.Tx{Conn: conn}).Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{
+			{ID: "team", Subject: space, Issuer: space, Audience: "team", Power: keyline.Write},
+			{ID: "seat", Subject: "team", Issuer: "team", Audience: KeyNode(session), Power: keyline.Write},
+		}})
+		return err
+	}))
+	check(true)
+	require.NoError(t, idx.Reindex(ctx)) // Only signed capabilities survive.
+	check(false)
+	writer, err := NewCapability(alice.Account, session, owner, "", RoleWriter, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.PlaceLocal(ctx, writer))
+	check(true)
+	require.NoError(t, idx.Reindex(ctx))
+	check(true)
+}
+
+func TestAreaReaderCanCommentButCannotPublishRef(t *testing.T) {
+	ctx := t.Context()
+	db := storage.MakeTestDB(t)
+	idx := must.Do2(OpenIndex(ctx, db, zap.NewNop()))
+	alice := coretest.NewTester("alice")
+	owner, session := alice.Account.Principal(), alice.Device.Principal()
+	clock := cclock.New()
+	profile := must.Do2(NewProfile(alice.Account, "Alice", "", "", ProfileSettings{Private: true}, clock.MustNow()))
+	agent := must.Do2(NewCapability(alice.Account, session, owner, "", RoleAgent, "", clock.MustNow()))
+	change := must.Do2(NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow()))
+	heads := []cid.Cid{change.CID}
+	ref := must.Do2(NewRef(alice.Account, 0, change.CID, owner, "/notes", heads, clock.MustNow(), VisibilityDefault))
+	require.NoError(t, idx.PlaceLocal(ctx, profile, agent, change, ref))
+	// A future reader grant is independent of the account's document authority.
+	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+		space := SpaceNode(owner)
+		_, err := (keylinesqlite.Tx{Conn: conn}).Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{{
+			ID: "reader", Subject: space, Issuer: space, Audience: KeyNode(session), Power: keyline.Read,
+		}}})
+		return err
+	}))
+	require.True(t, must.Do2(idx.IsValidWriter(ctx, owner, "/notes", session)))
+	comment := must.Do2(NewComment(alice.Device, "", owner, owner, "/notes", heads, cid.Undef, cid.Undef,
+		[]CommentBlock{{Block: Block{Type: "paragraph", Text: "hi"}}}, VisibilityDefault, clock.MustNow()))
+	deletion := must.Do2(NewRef(alice.Device, 0, change.CID, owner, "/notes", nil, clock.MustNow(), VisibilityDefault))
+	require.NoError(t, idx.PlaceLocal(ctx, comment, deletion))
+	reader := WithAuthenticatedCaller(WithServerMode(ctx), session)
+	_, err := idx.Get(reader, comment.CID)
+	require.NoError(t, err)
+	_, err = idx.Get(reader, deletion.CID)
+	require.True(t, IsServerModeDenied(err), "a reader cannot delete the document")
 }
 
 func TestAuthorityAgentComposition(t *testing.T) {
@@ -288,6 +463,11 @@ func TestAuthorityReindex(t *testing.T) {
 			DELETE FROM keyline_nodes;
 		`)
 	}))
+	// A known space with missing grants must not fall back to bootstrap authority.
+	owner := alice.Principal()
+	require.False(t, must.Do2(idx.IsValidWriter(ctx, owner, "/new", owner)))
+	require.False(t, must.Do2(idx.IsValidAgent(ctx, owner, owner)))
+	require.False(t, must.Do2(idx.IsPrivateMember(ctx, owner, owner)))
 	pendingChange, err := NewChange(carol, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
 	pendingRef, err := NewRef(carol, 0, pendingChange.CID, alice.Principal(), "/literal%2Fsegment/child", []cid.Cid{pendingChange.CID}, clock.MustNow(), VisibilityDefault)
@@ -372,17 +552,17 @@ func authorityTables(t *testing.T, db *sqlitex.Pool) []string {
 func TestAuthorityNodeNames(t *testing.T) {
 	alice := coretest.NewTester("alice").Account.Principal()
 	a := alice.String()
-	key, space := keyline.Node("key:"+a), keyline.Node("space:"+a)
+	root := keyline.Node("resource:" + a)
 	team := keyline.Node("resource:" + a + "/team")
 	for _, tc := range []struct {
 		path   string
 		node   keyline.Node
 		scopes []keyline.Node
 	}{
-		{"", space, []keyline.Node{key, space}},
-		{"/team", team, []keyline.Node{key, space, team}},
-		{"/team/notes", keyline.Node("resource:" + a + "/team/notes"), []keyline.Node{key, space, team, keyline.Node("resource:" + a + "/team/notes")}},
-		{"/100%complete", keyline.Node("resource:" + a + "/100%complete"), []keyline.Node{key, space, keyline.Node("resource:" + a + "/100%complete")}},
+		{"", root, []keyline.Node{root}},
+		{"/team", team, []keyline.Node{root, team}},
+		{"/team/notes", keyline.Node("resource:" + a + "/team/notes"), []keyline.Node{root, team, keyline.Node("resource:" + a + "/team/notes")}},
+		{"/100%complete", keyline.Node("resource:" + a + "/100%complete"), []keyline.Node{root, keyline.Node("resource:" + a + "/100%complete")}},
 	} {
 		iri := must.Do2(NewIRI(alice, tc.path))
 		require.Equal(t, tc.node, resourceNode(iri), tc.path)
@@ -431,19 +611,15 @@ func TestAuthorityEdgesStayLinear(t *testing.T) {
 
 	edges, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_edges e JOIN keyline_nodes s ON s.id = e.subject WHERE s.name NOT LIKE 'area:%'")
 	require.NoError(t, err)
-	// Each document has edges to Bob and to Alice's space; each space with
-	// areas has one to its own key, and Bob's key one to each agent. The
-	// areas' own edges are a fixed few per space. Each agent key has areas
-	// too, for the copy of its Capability in its public area.
-	require.Equal(t, 2*docs+2+2*agents, edges)
+	// Each shared path has two edges. Each known space has three ownership
+	// grants (account, root document and membership) regardless of doc count.
+	const ownership = 3 * (2 + agents)
 
-	// Root edges are implied and named after their scope, so each space
-	// (Alice's, and Bob's, whose agents give it areas) has one edge to its
-	// owner's key however many documents it shares. So does each agent key,
-	// which has areas for its Capability's copy.
+	require.Equal(t, 2*docs+ownership+agents, edges)
+
 	for query, want := range map[string]int{
 		"SELECT count(*) FROM keyline_delegations WHERE blob_id IS NOT NULL":                                                                       docs + agents,
-		"SELECT count(*) FROM keyline_delegations d JOIN keyline_nodes s ON s.id = d.subject WHERE d.blob_id IS NULL AND s.name NOT LIKE 'area:%'": docs + 2 + agents,
+		"SELECT count(*) FROM keyline_delegations d JOIN keyline_nodes s ON s.id = d.subject WHERE d.blob_id IS NULL AND s.name NOT LIKE 'area:%'": docs + ownership,
 	} {
 		got, err := sqlitex.QueryOnePool[int](ctx, db, query)
 		require.NoError(t, err)
@@ -494,9 +670,9 @@ func TestAuthorityAgents(t *testing.T) {
 	idx.PlaceOnPutForTests()
 	require.NoError(t, idx.PutMany(ctx, []blocks.Block{laptopChange, laptopRef, change, ref}))
 	require.Equal(t, 1, countStashedBlobs(t, db), "an agent's Ref waits for its agent capability")
-	claimFacts, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_delegations WHERE id NOT LIKE 'area-%' AND id NOT LIKE 'space-owner:%'")
+	claimFacts, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_delegations WHERE blob_id IS NOT NULL OR id LIKE 'owner:hm://%/%'")
 	require.NoError(t, err)
-	require.Zero(t, claimFacts, "Refs and Changes write nothing to Keyline but the areas they're placed in")
+	require.Zero(t, claimFacts, "Refs and Changes create neither signed grants nor per-document ownership rows")
 
 	require.NoError(t, idx.PutMany(ctx, []blocks.Block{
 		capability(alice, laptop), capability(laptop, alice),
@@ -520,7 +696,7 @@ func TestAuthorityAgents(t *testing.T) {
 
 	require.NoError(t, (keylinesqlite.Store{Pool: db}).View(ctx, func(tx keyline.ReadTx) error {
 		for _, pair := range [][2]*core.KeyPair{{alice, laptop}, {laptop, alice}, {laptop, phone}, {alice, tablet}} {
-			power, err := keyline.EffectivePower(ctx, tx, keyNode(pair[0].Principal()), keyNode(pair[1].Principal()))
+			power, err := keyline.EffectivePower(ctx, tx, AccountNode(pair[0].Principal()), keyNode(pair[1].Principal()))
 			require.NoError(t, err)
 			require.Equal(t, keyline.Write, power, "AGENT never grants Admin over another key")
 		}

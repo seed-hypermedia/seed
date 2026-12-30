@@ -1005,11 +1005,17 @@ func commonSpace(eids map[string]entityScope) string {
 	return out
 }
 
-// persistJob is one batch of fetched blocks handed to the shared persist feeder,
-// together with the WaitGroup the submitting tier blocks on for its barrier.
+// The single feeder records the first failed placement. The fetcher reads it
+// only after all its batches have finished.
+type persistResult struct {
+	sync.WaitGroup
+	err error
+}
+
+// persistJob is one batch of fetched blocks handed to the shared persist feeder.
 type persistJob struct {
 	blocks []blocks.Block
-	wg     *sync.WaitGroup
+	wg     *persistResult
 	pid    peer.ID
 	// area is the area the peer served the batch in, where it gets placed.
 	area blob.Area
@@ -1048,6 +1054,10 @@ func startPersistFeeder(persistCtx context.Context, idx Index, log *zap.Logger) 
 			leaveStage()
 			MSyncPeerPhaseSeconds.WithLabelValues("putmany").Observe(time.Since(putmanyStart).Seconds())
 			if perr != nil {
+				if job.wg.err == nil {
+					job.wg.err = perr
+				}
+
 				MSyncPersistRollbackTotal.Inc()
 				MSyncPersistRollbackBlocks.Add(float64(len(job.blocks)))
 				log.Warn("PutManyBatchRolledBack",
@@ -1065,7 +1075,7 @@ func startPersistFeeder(persistCtx context.Context, idx Index, log *zap.Logger) 
 // submit queues a batch and registers it on wg (the caller's per-tier barrier).
 // It blocks while the queue is full; the feeder drains continuously, so this is
 // backpressure, not a deadlock.
-func (pf *persistFeeder) submit(wg *sync.WaitGroup, pid peer.ID, a blob.Area, site string, batch []blocks.Block) {
+func (pf *persistFeeder) submit(wg *persistResult, pid peer.ID, a blob.Area, site string, batch []blocks.Block) {
 	wg.Add(1)
 	pf.ch <- persistJob{blocks: batch, wg: wg, pid: pid, area: a, site: site}
 }

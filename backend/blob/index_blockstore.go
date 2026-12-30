@@ -27,33 +27,27 @@ func (idx *Index) Put(ctx context.Context, blk blocks.Block) error {
 	return idx.PutMany(ctx, []blocks.Block{blk})
 }
 
-// capabilityTypeMatch is the CBOR encoding of the `type: "Capability"` pair.
-var capabilityTypeMatch = func() []byte {
+func typeMatch(typ Type) []byte {
 	var b bytes.Buffer
 
 	must.Do(cbor.MarshalToBuffer("type", &b))
-	must.Do(cbor.MarshalToBuffer(TypeCapability, &b))
+	must.Do(cbor.MarshalToBuffer(typ, &b))
 	return b.Bytes()
-}()
+}
 
-// mayBeCapability reports whether a blob could be a Capability. PutMany and
-// Reindex index in two passes, capabilities first, so that the blobs after
-// them are authorized against complete grants; this picks the pass.
-//
-// It only orders the work. routeBlob still decides each blob's type, so it is
-// deliberately a byte search for the `type: "Capability"` pair rather than a
-// call to routeBlob:
-//
-//   - It runs on every blob in both passes, and Reindex streams the blobs
-//     table once per pass, so a route can't be carried from one to the other.
-//     On a large Change the search takes about 3µs with no allocations, and
-//     reading the header with routeBlob about 18µs.
-//   - A false positive, such as plain data that mentions a Capability, only
-//     gets indexed in the first pass, as whatever routeBlob makes of it.
-//   - A false negative can't happen: a Capability carries the pair at its top
-//     level.
-func mayBeCapability(codec multicodec.Code, data []byte) bool {
-	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
+var capabilityTypeMatch = typeMatch(TypeCapability)
+var profileTypeMatch = typeMatch(TypeProfile)
+
+// Both placement and replay need visibility and grants before evaluating
+// claims. Avoid decoding every Change twice, but verify matches so a nested
+// type field can't move a Comment ahead of its space's Profile.
+func isIdentityBlob(codec multicodec.Code, data []byte) bool {
+	if codec != multicodec.DagCbor || (!bytes.Contains(data, capabilityTypeMatch) && !bytes.Contains(data, profileTypeMatch)) {
+		return false
+	}
+
+	typ := routeBlob(codec, data)
+	return typ == TypeCapability || typ == TypeProfile
 }
 
 // PutMany adds multiple blocks to the blockstore and indexes them, but places
@@ -92,14 +86,23 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 	}
 	derive := idx.docFieldsDeriver()
 
-	for start := 0; start < len(blks); start += batchSize {
-		batch := blks[start:min(start+batchSize, len(blks))]
+	// Order the entire send before splitting transactions. Otherwise a Profile
+	// in the last chunk can arrive after a default-area claim already went live.
+	var identities, content []int
 
-		var rules []claimRule
-
-		if send != nil {
-			rules = send.rules[start : start+len(batch)]
+	for i, blk := range blks {
+		codec, _ := ipfs.DecodeCID(blk.Cid())
+		if isIdentityBlob(multicodec.Code(codec), blk.RawData()) {
+			identities = append(identities, i)
+		} else {
+			content = append(content, i)
 		}
+	}
+
+	order := append(identities, content...)
+
+	for start := 0; start < len(blks); start += batchSize {
+		batch := order[start:min(start+batchSize, len(blks))]
 
 		conn, release, err := idx.db.WriteConn(ctx)
 		if err != nil {
@@ -130,9 +133,6 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 			opts.Kinds = &kinds
 		}
 		err = sqlitex.WithTx(conn, func() error {
-			// Capabilities go first, so the batch's authority is in place
-			// before other blobs are authorized against it.
-			// Capabilities depend on no other blob, and the rest keep their order.
 			// Every blob is stored and placed before any is indexed, so claims
 			// see the placements of the history and files sent with them.
 			ids := make([]int64, len(batch))
@@ -140,7 +140,8 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 			newlyPlaced := make([]bool, len(batch))
 			var wakes []stashWake
 
-			for i, blk := range batch {
+			for i, pos := range batch {
+				blk := blks[pos]
 				codec, hash := ipfs.DecodeCID(blk.Cid())
 
 				id, existed, err := idx.bs.putBlock(conn, 0, uint64(codec), hash, blk.RawData())
@@ -171,9 +172,10 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 					continue
 				}
 
-				area, _ := rules[i].placeIn(send.send.Area)
+				rule := send.rules[pos]
+				area, _ := rule.placeIn(send.send.Area)
 
-				placed, err := wc.placeBlob(conn, id, area, rules[i], send.send)
+				placed, err := wc.placeBlob(conn, id, area, rule, send.send)
 				if err != nil {
 					return err
 				}
@@ -214,35 +216,32 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				return indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, wc)
 			}
 
-			for _, capabilities := range []bool{true, false} {
-				for i, blk := range batch {
-					codec, _ := ipfs.DecodeCID(blk.Cid())
-					if mayBeCapability(multicodec.Code(codec), blk.RawData()) != capabilities {
-						continue
-					}
-
-					if err := index(i, blk); err != nil {
+			for i, pos := range batch {
+				// Flush new grants before checking the first content claim.
+				if i > 0 && start+i == len(identities) {
+					if err := wc.flush(opts, conn, idx.bs, idx.log); err != nil {
 						return err
 					}
 				}
 
-				// New placements wake the claims that waited for them: a Ref
-				// whose history was missing from its area, or a claim stored
-				// before anyone placed it.
-				if !capabilities {
-					for _, w := range wakes {
-						if err := wc.wakePlacement(opts, conn, idx.bs, w.c, w.area); err != nil {
-							return err
-						}
+				if send != nil && send.send.Origin == OriginLocal && IsServerMode(ctx) {
+					if err := send.rules[pos].checkPublication(conn); err != nil {
+						return err
 					}
 				}
 
-				if err := wc.flush(opts, conn, idx.bs, idx.log); err != nil {
+				if err := index(i, blks[pos]); err != nil {
 					return err
 				}
 			}
 
-			return nil
+			for _, w := range wakes {
+				if err := wc.wakePlacement(opts, conn, idx.bs, w.c, w.area); err != nil {
+					return err
+				}
+			}
+
+			return wc.flush(opts, conn, idx.bs, idx.log)
 		})
 		release()
 		if err != nil {

@@ -114,6 +114,7 @@ export function DocumentMetadataView({
   highlightAttribute,
   addRawFieldOpen,
   onAddRawFieldOpenChange,
+  lockedFields,
 }: {
   metadata?: HMMetadata | null
   canEdit?: boolean
@@ -155,6 +156,12 @@ export function DocumentMetadataView({
    */
   addRawFieldOpen?: boolean
   onAddRawFieldOpenChange?: (open: boolean) => void
+  /**
+   * Top-level fields the editor shows but never changes, each with the sentence that tells the
+   * person why. They stay read-only in the field rows and in the JSON mode, and no patch from this
+   * view carries them. The caller decides which fields: this view knows nothing about their meaning.
+   */
+  lockedFields?: Readonly<Record<string, string>>
 }) {
   const [jsonMode, setJsonMode] = useState(false)
   const current = useMemo(() => (metadata ?? {}) as Record<string, unknown>, [metadata])
@@ -241,18 +248,34 @@ export function DocumentMetadataView({
   // Undo/redo over snapshots of the merged metadata: `record()` before each
   // staged patch; undo/redo apply the diff back to the snapshot.
   const history = useValueHistory(current)
+  const lockReason = (key: string) => (lockedFields && Object.hasOwn(lockedFields, key) ? lockedFields[key] : undefined)
+  // Every way of changing a field ends here, so a locked one is dropped in one place.
+  const send = (patch: MetadataPatch): boolean => {
+    const allowed = Object.fromEntries(Object.entries(patch).filter(([key]) => lockReason(key) === undefined))
+    if (!Object.keys(allowed).length) return false
+    onMetadata!(allowed as MetadataPatch)
+    return true
+  }
   const stage = (patch: MetadataPatch) => {
+    if (Object.keys(patch).every((key) => lockReason(key) !== undefined)) return
     history.record()
-    onMetadata!(patch)
+    send(patch)
   }
   const handleUndo = () => {
     const snapshot = history.undo()
-    if (snapshot) onMetadata!(diffMetadata(current, snapshot.value))
+    if (snapshot) send(diffMetadata(current, snapshot.value))
   }
   const handleRedo = () => {
     const snapshot = history.redo()
-    if (snapshot) onMetadata!(diffMetadata(current, snapshot.value))
+    if (snapshot) send(diffMetadata(current, snapshot.value))
   }
+  const lockedRow = (key: string, value: unknown, reason: string) => (
+    <AttributeDisplayRow key={key} attributeKey={key} highlighted={highlightAttribute === key}>
+      <span className={FIELD_LABEL_CLASS}>{key}</span>
+      <ValueDisplay value={value} rules={METADATA_VALUE_RULES} />
+      <p className="text-muted-foreground text-xs">{reason}</p>
+    </AttributeDisplayRow>
+  )
 
   return (
     <ValueEditorProvider
@@ -284,7 +307,12 @@ export function DocumentMetadataView({
               </div>
             </div>
             {jsonMode ? (
-              <MetadataJsonEditor metadata={current} editable={editable} onMetadata={editable ? stage : undefined} />
+              <MetadataJsonEditor
+                metadata={current}
+                editable={editable}
+                onMetadata={editable ? stage : undefined}
+                lockedFields={lockedFields}
+              />
             ) : editable ? (
               <>
                 {schemaRows.length === 0 && otherEntries.length === 0 ? (
@@ -294,41 +322,49 @@ export function DocumentMetadataView({
                     {/* The schema's fields come first and are ALWAYS shown (seeded if the
                       value is absent), so a field the type declares never has to be
                       "added" by hand. */}
-                    {schemaRows.map(({key, value, required, present}) => (
-                      <FieldRow
-                        key={key}
-                        className="border-border border-b py-3 last:border-b-0"
-                        fieldKey={key}
-                        value={value}
-                        // Schema fields keep the name the schema gives them. A required one
-                        // cannot be removed; an optional one can be cleared once set.
-                        canRemove={!required && present}
-                        siblingKeys={entries.map(([k]) => k).filter((k) => k !== key)}
-                        onValue={(newValue) => stage({[key]: newValue})}
-                        onEditField={(_newKey, newValue) => stage({[key]: newValue})}
-                        onRemove={() => stage({[key]: null})}
-                        highlighted={highlightAttribute === key}
-                        rules={METADATA_VALUE_RULES}
-                        path={[key]}
-                      />
-                    ))}
-                    {otherEntries.map(([key, value]) => (
-                      <FieldRow
-                        key={key}
-                        className="border-border border-b py-3 last:border-b-0"
-                        fieldKey={key}
-                        value={value}
-                        siblingKeys={entries.map(([k]) => k).filter((k) => k !== key)}
-                        onValue={(newValue) => stage({[key]: newValue})}
-                        onEditField={(newKey, newValue) =>
-                          stage(newKey === key ? {[key]: newValue} : {[key]: null, [newKey]: newValue})
-                        }
-                        onRemove={() => stage({[key]: null})}
-                        highlighted={highlightAttribute === key}
-                        rules={METADATA_VALUE_RULES}
-                        path={[key]}
-                      />
-                    ))}
+                    {schemaRows.map(({key, value, required, present}) =>
+                      lockReason(key) !== undefined ? (
+                        lockedRow(key, value, lockReason(key)!)
+                      ) : (
+                        <FieldRow
+                          key={key}
+                          className="border-border border-b py-3 last:border-b-0"
+                          fieldKey={key}
+                          value={value}
+                          // Schema fields keep the name the schema gives them. A required one
+                          // cannot be removed; an optional one can be cleared once set.
+                          canRemove={!required && present}
+                          siblingKeys={entries.map(([k]) => k).filter((k) => k !== key)}
+                          onValue={(newValue) => stage({[key]: newValue})}
+                          onEditField={(_newKey, newValue) => stage({[key]: newValue})}
+                          onRemove={() => stage({[key]: null})}
+                          highlighted={highlightAttribute === key}
+                          rules={METADATA_VALUE_RULES}
+                          path={[key]}
+                        />
+                      ),
+                    )}
+                    {otherEntries.map(([key, value]) =>
+                      lockReason(key) !== undefined ? (
+                        lockedRow(key, value, lockReason(key)!)
+                      ) : (
+                        <FieldRow
+                          key={key}
+                          className="border-border border-b py-3 last:border-b-0"
+                          fieldKey={key}
+                          value={value}
+                          siblingKeys={entries.map(([k]) => k).filter((k) => k !== key)}
+                          onValue={(newValue) => stage({[key]: newValue})}
+                          onEditField={(newKey, newValue) =>
+                            stage(newKey === key ? {[key]: newValue} : {[key]: null, [newKey]: newValue})
+                          }
+                          onRemove={() => stage({[key]: null})}
+                          highlighted={highlightAttribute === key}
+                          rules={METADATA_VALUE_RULES}
+                          path={[key]}
+                        />
+                      ),
+                    )}
                   </div>
                 )}
                 <AddFieldForm
@@ -420,10 +456,12 @@ function MetadataJsonEditor({
   metadata,
   editable,
   onMetadata,
+  lockedFields,
 }: {
   metadata: Record<string, unknown>
   editable: boolean
   onMetadata?: (patch: MetadataPatch) => void
+  lockedFields?: Readonly<Record<string, string>>
 }) {
   const currentVisible = useMemo(
     () => toCanonicalOrder(metadata, {hideNull: true}) as Record<string, unknown>,
@@ -440,11 +478,16 @@ function MetadataJsonEditor({
       if (!isPlainObject(parsed)) return {dirty: true as const, error: 'Metadata must be a JSON object'}
       const problem = findInvalidValue(parsed, METADATA_VALUE_RULES)
       if (problem) return {dirty: true as const, error: problem}
+      // Say why here, since the patch would only drop the field without a word.
+      const locked = Object.keys(lockedFields ?? {}).find(
+        (key) => JSON.stringify(parsed[key]) !== JSON.stringify(currentVisible[key]),
+      )
+      if (locked) return {dirty: true as const, error: `“${locked}” cannot be changed. ${lockedFields![locked]}`}
       return {dirty: true as const, value: parsed}
     } catch (e) {
       return {dirty: true as const, error: e instanceof Error ? e.message : 'Invalid JSON'}
     }
-  }, [text, serialized])
+  }, [text, serialized, lockedFields, currentVisible])
 
   if (!editable) {
     return <pre className="bg-muted/50 overflow-x-auto rounded-md p-4 font-mono text-sm">{serialized}</pre>
