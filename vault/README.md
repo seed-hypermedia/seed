@@ -37,7 +37,7 @@ Start the development server with hot reloading:
 bun dev
 ```
 
-This will run the server, typically accessible at `http://localhost:3000` (check console output).
+This will run the server, typically accessible at `http://localhost:3030` (check console output).
 
 ### Building
 
@@ -84,13 +84,14 @@ Users can authenticate using multiple methods, each with different capabilities 
     - Uses the **PRF extension** to deterministically derive the encryption key.
     - Allows full access: Login + Decrypt Data.
 2.  **Passwords**:
-    - Key derivation uses **Argon2id** with the email as the salt (client-side).
+    - Key derivation uses **Argon2id** in the browser, with a random salt that the server keeps for each password.
     - Allows full access: Login + Decrypt Data.
-3.  **Magic Links**:
+3.  **Email codes**:
     - Used for registration, account recovery (resetting the vault), or changing email.
+    - A 4-digit code sent by email, with three attempts.
     - **Cannot decrypt data** (as they don't contain the key material).
-4.  **Paper Keys** (coming soon):
-    - High-entropy generated passwords serving as a backup.
+4.  **Recovery words**:
+    - 12 generated words serving as a backup.
     - Allows full access.
 
 ### Cryptography Standards

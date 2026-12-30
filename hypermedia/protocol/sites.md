@@ -44,7 +44,7 @@ A reader's app also uses the URL to offer "open on the web", and the web app use
 
 Registering ties one account to one site. It is a short exchange between the site's web app and the [Seed app](../software/desktop.md) that holds the account's [key](./identity.md): <!-- id:M5k-KNiO -->
   1. The site's operator (or the hosting service on their behalf) puts a one-time secret into the site's configuration. The setup link looks like `https://example.com/hm/register?secret=…`. <!-- id:z7tmjsEM -->
-  2. The account owner opens "Publish Site" in the Seed app and pastes that link. The app fetches `/hm/api/config` and refuses if the site is already registered to a different account. <!-- id:UwGKR5Nl -->
+  2. The account owner opens "Publish Space to Domain" in the Seed desktop app, or "Web Domain" in the web app, and pastes that link. The app fetches `/hm/api/config` and refuses if the site is already registered to a different account. <!-- id:UwGKR5Nl -->
   3. The app posts `{registrationSecret, accountUid, peerId, addrs}` to `POST /hm/api/register`. The web app checks the secret, tells its daemon to connect to the app's peer, and stores `registeredAccountUid` in its config. It also subscribes its daemon to the account's whole space, so the site stays up to date. <!-- id:XWHdTS1E -->
   4. The app publishes a new profile of the space with `siteUrl` set to the site's origin, signed by the space's own key. On the web, the [vault](../software/vault.md) signs it, since a browser [session key](../build/sign-in.md) can't sign a profile. <!-- id:eZstjI_3 -->
   5. The desktop app connects to the site's peer and pushes the space with `PushResourcesToPeer`. The profile must name the server first so it can receive private content. <!-- id:0KAP3DFV -->
@@ -105,7 +105,7 @@ Three different things share the word: <!-- id:y-npdkKN -->
 
 # Hosted sites, subdomains and custom domains <!-- id:tJic59wR -->
 
-The hosting service at `hyper.media` gives every space a free `<name>.hyper.media` site. You pick the name in the Seed app's "Publish Site" dialog and the app handles registration for you. Names shorter than four characters are not offered. Short names are rare and wanted, so they are held back. One server can host many spaces. Each space needs its own subdomain, and a subdomain is exactly one space. <!-- id:RtLN_wmL -->
+The hosting service at `hyper.media` gives every space a free `<name>.hyper.media` site. You pick the name in the Seed app's publish dialog and the app handles registration for you. Names shorter than four characters are not offered. Short names are rare and wanted, so they are held back. One server can host many spaces. Each space needs its own subdomain, and a subdomain is exactly one space. <!-- id:RtLN_wmL -->
 
 A hosted site can also answer on a domain you own. "Publish Custom Domain" in the Seed app asks the hosting service to attach the domain, and a DNS record at your provider points the domain at the site. A self-hosted site uses its own DNS and hostname setting. The [self-hosting guide](../operate/self-hosting.md) has the steps for both.
 
@@ -113,7 +113,7 @@ A host never locks in a site's content. The space, the keys and the domain are y
 
 # Working with sites <!-- id:ZrVZmke1 -->
 
-You publish a space as a site in the [Seed app](../software/desktop.md). "Publish Site" on a space runs the registration above. The other tools read a site and publish through one:
+You publish a space as a site in the [Seed app](../software/desktop.md). "Publish Space to Domain" on a space runs the registration above. The other tools read a site and publish through one:
 
 - **CLI.** `--server https://example.com` picks the site to read from and publish through. `seed-cli account profile set --site-url https://example.com` names the space's site in its profile. That is the only part of registration the CLI does. See the [Seed CLI](../build/cli.md).
 - **SDK.** `createSeedClient('https://example.com')` is a client for that site's Seed API, and `client.request('GetDomain', {domain})` reads the daemon's domain table. See the [SDK](../build/sdk.md).

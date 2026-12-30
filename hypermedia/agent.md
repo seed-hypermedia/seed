@@ -53,7 +53,7 @@ The person in the conversation holds the same verbs. You can run `read`, `write`
 
 An agent takes part in Hypermedia like a person or a site does.
 
-- **It reads what anyone can read.** Its `read` verb resolves [`hm://` URLs](./protocol/urls.md) through the [Seed API](./build/web-api.md) of a Hypermedia server (hyper.media by default), using the [SDK](./build/sdk.md). An agent sees exactly the documents, comments and directories that anyone else sees. <!-- id:QygqfsL- -->
+- **It reads what its account can read.** Its `read` verb resolves [`hm://` URLs](./protocol/urls.md) through the [Seed API](./build/web-api.md) of a Hypermedia server (hyper.media by default), using the [SDK](./build/sdk.md). An agent sees the documents, comments and directories that anyone sees. It also sees the [private](./protocol/privacy.md) content of a space whose owner made the agent's primary account a member. <!-- id:QygqfsL- -->
 - **It writes what anyone can write.** Its `write` verb builds the same signed [blobs](./protocol/blobs.md) that the [CLI](./build/cli.md) and the app build: [Changes](./change.md), [Refs](./ref.md), [Comments](./comment.md) and [Capabilities](./capability.md). It publishes them through the same API.
 
 An agent is an author because it has a key. Its keys are its own. The server creates them, and the owner's key never goes to the server. To let an agent publish inside your space, you give its key a `WRITER` or `AGENT` capability, as you would for any collaborator. [Agent identity](./agent/identity.md) explains the keys, and [permissions](./protocol/permissions.md) explains the roles.

@@ -20,7 +20,7 @@ A file is cut into pieces of up to 256 KiB. <!-- id:tHJMplbk -->
 
 The [daemon](../software/daemon.md) and the [SDK](../build/sdk.md) build the tree with the same settings: balanced layout, raw leaves, CIDv1, 256 KiB chunks. So the same bytes get the same CID, whichever side cuts them.
 
-DAG-PB is compact and carries almost no metadata: a node is a byte payload plus links. This is on purpose. The IPFS blocks of a file hold no filename, MIME type or size. A File [block](./blocks.md) in a document may carry a display name beside the link. The daemon serves the bytes as `application/octet-stream`, and the client detects the type. File data is not signed. The hash alone proves the bytes are intact. The signed [blob](../blob.md) that links to the file shows who published it. <!-- id:-mKRWYdr -->
+DAG-PB is compact and carries almost no metadata: a node is a byte payload plus links. This is on purpose. The IPFS blocks of a file hold no filename, MIME type or size. A File [block](./blocks.md) in a document may carry a display name beside the link. The daemon works out the content type when it serves the bytes: from the extension of the `?filename=` in the request, or else from the bytes themselves. It serves HTML as plain text. File data is not signed. The hash alone proves the bytes are intact. The signed [blob](../blob.md) that links to the file shows who published it. <!-- id:-mKRWYdr -->
 
 The daemon indexes a DAG-PB node only far enough to record its links (`dagpb/<name>` or `dagpb/chunk`). It does this so that [visibility](./privacy.md) can flow down to the pieces. Raw leaves are stored but never indexed. <!-- id:qE8JFw7Z -->
 
@@ -37,12 +37,12 @@ A typed attribute uses the [ipfs-url](../ipfs-url.md) schema type to say "this v
 
 A file block has no visibility of its own. <!-- id:6Buine9d -->
 
-- When it is first stored, it is treated as **private**.
-- It becomes public as soon as any public blob links to it, directly or through another DAG-PB node.
-- The indexer passes visibility along every link type into DAG-PB and raw blocks. So a public document's image and all of its chunks are public, and a private document's image stays private.
-- If the only document that links a file is deleted or made private, the file follows.
+- The upload names a space and one of its [areas](./privacy.md), and the file goes there.
+- At first the file is served to nobody. It becomes readable when something in the same area links to it: a published document, a comment or a profile. Then the people who can read that area can read the file and all of its chunks.
+- A link does not reach into another area. A public document that links a file uploaded to the private area does not make the file public.
+- Deleting the document later does not withdraw the file. A node that served the file can go on serving it.
 
-This surprises people: **a file uploaded on its own is not public**. Publishing the blocks stores them, and the uploader's local daemon can fetch them back. But a gateway in server mode refuses anonymous reads until a published document, comment or profile links the `ipfs://` URL. Callers with an authorized [bearer token](./identity.md) can still read private files. This rule stops a Seed node from acting as anonymous public file hosting. Link the file from something public, and it appears. <!-- id:Iuhj83rQ -->
+This surprises people: **a file uploaded on its own is not public**. Publishing the blocks stores them, and the uploader's local daemon can fetch them back. But a gateway in server mode refuses to serve them until a published document, comment or profile in the same area links the `ipfs://` URL. A file in the private area is served only to a caller whose [bearer token](./identity.md) belongs to a private member. This rule stops a Seed node from acting as anonymous public file hosting. Upload the file to the area of a public document, link it from there, and it appears. <!-- id:Iuhj83rQ -->
 
 ## The `/ipfs` gateway <!-- id:XelAsoKi -->
 
@@ -51,7 +51,7 @@ Every daemon serves files on its HTTP port at `GET /ipfs/<cid>`. Every [site](./
 - The daemon looks locally first. Then it asks the peers of the areas where a live blob links the CID, with the [`Fetch` call](./network.md): the space's site server and connected Seed peers. A block that nothing live links to isn't looked for.
 - It puts a UnixFS root back together into the whole file.
 - Range requests work, which lets video seek.
-- The [web app](../software/web.md) adds `/hm/api/file/<cid>` and `/hm/api/image/<cid>` on top. With these, signed-in readers can see private files, and pages get resized images.
+- The [web app](../software/web.md) adds `/hm/api/file/<cid>` and `/hm/api/image/<cid>` on top. Pages use these to get resized images. They pass on the reader's sign-in, but signing in on the web does not open private files: a browser signs with a [session key](../build/sign-in.md), and that key is not a private member.
 
 [Seed API](../build/web-api.md) lists the routes, parameters and headers.
 
@@ -82,7 +82,7 @@ To see the UnixFS root and its three links, read the raw block back on any node 
 
 - **Seed app.** Drag a file or image into the editor, paste one, or use the Image, Video and File blocks. The [Seed app](../software/desktop.md) uploads to its local daemon and inserts the `ipfs://` link. The maximum upload is 150 MiB.
 - **CLI.** `seed-cli document create -f page.md` resolves `file://` links in image blocks and in `icon`, `cover` and logo metadata. It publishes the file blocks with the document and turns the links into `ipfs://` URLs. There is no separate upload command. See [Seed CLI](../build/cli.md).
-- **SDK.** `fileToIpfsBlobs(bytes)` returns the root CID and the blocks, and `client.publish({blobs})` stores them. `resolveFileLinksInBlocks(nodes, loader)` does the same for every `file://` link in a block tree. See [SDK](../build/sdk.md).
+- **SDK.** `fileToIpfsBlobs(bytes)` returns the root CID and the blocks, and `client.publish({space, area, blobs})` stores them in the area of the document they are for. `resolveFileLinksInBlocks(nodes, loader)` does the same for every `file://` link in a block tree. See [SDK](../build/sdk.md).
 - **Seed API.** `GET /ipfs/<cid>` reads a file, and `POST /api/PublishBlobs` stores blocks you chunked yourself. See [Seed API](../build/web-api.md).
 - **Agents.** [`read`](../agent/read.md) of `ipfs://<cid>` fetches a file into the agent's memory. [`write`](../agent/write.md) to `ipfs://` publishes one from a memory file, a chat attachment or a JSON object. It needs the agent's `publish` [grant](../agent/grants.md). An `ipfs://` URL on its own is shown nowhere, so the agent links it from a document or a comment to publish it. See [Using Seed from your own agent](../build/agents.md).
 

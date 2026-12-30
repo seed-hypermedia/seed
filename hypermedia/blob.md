@@ -6,7 +6,7 @@ Every signed piece of Hypermedia data starts with the same four fields. Together
 
 This page defines the **blob** envelope. Its formal schema is attached to this [document](./protocol/documents.md) as the `schemaDefinition` key of its metadata. So the app can show the schema and sign values of types that extend it. <!-- id:lToulwCD -->
 
-The network needs only these four fields to trust a piece of data. `type` says which decoder and which rules apply. The daemon finds it by scanning the raw bytes for the text `"type"` followed by a known name, so pick a distinct tag for your own types. `signer` is the [principal](./principal.md) of the key that made the blob, as bytes. `sig` is the [signature](./signature.md). `ts` is the [timestamp](./timestamp.md) the signer gives the blob. Nothing compares `ts` with a clock when the blob arrives. So `ts` is a claim. It is ordered only against the blobs this blob depends on. <!-- id:N0z8DTUN -->
+The network needs only these four fields to trust a piece of data. `type` says which decoder and which rules apply. The daemon reads it from the top level of the blob, so pick a distinct tag for your own types. `signer` is the [principal](./principal.md) of the key that made the blob, as bytes. `sig` is the [signature](./signature.md). `ts` is the [timestamp](./timestamp.md) the signer gives the blob. Nothing compares `ts` with a clock when the blob arrives. So `ts` is a claim. It is ordered only against the blobs this blob depends on. <!-- id:N0z8DTUN -->
 
 # Fields
 

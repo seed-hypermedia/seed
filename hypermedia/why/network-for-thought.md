@@ -14,7 +14,7 @@ Your identity is a cryptographic key. No service holds a username for you. The k
 
 To take part you run a node: the [Seed app](../software/desktop.md) on your computer, or a Seed site on a server. Your node stores your own [documents](../protocol/documents.md) and the documents of the sites you joined. It syncs with other nodes directly, and it serves what it has to the [peers](../protocol/network.md) that ask. It works offline. It keeps working if every other node disappears. <!-- id:MPEPNm0H -->
 
-Your node does not copy everything it hears about. It fetches the sites you joined, the material they link, and the comments on them. So what you sync depends on who you are and what you chose to follow. [Network](../protocol/network.md) describes how nodes find each other and compare what they hold. <!-- id:8agXig1y -->
+Your node does not copy everything it hears about. It keeps the spaces you joined or follow up to date, with the comments on them. It fetches other material, such as a document they link, when you open it. So what you sync depends on who you are and what you chose to follow. [Network](../protocol/network.md) describes how nodes find each other and compare what they hold. <!-- id:8agXig1y -->
 
 # Communities <!-- id:bTh-MZ9z -->
 
@@ -29,7 +29,7 @@ There is a tradeoff. A view of shared data can be at most two of these three: co
 # Limits <!-- id:B_NaKuKl -->
 
 - Hosted sites and [self-hosted](../operate/self-hosting.md) sites run the same software.
-- There are no private spaces and no private networks with their own sync rules. [Private documents](../protocol/privacy.md) are the only private content.
+- There are no separate private networks. A [space](../protocol/spaces.md), a document or a comment can be [private](../protocol/privacy.md), and then nodes send it only to the members of the space and to its site server.
 - There is no global lookup table for content (no distributed hash table). A node finds content through the sites it knows and through peers that tell it about other peers.
 
 # See also <!-- id:EUqwqOVd -->

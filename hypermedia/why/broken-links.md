@@ -19,14 +19,14 @@ So the document does not depend on any one server. The author's own computer has
 
 # Archiving is something a community does <!-- id:24CfeN5P -->
 
-When you link to something on the Hypermedia network, your node downloads the source data and keeps it. A node is a computer that runs Seed. That keeps your link working. If the original site is offline or will not share, you can pass on what you hold. Your readers check the signatures and the hashes, so they do not have to trust you. <!-- id:BrKLWx1k -->
+When you open something on the Hypermedia network, your node downloads the source data and keeps it. A node is a computer that runs Seed. So what you read and link to is usually on your own node too. If the original site is offline or will not share, you can pass on what you hold. Your readers check the signatures and the hashes, so they do not have to trust you. <!-- id:BrKLWx1k -->
 
 So a community archives by default, where on the web a few institutions do it. Content that many people link to stays available, because many nodes hold it. The limit is plain: the only way to be sure something lasts is to save it yourself. Nothing in the protocol makes anyone else host your data. <!-- id:UNDT6Tav -->
 
 # Limits <!-- id:G-kzTMNL -->
 
 - Each node chooses what to keep, what to share and what to refuse.
-- A node does not fetch everything it hears about. It fetches the sites it joined, the material they link, and the [comments](../protocol/comments.md) on them.
+- A node does not fetch everything it hears about. It keeps the [spaces](../protocol/spaces.md) you joined or follow up to date, with the [comments](../protocol/comments.md) on them, and it fetches other content when you open it.
 - Nobody promises to keep your data, and nobody is paid to. A [peer](../protocol/network.md) may stop serving a blob at any time.
 - Content that is linked often lasts in practice, because many nodes copy it. No rule makes it permanent.
 

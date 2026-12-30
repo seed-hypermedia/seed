@@ -115,10 +115,11 @@ The [embed view](../block/embed-view.md) attribute chooses how the embed looks. 
 
 # Query blocks <!-- id:2CLfvJsM -->
 
-A `Query` block is a live listing. The author stores a [query](../query.md), and every reader sees the result as it is when they read. The query has three parts. <!-- id:d0v7wprf -->
+A `Query` block is a live listing. The author stores a [query](../query.md), and every reader sees the result as it is when they read. The query has these parts. <!-- id:d0v7wprf -->
   - `includes`: one or more [inclusions](../query/inclusion.md), each a [space](./spaces.md), an optional path prefix inside it, and a mode of `Children` or `AllDescendants`. <!-- id:mYJkUEW7 -->
   - `sort`: a list of [sort terms](../query/sort.md), each `{term, reverse}`. The app writes `title`, `path`, `created`, `updated`, `displayTime` and `activity`. Some documents carry `Title`, `UpdateTime` and the other capitalized spellings, and readers normalize them. A capitalized time term sorts newest first by default, so readers flip its `reverse` flag when they read it. <!-- id:dC_nJi_7 -->
   - `limit`: an optional maximum number of results. <!-- id:oZxBg7kh -->
+  - `filters`: an optional filter by author.
 
 The block's own attributes choose the presentation. [style](../query/style.md) is `Card`, `List` or `Table`. `columnCount` is the number of card columns. `banner` shows the first result as a banner above the rest. [table config](../query/table-config.md) remembers which columns are visible in the table view and how wide they are. <!-- id:cxzenQBe -->
 

@@ -6,8 +6,8 @@ in the indexing transaction. The store is [`keylinesqlite`](keylinesqlite), Seed
 tables are defined in `storage/schema.sql` and change through Seed's migrations, like any other table.
 
 The authority rules are in [Keyline's README](../keyline/README.md). `blob_capability.go` stores each capability's
-delegations; `index.go` and `index_access.go` check authority over Keyline's stored edges; sync selects closures through
-`AuthorityBlobIDs`, which reads them from the stored edges too (`keylinesqlite.SQLClosureBlobIDs`).
+delegations; `index.go` and `index_access.go` check authority over Keyline's stored edges; sync reads and serves
+areas, and asks Keyline who may read each one.
 
 ## Graph mapping
 
@@ -74,11 +74,9 @@ cites fails instead of leaving its grants behind.
 
 ## Sync
 
-Discovery and push select authority closures for requested resources, including ancestor grants and AGENT chains outside
-the resource tree. Only original Capability blobs travel, regardless of blob-type filters. Implied delegations, such as
-root edges, have no blob to select; receivers derive them from names and settings. Receivers verify those blobs and
-rebuild the same graph with their own local blob IDs.
+Sync goes area by area, over key ranges of the per-area indexes in `sync_indexes` (`backend/hmnet/syncing/ranges.go`).
+Capability blobs travel like any other blob, in the area they are placed in. Implied delegations, such as root edges,
+have no blob to send; receivers derive them from names and settings. Receivers verify the blobs and rebuild the same
+graph with their own local blob IDs. [The network page](../../hypermedia/protocol/network.md) describes the exchange.
 
-Ordinary document updates maintain reconciliation sets incrementally. A capability batch rebuilds all materialized
-scopes asynchronously after indexing commits, including exact-child scopes whose authority changed outside their
-subtree, preserving access timestamps. This favors complete replication over capability-arrival cost.
+`AuthorityBlobIDs` still computes the closure of capabilities behind a resource, but only tests call it.

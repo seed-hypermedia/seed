@@ -56,7 +56,8 @@ The [daemon](../software/daemon.md) replays a document's changes in dependency o
 - Each key path holds one value, called a register.
 - A newer op id overwrites the register. An older or equal op id is ignored.
 - Setting `["a","b"]` deletes an older register at `["a"]` or at `["a","b","c"]`.
-- If an ancestor or descendant register is newer, the incoming set is dropped.
+- If a register above it, such as `["a"]`, is newer, the incoming set is dropped.
+- If a register below it is newer, that one stays visible and hides the incoming set. The incoming set still removes the older values below it.
 
 So a map and a nested key never exist together.
 
