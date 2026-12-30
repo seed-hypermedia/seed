@@ -30,6 +30,9 @@ const cid = 'bafkreigh2akiscaildcuj3pww4f2ptib34dm5x3dpljubjkbzfgutz5jum'
 const id = alice + '/stable-tsid'
 const secretText = 'the merger closes on friday'
 const secretTitle = 'Acquisition plan'
+// A private space on the same server that none of these people belong to.
+const otherSpace = 'z6MkotherSpaceOnTheSameServer'
+const otherSpaceSecretTitle = 'Layoff list'
 
 const sent = mock(async (..._args: unknown[]) => ({messageId: 'observed'}))
 const stamp = () => new Timestamp({seconds: BigInt(Math.floor(Date.now() / 1000))})
@@ -64,8 +67,19 @@ mock.module('./mailer', () => ({sendEmail: sent}))
 // Bun keeps a module mock for every test file that runs after this one, so the mock reads closed content only
 // while one of these tests runs; for the others it is the service without a token.
 let readsClosedContent = false
+// How many anonymous scopes are open: daemon reads made meanwhile carry no token.
+let anonymousDepth = 0
 mock.module('./daemon-auth', () => ({
-  daemonAuth: {readsClosedContent: () => readsClosedContent, headers: () => ({}), fetch, offerAgain: () => {}},
+  daemonAuth: {
+    readsClosedContent: () => readsClosedContent,
+    headers: () => ({}),
+    fetch,
+    offerAgain: () => {},
+    anonymously: <T>(fn: () => Promise<T>) => {
+      anonymousDepth++
+      return fn().finally(() => anonymousDepth--)
+    },
+  },
 }))
 mock.module('./notify-request', () => ({
   grpcClient: {
@@ -80,7 +94,14 @@ mock.module('./notify-request', () => ({
   requestAPI: async (kind: string, input: any) => {
     if (kind === 'Resource') return {type: 'document', document: {metadata: {name: secretTitle}, authors: [space]}}
     if (kind === 'Comment') return {author: alice}
-    if (kind === 'ResourceMetadata') return {metadata: {name: secretTitle}}
+    if (kind === 'ResourceMetadata') {
+      // Like the daemon: a private document of another space answers the site server only.
+      if (input?.uid === otherSpace) {
+        if (anonymousDepth > 0) throw new Error('permission denied')
+        return {metadata: {name: otherSpaceSecretTitle}}
+      }
+      return {metadata: {name: secretTitle}}
+    }
     if (kind === 'Account') {
       const name = input === space ? 'Acme Team' : input === alice ? 'Alice Author' : 'Someone'
       return {type: 'account', id: {uid: input}, metadata: {name, siteUrl: null}}
@@ -183,4 +204,52 @@ it('keeps an open event as it was: registered accounts only, full email', async 
   expect(readerChecks).toEqual([{cid, accounts: []}])
   expect(sent).toHaveBeenCalledTimes(2)
   expect((sent.mock.calls[0] as [string, string])[1]).toContain(secretTitle)
+})
+
+it('does not put the title of a private document into a notification about an open comment that links it', async () => {
+  // Anyone can write an open comment that links a private document of another space. Notify reads its daemon
+  // as the site server, which may read that document, so the name lookup must not be made that way.
+  open = true
+  const block = comment.content[0]!.block!
+  const link = new Annotation({
+    type: 'Embed',
+    link: 'hm://' + otherSpace + '/layoffs',
+    starts: [6],
+    ends: [7],
+    attributes: {mentionKind: 'document'} as never,
+  })
+  block.annotations.push(link)
+  try {
+    await processImmediateNotifications([blob()])
+  } finally {
+    block.annotations.pop()
+  }
+
+  expect(sent).toHaveBeenCalledTimes(2)
+  for (const call of sent.mock.calls as unknown as Array<[string, string, {text: string; html: string}]>) {
+    const everything = decodeEscapes(JSON.stringify(call))
+    expect(everything).not.toContain(otherSpaceSecretTitle)
+  }
+  expect(JSON.stringify([allRows(bob), allRows(carol)])).not.toContain(otherSpaceSecretTitle)
+})
+
+it('does not name a private document of another space in a closed notification either', async () => {
+  const block = comment.content[0]!.block!
+  block.annotations.push(
+    new Annotation({
+      type: 'Embed',
+      link: 'hm://' + otherSpace + '/layoffs',
+      starts: [6],
+      ends: [7],
+      attributes: {mentionKind: 'document'} as never,
+    }),
+  )
+  try {
+    await processImmediateNotifications([blob()])
+  } finally {
+    block.annotations.pop()
+  }
+
+  expect(allRows(bob)).toHaveLength(1)
+  expect(JSON.stringify(allRows(bob))).not.toContain(otherSpaceSecretTitle)
 })

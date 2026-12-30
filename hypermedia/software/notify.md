@@ -95,6 +95,7 @@ Once notify reads closed content, the daemon's filter no longer protects it, so 
 - **Only members are told.** For a closed event notify collects the accounts it would notify and asks `CheckBlobReaders` which of them may read the blob. The others get nothing. An address that subscribed to a site by email, without an account, gets nothing either.
 - **Members need not register first.** The accounts a closed event names (the people mentioned, the author of the comment replied to, the authors of the document) get an inbox row even if they never registered with this service. The server already knows who the members are.
 - **The row is marked.** The saved row carries `private: true`, and the service returns it only to a request signed by the account's own key.
+- **Open events are read as anyone reads them.** Notify uses its token to read the feed and to ask who may read a closed event. What it looks up to describe an open event, and the name of any document an event links, it reads without the token. So an open comment that links a private document does not carry that document's title to people who cannot read it.
 - **The email says nothing.** An email about a closed event names the space and links to it. It leaves out who wrote, the title of the document and the text, because mail leaves the server's control.
 - **An unanswered question stops the event.** When the daemon cannot say whether an event is open, notify does not process it in that pass.
 

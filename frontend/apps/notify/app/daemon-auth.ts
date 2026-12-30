@@ -1,4 +1,5 @@
 import {Code, ConnectError, type Interceptor} from '@connectrpc/connect'
+import {AsyncLocalStorage} from 'node:async_hooks'
 
 /**
  * The secret this deployment shares between the daemon and its own services (the daemon's
@@ -13,6 +14,11 @@ import {Code, ConnectError, type Interceptor} from '@connectrpc/connect'
  * That step back is taken only while the daemon has never accepted the token. Once it has, notify may
  * hold events from closed areas, and reading on as an anonymous service would treat them as open. From
  * then on a refused token is an error, and nothing is notified until the daemon accepts it again.
+ *
+ * The token answers one question: what is in the feed, and who may read a closed event. Everything notify looks
+ * up to describe an open event (the names of the documents it links, parent comments, authors) goes to a reader
+ * who may be anyone, so those reads are made inside `anonymously`, which leaves the token off. Otherwise an open
+ * comment that links a private document would carry that document's title to people who cannot read it.
  */
 export type DaemonAuth = ReturnType<typeof createDaemonAuth>
 
@@ -24,6 +30,12 @@ export function createDaemonAuth(opts: {token: string; now?: () => number; log?:
   const log = opts.log ?? ((message: string) => console.warn(message))
   let accepted = false
   let refusedAt: number | null = null
+  const anonymousScope = new AsyncLocalStorage<true>()
+
+  /** Whether the current request to the daemon carries the token. */
+  function sendsToken(): boolean {
+    return offersToken() && anonymousScope.getStore() !== true
+  }
 
   // Stable between two calls of `offerAgain`, so one pass over the feed reads the daemon one way throughout.
   function offersToken(): boolean {
@@ -61,14 +73,22 @@ export function createDaemonAuth(opts: {token: string; now?: () => number; log?:
     /** Whether notify reads closed content from its daemon, and so has to apply the rules for it. */
     readsClosedContent: offersToken,
 
+    /**
+     * Runs `fn` with every daemon read inside it made without the token, as any reader would make it. For work
+     * whose result goes to people who were not checked against the content.
+     */
+    anonymously<T>(fn: () => Promise<T>): Promise<T> {
+      return anonymousScope.run(true, fn)
+    },
+
     /** Headers for a request to the daemon right now. */
     headers(): Record<string, string> {
-      return offersToken() ? {Authorization: `Bearer ${token}`} : {}
+      return sendsToken() ? {Authorization: `Bearer ${token}`} : {}
     },
 
     /** For the gRPC-web transport. */
     interceptor: ((next) => async (req) => {
-      const withToken = offersToken()
+      const withToken = sendsToken()
       if (!withToken) return next(req)
       req.header.set('Authorization', `Bearer ${token}`)
       try {
@@ -89,7 +109,7 @@ export function createDaemonAuth(opts: {token: string; now?: () => number; log?:
 
     /** For direct HTTP reads, such as `/ipfs/<cid>`. */
     async fetch(url: string, init: RequestInit = {}): Promise<Response> {
-      if (!offersToken()) return fetch(url, init)
+      if (!sendsToken()) return fetch(url, init)
       const response = await fetch(url, {...init, headers: {...init.headers, Authorization: `Bearer ${token}`}})
       if (response.status !== 401) {
         tokenAccepted()

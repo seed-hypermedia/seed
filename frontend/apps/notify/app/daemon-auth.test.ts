@@ -31,6 +31,35 @@ describe('daemon auth', () => {
     expect(auth.readsClosedContent()).toBe(true)
   })
 
+  it('leaves the token off every read made inside an anonymous scope, and only there', async () => {
+    const auth = createDaemonAuth({token: TOKEN, log: () => {}})
+    const call = () => auth.interceptor(daemon(() => true) as never)(request())
+    expect(await call()).toEqual({sawToken: true})
+
+    const fetchMock = vi.fn(
+      async (_url: string, init?: RequestInit) => new Response(null, {status: 200, headers: init?.headers}),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await auth.anonymously(async () => {
+        expect(await call()).toEqual({sawToken: false})
+        // Still off after awaiting other work, and in work started from inside the scope.
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        expect(await Promise.all([call(), call()])).toEqual([{sawToken: false}, {sawToken: false}])
+        expect(auth.headers()).toEqual({})
+        await auth.fetch('http://daemon/ipfs/cid')
+        expect(fetchMock.mock.calls[0]![1]?.headers).toBeUndefined()
+      })
+      // A read running beside the scope keeps the token.
+      const [inside, outside] = await Promise.all([auth.anonymously(call), call()])
+      expect(inside).toEqual({sawToken: false})
+      expect(outside).toEqual({sawToken: true})
+      expect(auth.headers()).toEqual({Authorization: `Bearer ${TOKEN}`})
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('steps back to anonymous reads for a daemon that never accepted the token, and offers it again later', async () => {
     let now = 0
     let knows = false

@@ -1274,7 +1274,12 @@ async function evaluateEventForNotifications(
     return
   }
   if (!access.closed) {
-    await evaluateReadableEvent(event, allSubscriptions, appendNotification, eventMeta, access)
+    // An open event goes to anyone who subscribed. What notify looks up to describe it is read as anyone would
+    // read it, so nothing the site server alone may see (the title of a private document the event links, a
+    // private parent comment) ends up in a notification for a person who cannot read it.
+    await daemonAuth.anonymously(() =>
+      evaluateReadableEvent(event, allSubscriptions, appendNotification, eventMeta, access),
+    )
     return
   }
 
@@ -1475,7 +1480,9 @@ export async function resolveContentReferenceNames(
 
   for (const [link, ref] of links) {
     try {
-      const name = await resolveReferenceName(ref.id, ref.mentionKind)
+      // A link may point anywhere, including a private document of another space on this server. Being allowed
+      // to read the event says nothing about that document, so its name is read as anyone would read it.
+      const name = await daemonAuth.anonymously(() => resolveReferenceName(ref.id, ref.mentionKind))
       if (name) names[link] = name
     } catch (error: any) {
       reportError(`Error resolving content reference ${link}: ${error.message}`)
