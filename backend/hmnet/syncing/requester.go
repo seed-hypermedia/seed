@@ -159,6 +159,9 @@ type requester struct {
 	// wants counts the blocks the reconciliation found missing.
 	wants int
 
+	// arrived counts the blocks the peer sent in this sync.
+	arrived int
+
 	// mayPull reports whether this node pulls the area from the peer now.
 	// Writes that arrive during the sync can close an area or change its
 	// server, so every round asks again before sending anything about it.
@@ -580,6 +583,7 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 			return err
 		}
 
+		rq.arrived++
 		rq.prog.BlobsDownloaded.Add(1)
 		rq.prog.BytesDownloaded.Add(int64(len(msg.Data)))
 
@@ -608,10 +612,18 @@ type rangeMemo struct {
 type signersMemo struct {
 	sum      itemSum
 	newest   int64
-	accounts []core.Principal
+	accounts []signer
 }
 
-func (m *rangeMemo) signersOf(r syncRange, sum itemSum, newest int64) ([]core.Principal, bool) {
+// signer is an account whose identity a range needs. One that writes there,
+// or that gave its authority to one that does, is a writer: the Capabilities
+// in its identity decide who else may write. Others only commented.
+type signer struct {
+	account core.Principal
+	writer  bool
+}
+
+func (m *rangeMemo) signersOf(r syncRange, sum itemSum, newest int64) ([]signer, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -682,9 +694,16 @@ func indexesSum(conn *sqlite.Conn, area int64, r syncRange) (itemSum, error) {
 // so far: the identity of every account that signed them, or issued agent
 // Capabilities to their signers; the identity of signers whose writes wait
 // for their authority; and blobs that waiting writes miss.
+//
+// Accounts that only commented, and that the peer was asked about lately, are
+// left out, unless this sync brought something or the user asked for it.
+// Writers never are, since a new Capability of theirs must work at once, and
+// neither are signers with waiting writes, which stay hidden without it.
 func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []blob.Area) (ranges []syncRange, missing map[string][]cid.Cid, err error) {
 	accounts := make(map[core.PrincipalUnsafeString]core.Principal)
 	missing = make(map[string][]cid.Cid)
+	askAll := rq.arrived > 0 || ctx.Value(explicitRefreshKey{}) == true
+	now := time.Now()
 
 	err = rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		newest, err := sqlitex.QueryOne[int64](conn, qNewestCapability())
@@ -712,7 +731,11 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 				found = nil
 
 				if err := sqlitex.Exec(conn, qRangeSigners(), func(stmt *sqlite.Stmt) error {
-					found = append(found, core.Principal(bytes.Clone(stmt.ColumnBytes(0))))
+					found = append(found, signer{
+						account: core.Principal(bytes.Clone(stmt.ColumnBytes(0))),
+						writer:  stmt.ColumnInt(1) != 0,
+					})
+
 					return nil
 				}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end)); err != nil {
 					return err
@@ -722,7 +745,9 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 			}
 
 			for _, p := range found {
-				accounts[p.UnsafeString()] = p
+				if askAll || p.writer || !rq.s.signerAsks.recent(rq.pid, p.account, now) {
+					accounts[p.account.UnsafeString()] = p.account
+				}
 			}
 		}
 
@@ -776,7 +801,8 @@ const maxFollowedAccounts = 512
 
 // The signers of the writes filed in the indexes of the area ?1 from ?2 up to
 // ?3 (NULL for no end), and the accounts that issued agent Capabilities to
-// them.
+// them. The second column tells who signed more than comments there, or gave
+// their authority to somebody who did.
 //
 // The Capabilities are looked up per signer, through the index by delegate.
 // Left to itself, SQLite reads every Capability of the database on each call
@@ -784,22 +810,26 @@ const maxFollowedAccounts = 512
 // the signer is compared without one too (+s.id), or the index goes unused.
 var qRangeSigners = dqb.Q(func() string {
 	return `
-	WITH signers (id) AS (
-		SELECT DISTINCT sb.author
+	WITH signers (id, writer) AS (
+		SELECT sb.author, MAX(sb.type IN ('Ref', 'Change', 'Capability'))
 		FROM sync_indexes ix
 		JOIN sync_items si ON si.idx = ix.id
 		JOIN structural_blobs sb ON sb.id = si.blob
 		WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
 		AND sb.author IS NOT NULL
-	)
-	SELECT pk.principal FROM signers s JOIN public_keys pk ON pk.id = s.id
+		GROUP BY sb.author
+	),
+	accounts (principal, writer) AS (
+	SELECT pk.principal, s.writer FROM signers s JOIN public_keys pk ON pk.id = s.id
 	UNION
-	SELECT pk.principal
+	SELECT pk.principal, s.writer
 	FROM signers s
 	CROSS JOIN structural_blobs cap INDEXED BY capabilities_by_delegate ON cap.extra_attrs->>'del' = +s.id
 	JOIN public_keys pk ON pk.id = cap.author
 	WHERE cap.type = 'Capability'
 	AND cap.extra_attrs->>'role' = 'AGENT'
+	)
+	SELECT principal, MAX(writer) FROM accounts GROUP BY principal
 	LIMIT ` + fmt.Sprint(maxFollowedAccounts)
 })
 
@@ -1288,8 +1318,21 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			break
 		}
 
+		wants, arrived := rq.wants, rq.arrived
+
 		if err := rq.reconcile(ctx, fresh); err != nil {
 			return err
+		}
+
+		// Only an answer without news stands. After any other, the next sync
+		// asks again, in case something didn't come.
+		if rq.wants == wants && rq.arrived == arrived {
+			signers := make([]core.Principal, 0, len(fresh))
+			for _, r := range fresh {
+				signers = append(signers, r.area.Space)
+			}
+
+			s.signerAsks.asked(pid, signers, time.Now())
 		}
 
 		synced = append(synced, fresh...)

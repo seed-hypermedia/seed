@@ -18,6 +18,7 @@ import (
 	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
+	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 	"seed/backend/util/syncperf"
 
@@ -600,6 +601,112 @@ func newSignerSync(t testing.TB, signers, profiles int) (*Service, map[string]en
 
 	eids := map[string]entityScope{"hm://" + alice.Principal().String(): {Recursive: true}}
 	return svc, eids
+}
+
+// Each sync used to repeat every signer of the space to the peer, though
+// nothing was new: 218 KB sent per second on a desktop, all day.
+func TestSyncAsksAboutSignersOnceInAWhile(t *testing.T) {
+	const signers = 30
+
+	svc, eids := newSignerSync(t, signers, signers)
+	client := &unchangedPeer{}
+	svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+		return client, nil
+	}
+
+	checks := func(ctx context.Context, pid peer.ID) int {
+		before := client.ranges
+		require.NoError(t, svc.syncWithPeer(ctx, pid, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+
+		return client.ranges - before
+	}
+
+	age := func(d time.Duration) {
+		svc.signerAsks.mu.Lock()
+		defer svc.signerAsks.mu.Unlock()
+
+		for _, known := range svc.signerAsks.peers {
+			for account, at := range known {
+				known[account] = at.Add(-d)
+			}
+		}
+	}
+
+	first := checks(t.Context(), "one")
+	require.Greater(t, first, signers, "a peer is asked about every signer the first time")
+
+	again := checks(t.Context(), "one")
+	require.Equal(t, first-signers, again, "then only about the space itself")
+	require.Positive(t, again)
+
+	require.Equal(t, first, checks(t.Context(), "two"), "what one peer said is nothing about another")
+
+	refresh := context.WithValue(t.Context(), explicitRefreshKey{}, true)
+	require.Equal(t, first, checks(refresh, "one"), "a refresh the user asked for asks about everyone")
+
+	// Somebody new writes in the space.
+	alice := coretest.NewTester("alice").Account
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+
+	var home cid.Cid
+
+	require.NoError(t, svc.db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+		return sqlitex.Exec(conn, `SELECT b.codec, b.multihash FROM structural_blobs sb JOIN blobs b ON b.id = sb.id WHERE sb.type = 'Change'`, func(stmt *sqlite.Stmt) error {
+			home = cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))) //nolint:gosec
+			return nil
+		})
+	}))
+
+	clock := cclock.New()
+	comment, err := blob.NewComment(kp, "", kp.Principal(), alice.Principal(), "", []cid.Cid{home}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "new here"}}}, blob.VisibilityDefault, clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, svc.index.Place(t.Context(), blob.Send{Area: blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}, Origin: blob.OriginLocal}, []blocks.Block{comment}))
+	require.Equal(t, again+1, checks(t.Context(), "one"), "a new signer is asked about at once, and nobody else")
+
+	age(signerAskInterval)
+	require.Equal(t, first+1, checks(t.Context(), "one"), "after a while everyone is asked about again")
+}
+
+// When a sync brings something, whoever signed may have changed too.
+func TestSyncThatBringsSomethingAsksAboutSigners(t *testing.T) {
+	svc, _ := newSignerSync(t, 5, 5)
+	alice := coretest.NewTester("alice").Account.Principal()
+	space := blob.Area{Space: alice, Kind: blob.AreaDefault}
+	synced := []syncRange{indexRange(space, blob.SyncIndexKey(blob.IndexComment, ""))}
+
+	rq := &requester{s: svc, pid: "one"}
+	all, _, err := rq.followUps(t.Context(), synced, nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, all)
+
+	for _, r := range all {
+		svc.signerAsks.asked(rq.pid, []core.Principal{r.area.Space}, time.Now())
+	}
+
+	none, _, err := rq.followUps(t.Context(), synced, nil)
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	rq.arrived = 1
+	again, _, err := rq.followUps(t.Context(), synced, nil)
+	require.NoError(t, err)
+	require.ElementsMatch(t, all, again)
+}
+
+func TestSignerAsksForgetsOldPeers(t *testing.T) {
+	var asks signerAsks
+
+	now := time.Now()
+	alice := coretest.NewTester("alice").Account.Principal()
+
+	asks.asked("gone", []core.Principal{alice}, now)
+	require.True(t, asks.recent("gone", alice, now.Add(signerAskInterval-time.Second)))
+	require.False(t, asks.recent("gone", alice, now.Add(signerAskInterval)))
+
+	asks.asked("here", []core.Principal{alice}, now.Add(2*signerAskInterval))
+	require.Len(t, asks.peers, 1, "peers nobody asked lately take no memory")
 }
 
 // One iteration is a full round across the listed peers, without transport or responder costs.

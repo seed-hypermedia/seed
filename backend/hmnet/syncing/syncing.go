@@ -527,6 +527,9 @@ type Service struct {
 	// memo spares a sync the follow-ups and file wants of ranges that haven't
 	// changed since an earlier sync looked at them.
 	memo rangeMemo
+
+	// signerAsks spares a sync the signers the peer was asked about lately.
+	signerAsks signerAsks
 }
 
 // authInfo holds pre-computed authentication information for syncing.
