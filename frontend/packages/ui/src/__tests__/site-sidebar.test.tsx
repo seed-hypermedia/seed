@@ -71,7 +71,7 @@ vi.mock('../toast', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   toast: toasts,
 }))
-vi.mock('../hm-icon', () => ({HMIcon: () => null}))
+vi.mock('../hm-icon', () => ({HMIcon: ({size}: {size?: number}) => <span data-icon-size={size} />}))
 vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
 
 // Space rows, without the options button each row carries.
@@ -195,6 +195,14 @@ describe('site selector', () => {
     act(() => options.find((option) => option.textContent === 'joined')!.click())
     expect(container.querySelector('main')?.textContent).toBe('joined home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('joined')
+  })
+
+  it('shows the own space avatar at the same size as joined spaces', () => {
+    openSelector()
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
+    const sizes = rows.map((row) => row.querySelector<HTMLElement>('[data-icon-size]')?.dataset.iconSize)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(sizes).toEqual(sizes.map(() => '24'))
   })
 
   it('labels private spaces as Private in the selector and its list', () => {
