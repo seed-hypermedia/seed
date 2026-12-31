@@ -1775,7 +1775,7 @@ export function PageShell({
           IS_DESKTOP
             ? 'h-dvh'
             : isMobile
-              ? 'min-h-(--web-main-frame-content-height) has-[[data-all-documents-page]]:h-(--web-main-frame-content-height) has-[[data-document-page-main]]:h-(--web-main-frame-content-height)'
+              ? 'min-h-(--web-main-frame-content-height) has-[[data-all-documents-page]]:h-(--web-main-frame-content-height) has-[[data-document-page-main]]:h-(--web-main-frame-content-height) has-[[data-fixed-height-main]]:h-(--web-main-frame-content-height)'
               : 'h-(--web-main-frame-content-height)',
         )}
       >
@@ -3534,6 +3534,8 @@ function DocumentBody({
     return (
       <>
         <div
+          // Marks a view that scrolls inside itself, so the site frame takes the viewport's height for it.
+          data-fixed-height-main={fixedHeightMain || undefined}
           className={cn('relative flex flex-1 flex-col', fixedHeightMain ? 'h-full min-h-0 overflow-hidden' : 'pb-20')}
           ref={elementRef}
         >
