@@ -44,7 +44,7 @@ Each way to sign in is a credential. A credential encrypts ("wraps") the DEK wit
 | Credential <!-- col:_ytU4HZH --> | How the client derives its keys <!-- col:f_-H1zur --> | What the server keeps <!-- col:OPoBLufG --> <!-- id:m7gGjZlf --> |
 | --- | --- | --- |
 | Passkey | The [WebAuthn PRF extension](https://w3c.github.io/webauthn/#prf-extension) yields a secret the authenticator reproduces on every login. | Attestation data and the wrapped DEK. <!-- id:6Ua8C5a_ --> |
-| Password | [Argon2id](https://datatracker.ietf.org/doc/html/rfc9106) in the browser, with the email as salt. | An Argon2id hash of the authentication half and the wrapped DEK. <!-- id:TFBLQ015 --> |
+| Password | [Argon2id](https://datatracker.ietf.org/doc/html/rfc9106) in the browser, with a random salt that the server keeps for each password. | An Argon2id hash of the authentication half and the wrapped DEK. <!-- id:TFBLQ015 --> |
 | Secret | A full-entropy random secret, used by the [desktop app](./desktop.md) after vault connect; no Argon2id needed. | A SHA-256 hash of the authentication half and the wrapped DEK. <!-- id:fiTlMH9k --> |
 | Recovery words | 12 [BIP-39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) words chosen at password sign-up encode 128 bits, which HKDF turns into the secret of a secret credential tagged `purpose: 'recovery'`; no Argon2id needed. | The same as a secret. A person has at most one: saving new words deletes the old credential. <!-- id:kNi35SeO --> |
 

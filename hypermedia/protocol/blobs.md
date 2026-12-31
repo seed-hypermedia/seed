@@ -73,13 +73,19 @@ The formal schema of every blob type is on its type page: [blob](../blob.md), [c
 
 # What the daemon does with a blob <!-- id:cJ8tozIg -->
 
-The daemon indexes only `dag-cbor` and `dag-pb` blobs. It recognises a structured blob by scanning the raw bytes for the CBOR text `"type"` immediately followed by one of the six type names. This is a byte match with no parse. So the daemon treats any DAG-CBOR blob that contains `"type":"Ref"` at any depth as a Ref. Give your own blob types a distinct `type` tag, as the [Hypermedia Schemas](../schema.md) tooling does. <!-- id:1CKXHjC9 -->
+The daemon indexes only `dag-cbor` and `dag-pb` blobs. It reads the top-level keys of a `dag-cbor` blob to decide what the blob is:
+
+- With both `signer` and `sig`, it is a signed blob, and its top-level `type` picks the rules. A type the daemon does not know is stored and not indexed. Give your own blob types a distinct `type` tag, as the [Hypermedia Schemas](../schema.md) tooling does.
+- With neither, it is a plain object. The daemon indexes its links, so what it links to is readable by the same people.
+- With only one of the two, it is stored and not indexed.
+
+A `type` deeper inside the blob changes nothing. <!-- id:1CKXHjC9 -->
 
 <!-- id:KujhcCw6 -->
 | outcome <!-- col:uRD8SJFX --> | when <!-- col:yNtsW24H --> <!-- id:6b3fPmrH --> |
 | --- | --- |
-| stored, not indexed | codec is neither dag-cbor nor dag-pb, or the bytes contain no known `type` marker <!-- id:Ndc56w2O --> |
-| **rejected**, and the whole upload batch fails | the marker matches but the typed decode fails, the signature fails, an operation contains an unknown field, the Change or Ref invariants are violated, an AGENT capability carries a path, a label is too long, a profile breaks its rules, or a comment reply has no thread root <!-- id:3aaMkVjO --> |
+| stored, not indexed | codec is neither dag-cbor nor dag-pb, a signed blob has a `type` the daemon does not know, or the blob has only one of `signer` and `sig` <!-- id:Ndc56w2O --> |
+| **rejected**, and the whole upload batch fails | the `type` is known but the typed decode fails, the signature fails, an operation contains an unknown field, the Change or Ref invariants are violated, an AGENT capability carries a path, a label is too long, a profile breaks its rules, or a comment reply has no thread root <!-- id:3aaMkVjO --> |
 | **stashed**: bytes kept, meaning withheld, retried later | a dependency, head, thread root or target has not arrived yet; or the Ref's signer is not an authorised writer of the path; or a profile alias is not yet backed by a capability <!-- id:pU8sXK0m --> |
 | indexed | everything else <!-- id:4h0XZREn --> |
 
@@ -128,8 +134,8 @@ seed-cli document changes <hm-url>          # the Change blobs behind a document
 ```
 
 - `blob sign` publishes your own blob types with the same envelope. Pair it with a schema as described in [Hypermedia Schemas](../schema.md). The full command list is in [Seed CLI](../build/cli.md). <!-- id:Yspq5SQM -->
-- The [SDK](../build/sdk.md) implements the envelope in `@seed-hypermedia/client/blobs`: `sign`, `encode`, `decodeBlob` and `verify`. `client.publish({blobs: [{cid, data}]})` stores a batch.
-- On the [Seed API](../build/web-api.md), `POST /api/PublishBlobs` with `{blobs: [{cid?, data}]}` stores a batch atomically and returns the CIDs in order. Supply `cid` for every blob that another blob points at. <!-- id:SbDrkiM_ -->
+- The [SDK](../build/sdk.md) implements the envelope in `@seed-hypermedia/client/blobs`: `sign`, `encode`, `decodeBlob` and `verify`. `client.publish({space, area, blobs: [{cid, data}]})` stores a batch.
+- On the [Seed API](../build/web-api.md), `POST /api/PublishBlobs` with `{space?, area?, blobs: [{cid?, data}]}` stores a batch atomically and returns the CIDs in order. Give `space` and `area` when no blob in the batch names its own area, for example when you send only files. Supply `cid` for every blob that another blob points at. <!-- id:SbDrkiM_ -->
 - `GET /api/GetCID?cid=<cid>` returns the decoded value of any stored blob as JSON. <!-- id:2R1W6r8k -->
 - [Seed Agents](../agent.md) [read](../agent/read.md) and [write](../agent/write.md) `ipfs://<cid>` addresses. See [Using Seed from your own agent](../build/agents.md).
 

@@ -9,8 +9,7 @@ description:
 # Seed CLI Skill
 
 Scope: Document operations on Seed Hypermedia via the Seed CLI — creating, updating, reading documents and comments,
-searching, and managing drafts. For low-level gRPC access to a local Seed daemon, use the **seed-grpc** skill. For
-LLM-powered PDF import see the **seed-pdf-import** skill.
+searching, and managing drafts. For LLM-powered PDF import see the **seed-pdf-import** skill.
 
 ## Protected production documentation
 
@@ -92,11 +91,11 @@ seed-cli key generate -n mykey --show-mnemonic
 Seed Hypermedia operates on **completely separate, isolated networks**. Each network is effectively a different protocol
 — keys, documents, accounts, and all data belong to one network only. Nothing is shared or visible across networks.
 
-| Environment                 | Flag       | Keyring            | Default server          |
-| --------------------------- | ---------- | ------------------ | ----------------------- |
-| **Mainnet** (production)    | _(none)_   | `seed-daemon-main` | `https://hyper.media`   |
-| **Devnet** (development)    | `--dev`    | `seed-daemon-dev`  | _(local or configured)_ |
-| **Custom server** (testnet) | `--server` | depends on `--dev` | user-specified URL      |
+| Environment              | Flag       | Keyring            | Default server            |
+| ------------------------ | ---------- | ------------------ | ------------------------- |
+| **Mainnet** (production) | _(none)_   | `seed-daemon-main` | `https://hyper.media`     |
+| **Devnet** (development) | `--dev`    | `seed-daemon-dev`  | `https://dev.hyper.media` |
+| **Custom server**        | `--server` | `seed-daemon-main` | user-specified URL        |
 
 **What "isolated" means in practice:**
 
@@ -123,7 +122,7 @@ seed-cli key list --dev
 seed-cli search "topic" --type hybrid --limit 40 --dev
 seed-cli document create -f content.md --key mykey --dev
 
-# Custom server — --server on EVERY command (combine with --dev if targeting a dev server)
+# Custom server — --server on EVERY command (it cannot be combined with --dev)
 seed-cli search "topic" --type hybrid --limit 40 --server http://localhost:4000
 seed-cli document create -f content.md --key mykey --server http://localhost:4000
 ```
@@ -483,7 +482,7 @@ seed-cli comment create "https://<site>/<path>#<blockId>" --reply <parentComment
 When the user asks to "draft", "write", "create a document", or any request that does not explicitly say "publish", use
 the draft-first workflow. **Never publish directly unless the user explicitly asks.**
 
-1. **Read first** — If updating an existing document, use the **seed-grpc** skill to fetch it.
+1. **Read first** — If updating an existing document, fetch it with `seed-cli document get`.
 
 2. **Identify the key** — List available keys **from the target environment** and confirm which one to use. The
    environment flag on `key list` MUST match the flag you will use for publishing — networks are isolated and keys do
@@ -545,7 +544,7 @@ the draft-first workflow. **Never publish directly unless the user explicitly as
    a. **Resolve the space account** — Determine which account owns the site the user referenced:
 
    ```bash
-   seed-cli document get "hm://<domain>" --server "https://<domain>"
+   seed-cli document get "https://<domain>"
    ```
 
    The account ID in the returned `hm://` URL is the space owner. Compare it against the user's signing key — if they
@@ -870,7 +869,7 @@ Block IDs are embedded as HTML comments (`<!-- id:XXXXXXXX -->`). When the outpu
 
 - **Round-trip editing**: Export → edit → update with minimal changes
 - **Smart diffing**: `document update -f` matches blocks by ID and only submits changes
-- **Stable references**: Block-level links (e.g., `hm://z6Mk.../doc?b=XXXXXXXX`) remain valid after re-import
+- **Stable references**: Block-level links (e.g., `hm://z6Mk.../doc#XXXXXXXX`) remain valid after re-import
 
 ```bash
 # Export, edit, re-import (only changed blocks are submitted)

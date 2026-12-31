@@ -1,31 +1,14 @@
-## Dev
+# Seed web app
 
-To run the dev site service:
+The web app serves one site: documents, comments, the Seed API and the site services.
 
-```
-yarn dev
-```
+- [The web app](../../../hypermedia/software/web.md) describes what it does and how to run it.
+- [Contributing](../../../hypermedia/contribute/contributing.md) covers the setup and the checks.
+- [Self-hosting](../../../hypermedia/operate/self-hosting.md) covers running a site in production.
 
-To run the site daemon:
+From the root of the repository:
 
-```
-SEED_P2P_TESTNET_NAME="dev" go run ./backend/cmd/seed-daemon -data-dir="$HOME/.seed-site" -p2p.port=59000  -grpc.port=59002 -http.port=59001
-```
-
-set `config.json` to:
-
-```
-{"availableRegistrationSecret": "abc"}
-```
-
-then go into the app and publish your account with this URL:
-
-```
-http://localhost:5175/hm/register?secret=abc
-```
-
-For web deployment in production
-
-```
-sh <(curl -sL https://raw.githubusercontent.com/seed-hypermedia/seed/main/website_deployment.sh) https://seed.verse.link --tag main --auto-update
+```sh
+pnpm web              # on :3000, against the daemon of the desktop development app
+pnpm web:standalone   # on :3099, with its own daemon
 ```

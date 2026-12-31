@@ -24,7 +24,7 @@ The code is in `frontend/apps/web`, package `@shm/web`. It is built with Remix o
 
 The server holds one gRPC-web client to `DAEMON_HTTP_URL`, the daemon's HTTP port. The loaders that render pages and the API both use this client. <!-- id:eZhkSdod -->
 
-When a request carries a [bearer token](../protocol/privacy.md), the client adds `Authorization: Bearer <token>` to its call. So a signed-in browser can read the [private content](../protocol/privacy.md) it is allowed to see. The API also passes the browser's own authorization header into every gRPC call it makes.
+When a request carries a [bearer token](../protocol/privacy.md), the client adds `Authorization: Bearer <token>` to its call. The daemon then decides what that token may read. Signing in on the web does not open [private content](../protocol/privacy.md), because the browser signs with a [session key](../build/sign-in.md) and that key is not a private member of any space. The API also passes the browser's own authorization header into every gRPC call it makes.
 
 If the daemon rejects a bearer token, the request fails with a 401, even for public content. The page loader shows that as a server error. If a site refuses to load after a key change, clear the cookie. <!-- id:Ka-txL8V -->
 
@@ -76,7 +76,7 @@ On any page of a space, its owner can edit the top bar links without opening the
 | `/<path>` and `/hm/<account>/<path>` | Documents, rendered on the server, with `?v=` versions, block fragments, and view terms such as `/:comments`. Add `.md` for markdown or `.json` for the document as JSON. <!-- id:XGWCl2kJ --> |
 | `/api/<Key>` | The Seed API: GET queries and CBOR POST actions, handled by the shared typed router. See [Seed API](../build/web-api.md). <!-- id:gDTmYS47 --> |
 | `/hm/api/config` | The identity of the site: registered account, peer id, addresses, protocol id, gateway flag, the URL of the [notify service](./notify.md) and the URL of the [app environment](./app-environment.md). <!-- id:jG1jxQE8 --> |
-| `/hm/api/register`, `/hm/api/auth`, `/hm/api/delegate-device`, `/hm/api/discover`, `/hm/api/document-update`, `/hm/api/file/*`, `/hm/api/image/*`, `/hm/api/resource/*`, `/hm/api/version` | The site services. <!-- id:UffPLRjp --> |
+| `/hm/api/register`, `/hm/api/auth`, `/hm/api/changes`, `/hm/api/discover`, `/hm/api/document-update`, `/hm/api/file/*`, `/hm/api/image/*`, `/hm/api/resource/*`, `/hm/api/version` | The site services. <!-- id:UffPLRjp --> |
 | `/hm/api/enterprise-bootstrap` | POST only, with `Authorization: Bearer <SEED_VAULT_ADMIN_SECRET>`. It answers 404 when that variable is unset. It creates the organization's space on an [enterprise node](../operate/enterprise-node.md) and registers the site to it. To do that it makes a key in the daemon's keystore, publishes the home document, writes `registeredAccountUid` and `sourcePeerId`, and returns the account with its `.hmkey.json` export. It answers 409 once the site is registered. `seed-deploy` calls it on the first enterprise deploy. <!-- id:liDi5jpH --> |
 | `/hm/api/enterprise-site-url` | POST only, with the same secret. After the hostname of an enterprise node changes, it publishes a new profile of the organization's space with the new site address. |
 | `/hm/api/session`, `/hm/sign-in` | The sign-in check and the sign-in page of a members-only site. |

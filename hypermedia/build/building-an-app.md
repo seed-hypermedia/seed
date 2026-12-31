@@ -21,7 +21,7 @@ One warning before you start: **tool call records are not private**. The server 
 
 ## Create and open an app
 
-Open the New menu of a [space](../protocol/spaces.md) and choose **New → App**. The menu shows only where you can create documents. The **New app** dialog asks for a name, a description and the server that will run the app. Then it creates the app. It writes the server into the app's `appEnvironmentUrl`. You can change the server later in **Settings**.
+Open a [space](../protocol/spaces.md), press the plus button beside Home in the file browser and choose **App**. The button shows only where you can create documents. The **New app** dialog asks for a name, a description and the server that will run the app. Then it creates the app. It writes the server into the app's `appEnvironmentUrl`. You can change the server later in **Settings**.
 
 An app opens as tabs instead of a text document, like an agent:
 
@@ -35,7 +35,7 @@ Tab URLs end in `/:app/tools`, `/:app/pages`, `/:app/triggers` and `/:app/settin
 
 Inside an app, New offers **Tool** and **Trigger**, and the Tools tab has **New tool** and **Add existing tool**. Pages are built by agents.
 
-Anywhere else, the New menu also offers **Tool**. That makes a tool that stands on its own, outside any app. The dialog asks for no server: a tool never names one. You write it, run it from its page and share it like a document. It runs on the app environment on your own computer, which the desktop app starts for tools. If that is off, or your computer cannot run the sandbox, it runs on the server your new apps and agents go to. Nothing turns it on, and only people who can edit it can run it.
+The plus button beside Home also offers **Tool**. That makes a tool that stands on its own, outside any app. The dialog asks for no server: a tool never names one. You write it, run it from its page and share it like a document. It runs on the app environment on your own computer, which the desktop app starts for tools. If that is off, or your computer cannot run the sandbox, it runs on the server your new apps and agents go to. Nothing turns it on, and only people who can edit it can run it.
 
 **Using a tool that lives elsewhere.** An app does not need its own copy of a tool. In the app's Tools tab, **Add existing tool** finds a tool by its name, or takes its link when you paste one: its `hm://` address, or its web address on a Seed site. Each tool is listed with its description. Then choose how the app takes it. Both links leave the tool where it is and its author's. **Link, always the latest version** makes the app run whatever is published there. **Link, this version only** keeps the app on the version you saw. That is the first choice for someone else's tool, because following the latest lets its author change what your app runs, with the secrets the tool declares. In the Tools tab, **Update** later moves a pinned tool to a newer version, and **Follow latest** and **Pin** switch between the two. **Copy** makes a separate tool under the app, yours to change, which never follows the original. When the tool declares settings or secrets, the dialog names them, and it opens the app's Settings once the tool is added. [Tool](../tool.md#using-someone-elses-tool) has the rules.
 
@@ -103,7 +103,7 @@ An app written directly under an agent's document is listed on the agent like it
 
 An agent runs an app by writing the app's address with `options: {action: "run", privateConfig: {…}}`. It stops the app with `options: {action: "stop"}`.
 
-- The app must name the agent's server in `metadata.appEnvironmentUrl` first.
+- The app must name the agent's server in `metadata.appEnvironmentUrl` first, or the site of the app's space must offer that server as its app environment.
 - The agent's signer must be able to write the app's space.
 - Running again updates the private config fields it names and keeps the others.
 

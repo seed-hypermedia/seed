@@ -97,7 +97,7 @@ Install Docker too if you want the full stack. The web search backends that agen
 
 In mprocs, `r` restarts the selected process, `s` stops it, `x` starts it and `q` quits everything. Quitting also runs `docker compose down` for the search containers. The development daemon and the desktop app use ports 58000 to 58004. The full port table is on [The Seed software](../software.md#ports-at-a-glance). <!-- id:yNq5NmzQ -->
 
-Scripts in the root `package.json` start one app each: `pnpm web`, `pnpm desktop`, `pnpm notify`, `pnpm explore` and `pnpm mobile`. `pnpm web:standalone` runs a web app with its own daemon. <!-- id:rgUFvjTw -->
+Scripts in the root `package.json` start one app each: `pnpm web`, `pnpm desktop`, `pnpm notify` and `pnpm explore`. `pnpm web:standalone` runs a web app with its own daemon. <!-- id:rgUFvjTw -->
 
 # Checks before a pull request <!-- id:vQX0hVxi -->
 
@@ -114,7 +114,6 @@ Run the checks for every area you changed. CI runs the same ones. One file with 
 | Desktop end to end | `pnpm desktop:test`, which packages the app and drives it with Playwright <!-- id:Gilwz1nW --> |
 | Integration | `pnpm test:integration` from the root <!-- id:x7ufnsyK --> |
 | Web layout shift | `pnpm layout-shift:audit` from the root loads every web page and the main flows on a slow, uncached connection against a fixture daemon, and compares each run with its budget in `tests/layout-shift/baseline.json`. The `Web Layout Shift Audit` workflow runs it every day and on pushes to `main` |
-| Mobile | `pnpm mobile:test`, `pnpm mobile:typecheck` <!-- id:d-fTb5LC --> |
 | App environment | `bun check` and `bun test` in `apps/`; `bun run protocol:check` when you change the protocol between the server and its clients <!-- id:8k_Msi6q --> |
 | Vault | `bun check` and `bun test` in `vault/` <!-- id:fxNXvKas --> |
 | Dependencies | `pnpm audit --audit-level=high --ignore-registry-errors`, the command the `Security Audit` workflow runs <!-- id:3GkKdSas --> |
@@ -178,7 +177,7 @@ This site is the `hypermedia/` folder. [Editing these docs](./editing-these-docs
 
 # Reporting security issues <!-- id:bIIWptx2 -->
 
-Report a security issue by email to [security@hyper.media](mailto:security@hyper.media). This repository is public. So do not open a public issue or pull request about a vulnerability that is not fixed. <!-- id:c1G7qQ-T -->
+Report a security issue privately on GitHub: open the repository's [Security tab](https://github.com/seed-hypermedia/seed/security) and choose **Report a vulnerability**. [SECURITY.md](https://github.com/seed-hypermedia/seed/blob/main/SECURITY.md) says what happens next. This repository is public. So do not open a public issue or pull request about a vulnerability that is not fixed. <!-- id:c1G7qQ-T -->
 
 The repository's [security-audit skill](https://github.com/seed-hypermedia/seed/blob/main/.agents/skills/security-audit/SKILL.md) describes how audits are done, and its [audit log](https://github.com/seed-hypermedia/seed/blob/main/.agents/skills/security-audit/resources/audit-log.md) lists what earlier audits covered. <!-- id:xbymaI9s -->
 

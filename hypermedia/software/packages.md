@@ -17,10 +17,10 @@ The packages are in `frontend/packages/`. <!-- id:VuzMO9aA -->
 
 The first four depend on each other in one direction: `client`, then `shared`, then `ui`, then `editor`. <!-- id:YLWb2fg1 -->
 
-Two programs are not in the pnpm workspace, so they get the packages another way:
+Some programs are not in the pnpm workspace, so they get the packages another way:
 
 - The [app environment](./app-environment.md) uses `client` and `shared`, and the [vault](./vault.md) uses `client`, `shared` and `ui`. Both use Bun `file:` dependencies, which copy the packages at install time. A watcher script installs them again during development.
-- The [mobile app](./mobile.md) reaches `client` and the agents code that does not depend on a platform through Metro aliases. Its page explains why.
+- The [mobile app](./mobile.md) has its own repository. It reaches `client` and the agents code that does not depend on a platform through Metro aliases. Its page explains why.
 
 # The editor <!-- id:XL7Fa27F -->
 

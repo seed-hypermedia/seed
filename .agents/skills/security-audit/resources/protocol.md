@@ -19,8 +19,8 @@ Each carries its reason, because a rule you understand survives situations this 
 2. **Use the current environment's actual limits.** Read applicable `AGENTS.local.md` and repository test guidance.
    Backend compilation is allowed under normal repository policy; an earlier audit machine's memory constraint is not a
    shared ban. If a concrete local limit prevents a check, record it and use an approved alternative (§7.3).
-3. **Devnet only.** Preflight (§6.1) must show `protocolId` ending `-dev`. A bare `/hypermedia/0.9.2` is **mainnet**:
-   stop. Anything published there reaches real peers and cannot be recalled.
+3. **Devnet only.** Preflight (§6.1) must show `protocolId` ending `-dev`. Any id without that suffix, such as
+   `/hypermedia/0.9.2`, is **mainnet**: stop. Anything published there reaches real peers and cannot be recalled.
 4. **Anything that publishes uses a throwaway data dir.** Both desktop commands share `~/.config/Seed-local/daemon`, so
    devnet blobs otherwise become offerable to mainnet peers on the next mainnet run. Use
    `VITE_DESKTOP_APPDATA=Seed-sec-audit direnv exec . ./dev run-desktop`. **Creating a fixture is publishing.**
@@ -134,8 +134,8 @@ The two gates disagree by design: the blockstore fails **closed** on unknown vis
 (`backend/blob/index_access.go`). Any new check must state its default.
 
 **Prior art, read in P0:** `backend/api/documents/v3alpha/private_docs_test.go` (VULN-1..7 — **a vulnerability
-documented only by a `t.Log` is OPEN**; VULN-5 is exactly that); the incident records, which were removed from the tree
-and live at `https://github.com/seed-hypermedia/seed/tree/4af3478e9599cdd7f8f32536b2f701d2effbdf5b/docs`:
+documented only by a `t.Log` is OPEN**); the incident records, which were removed from the tree and live at
+`https://github.com/seed-hypermedia/seed/tree/4af3478e9599cdd7f8f32536b2f701d2effbdf5b/docs`:
 `daemon-saturation-incident.md` (§3 request path and read-pool arithmetic, §7 open follow-ups, §11 recipes; the
 read-pool facts now live in `hypermedia/software/daemon.md`), `comment-request-spam-investigation.md` and
 `embed-rerender-postmortem.md`; plus the discovery scanner mitigation report (§7.4, §8), since removed
@@ -304,7 +304,7 @@ That gives you a mechanical discard criterion, which is the point of this phase:
 | Will not compile or run         | Not a result. Fix the test, or record `blocked` naming what stopped you                                                                                      |
 
 Establish red/green through local tests or approved CI (§7.3), following the current environment's guidance. **Never
-write a test that only logs** — see the VULN-5 blockquote in §7.1, which is exactly this failure preserved in the tree.
+write a test that only logs** — see the VULN-5 blockquote in §7.1 for what that cost.
 
 Placement and naming are in §7.2. Two carve-outs:
 
@@ -493,9 +493,9 @@ The red-then-green transition, whether established locally or in approved CI, de
 detect the bug. Which is why the test comes first and why it must genuinely fail:
 
 > A regression test must **fail before the fix and pass after**. Never write a test that only logs the vulnerability.
-> `TestPrivateDocSecurity_CreateRefIgnoresVisibility` in `private_docs_test.go` ends in a `t.Log` and asserts nothing —
-> VULN-5 is still exploitable and CI has been green the whole time. If you cannot make a test fail before the fix, you
-> have not reproduced the finding. Go back to Phase 2.
+> VULN-5 once had a test in `private_docs_test.go` that ended in a `t.Log` and asserted nothing, so CI stayed green
+> while the hole was open. It is fixed now, and `TestPrivateDocSecurity_CreateRefKeepsPrivateDocumentsPrivate` asserts
+> it. If you cannot make a test fail before the fix, you have not reproduced the finding. Go back to Phase 2.
 
 The test stays after the fix ships. That is the whole point: it is the regression check for a hole someone already
 walked through once.

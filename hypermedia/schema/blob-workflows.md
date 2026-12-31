@@ -54,8 +54,7 @@ You can also start from the envelope. Open the [Blob](../blob.md) page and choos
   2. Publish it as a type page with `document create -f vote.md -p types/vote --schema-definition vote.schema.json`. Or put it beside its page and run `space import hm://<acct> -d ./site --key <name>`. Both are in [define a type and publish it](./workflows.md#J1U8mODk). <!-- id:SsUIQT9- -->
 
 **Through an agent** <!-- id:2OweK2rk -->
-  1. Call `write ipfs://` with `options: {schema: "schema"}` and, as `content`, a schema whose root is `{"type": "hm://hyper.media/blob", "properties": {"type": {"value": "Vote", "required": true}, …}}`. This publishes the schema blob of the signed type and returns its CID.
-  2. Call `write hm://<acct>/types/vote` with `options: {metadata: {schemaDefinition: "ipfs://<cid>"}}`. This binds the blob to a type page. <!-- id:21O_MRe- -->
+  1. Call `write hm://<acct>/types/vote` with `options: {name: "Vote", metadata: {schemaDefinition: <the schema object>}}`. The root of the schema is `{"type": "hm://hyper.media/blob", "properties": {"type": {"value": "Vote", "required": true}, …}}`. The agent publishes the schema blob and the type page together. <!-- id:21O_MRe- -->
 
 # Sign and publish an instance of a signed type <!-- id:O6AYVjZw -->
 

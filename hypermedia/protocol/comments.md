@@ -51,13 +51,12 @@ A comment body can link, embed and mention, like a document body. The daemon ind
 
 # Visibility <!-- id:ssv4avsM -->
 
-A comment carries its own [visibility](./privacy.md). Clients copy the target's visibility: they set `Private` when the comment is on a private document. A private comment is visible in two spaces, the author's and the target's.
+A comment carries its own [visibility](./privacy.md). Clients copy the target's visibility: they set `Private` when the comment is on a private document. A private comment is kept only in the private area of the target document's space, not in the author's own space.
 
-- Over [peer](./network.md) sync, the comment goes to a peer that proved it is either account, a [WRITER](./permissions.md) in either space, or the [site](./sites.md) server of either space.
-- On a hosted site, the comment API checks access to the document's space, so it can refuse the comment's own author.
-- A raw `/ipfs` read is allowed if the reader has access to either space.
+- Over [peer](./network.md) sync, the comment goes only to the private members of that space and to its [site](./sites.md) server. A private member holds the space's own key or a [WRITER](./permissions.md) grant for the whole space.
+- A hosted site applies the same rule, in the comment API and on `/ipfs`. So it can refuse the comment's own author, if the author is not a private member of the space.
 
-The comment passes its visibility on to the [file](./files.md) blobs it links, such as attached images, and to nothing else. [Privacy](./privacy.md) has the read rules. <!-- id:7ostaq12 -->
+A [file](./files.md) the comment links, such as an attached image, is readable by the same people when it was uploaded to the same area. [Privacy](./privacy.md) has the read rules. <!-- id:7ostaq12 -->
 
 # No moderation <!-- id:NKZMUR_g -->
 

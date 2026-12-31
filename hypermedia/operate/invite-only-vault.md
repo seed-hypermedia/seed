@@ -22,7 +22,7 @@ The link opens the site's sign-in page. That page starts a delegation to the vau
 
 `role` is `reader` or `writer`. `reader` is the default. It makes the person a member of the vault, and the site's sign-in check turns that into read access.
 
-Unless `send` is false, the vault emails the link to that address through the sender it is configured with. On an enterprise node that is the hosting relay. The answer says `emailed: true`, or `emailed: false` with an `emailError` when the send failed. The link is in the answer either way, so you can pass it on by hand.
+Unless `send` is false, the vault emails the link to that address through the sender it is configured with. On an enterprise node that is the hosting relay or your own SMTP account. The answer says `emailed: true`, or `emailed: false` with an `emailError` when the send failed. The link is in the answer either way, so you can pass it on by hand.
 
 A writer invitation also gives a WRITER [capability](../protocol/permissions.md) on the site's [space](../protocol/spaces.md). It works like this:
 

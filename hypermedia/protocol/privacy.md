@@ -76,9 +76,9 @@ Private spaces and documents have no read-only grants, no access by link and no 
 
 - In the [SDK](../build/sdk.md), `createVersionRef` and the other Ref builders accept a `visibility` option, and `createComment` does too, so a client can publish private Refs and comments itself. `PrepareDocumentChange` accepts `visibility`. `createProfile` accepts `private` and `siteUrl`. `PublishBlobs` takes the `space` and `area` that blobs naming no area of their own, such as files, go into. To read private content from a site, send the `Authorization: Bearer` header you get from `POST /hm/api/auth`. <!-- id:6AP7MyE- -->
 - The [Seed API](../build/web-api.md) on a site returns private resources only to a request that carries the auth cookie or a bearer header, and whose principal reads the area, as above. For any other request, listings leave them out and `Resource` reports them as not found. `GET /hm/api/file` and the image routes pass the same cookie to the daemon. <!-- id:KpChfFoG -->
-- The [CLI](../build/cli.md) has no flag for private visibility and sends no bearer token, so it cannot read or publish private documents. A comment it writes on a private document is private, like its target.
+- The [CLI](../build/cli.md) sends no bearer token, so it cannot read private documents, and it cannot publish them. `seed-cli draft create --visibility PRIVATE` only marks a draft on your computer. A comment it writes on a private document is private, like its target.
 - The Seed desktop app asks Public or Private when you create a space. It shows no join button for a private space, because joining writes a public contact that would name the space. The desktop and web apps show a Private label next to a private space's name: in its header, in the sidebar's space selector and in Explore.
-- [Seed Agents](../agent.md) publish documents as public. A comment written by an agent takes the visibility of what it replies to. The runtime sends no bearer token, so an agent cannot read private documents through a site.
+- [Seed Agents](../agent.md) publish documents as public. A comment written by an agent takes the visibility of what it replies to. An agent signs in to a server-mode site as its [primary account](../agent/identity.md), so it can read what that account is a private member of. It cannot read what only its owner can.
 
 # See also <!-- id:ZEH1bUk9 -->
 

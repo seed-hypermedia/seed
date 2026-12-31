@@ -1170,7 +1170,7 @@ export type HMExampleStaffMember = HMExampleEmployee & HMExampleContact
 
 /**
  * Character Stats
- * A character’s stats object, stored as its own DAG-CBOR blob linked by `ipfs://` so it can hold the integers and enums document metadata cannot.
+ * A character’s stats object, stored as its own DAG-CBOR blob linked by `ipfs://` from a character’s page.
  * A character's stats object, stored as its own DAG-CBOR blob so it can hold the integers and enums document metadata cannot.
  * Schema: hm://hyper.media/example/stats
  */
@@ -1833,7 +1833,7 @@ export type HMTimestamp = number
 
 /**
  * URL
- * A string holding a URL of any scheme, which `format: url` tells an editor to render as a link and to validate as one.
+ * A string holding a URL of any scheme, which `format: url` marks as a URL, so a tool can show it as a link.
  * A string holding a URL of any scheme — rendered as a link and validated as one.
  * Schema: hm://hyper.media/url
  */

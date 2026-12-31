@@ -26,7 +26,7 @@ A site needs these routes to work as a site. The [Seed app](../software/desktop.
 | `/hm/api/admin` | POST JSON `{adminSecret, adminAction}` | the multi-tenant control plane of a hosting service; disabled unless the operator sets a secret <!-- id:zvYNQVy0 --> |
 | `/hm/api/site-image` | POST bytes | square-crop an icon to 512 px <!-- id:RGnDHd0E --> |
 | `/hm/api/writable-locations?account=<uid>` | GET | the [account](../protocol/identity.md)'s own space plus every space or path it holds a WRITER or AGENT [capability](../protocol/permissions.md) for; the web app uses it to offer places to publish |
-| `/hm/api/delegate-device` | POST CBOR | stores the three blobs that link a browser key to an app key; the web app calls it during device linking |
+| `/hm/api/changes?r=&d=` | GET | a stream of server-sent events that names the resources that may have changed, with no content; `r` is one resource and `d` is a directory with everything below it. It answers `401` when the site requires sign-in and the request has no session, and `503` when too many streams are open |
 | `/hm/api/page?id=&version=&cid=` | GET | the HTML entry file of a [custom page](../page.md), returned as plain text, only when that document version really names that file |
 | `/hm/api/enterprise-bootstrap`, `/hm/api/enterprise-site-url` | POST JSON | first setup of a self-hosted organization node, and publishing a new `siteUrl` in the space's profile after a hostname change; both need the [vault](../software/vault.md) admin secret and are called by the deploy script |
 | `/hm/api/document-update` | POST CBOR | stores a change, a [Ref](../ref.md) and an icon; accepted for older clients, which should use `PublishBlobs` <!-- id:pFA2fmSk --> |
@@ -105,7 +105,7 @@ If you want to publish on your own domain without relying on our service, you ar
 
 # Files and raw blobs: /ipfs/\<cid> <!-- id:L-MCdmz3 -->
 
-`GET /ipfs/<cid>` returns the bytes behind any content id the site's daemon holds or can fetch: an image, a PDF, or a signed blob. [Files](../protocol/files.md) stored as [UnixFS](https://github.com/ipfs/specs/blob/main/UNIXFS.md) are reassembled. Range requests work, and `?filename=` sets the download name. The content type is always `application/octet-stream`, so sniff it yourself. Append `.dagjson` to see a structural blob decoded. A [block](../protocol/blocks.md) of a document shows up inside its Change blob, as in this example. <!-- id:zRysFSke -->
+`GET /ipfs/<cid>` returns the bytes behind any content id the site's daemon holds or can fetch: an image, a PDF, or a signed blob. [Files](../protocol/files.md) stored as [UnixFS](https://github.com/ipfs/specs/blob/main/UNIXFS.md) are reassembled. Range requests work, and `?filename=` sets the download name. The content type comes from the extension in `?filename=`, or else from the bytes. HTML is served as plain text, and bytes the daemon cannot recognise come as `application/octet-stream`. Append `.dagjson` to see a structural blob decoded. A [block](../protocol/blocks.md) of a document shows up inside its Change blob, as in this example. <!-- id:zRysFSke -->
 
 ```sh <!-- id:m4FB0925 -->
 curl 'https://hyper.media/ipfs/bafy2bzacedia6ddwuoefhwcujtlwzwffshysz6peixz7pndfrjchtoqry7qt6.dagjson'

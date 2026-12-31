@@ -28,7 +28,7 @@ Three more words appear often:
 - **URL.** [`hm://<account>/<path>?v=<version>#<block>`](./protocol/urls.md) names a space, a path, an exact version, and a block or a range of text.
 - **Citation.** The record a node makes for every `hm://` link it sees. [Citations](./protocol/links-and-citations.md) give every resource its backlinks: the list of what links to it.
 - **File.** IPFS data that a block, a metadata key or a profile links as `ipfs://<cid>`.
-- **Visibility.** Public or `Private`. It is set on Refs and comments. Changes and files take it from whatever links to them. See [Privacy](./protocol/privacy.md).
+- **Visibility.** The [area](./protocol/privacy.md) of the space a Ref or comment is in: empty for the default area, `Private` or `Public`. Changes and files have none of their own. They go in the area they are sent to. See [Privacy](./protocol/privacy.md).
 - **Network.** Peers, which are running daemons, compare the blobs they hold and fetch what they lack. See [Network](./protocol/network.md).
 
 # Reading order

@@ -27,7 +27,7 @@ The proxy gets its certificate from Let's Encrypt once the name leads to the ser
 
 # An enterprise node
 
-`seed-deploy set-hostname https://new.example.org` moves an [enterprise node](./enterprise-node.md#changing-the-hostname) to a new hostname. It also republishes the space's [home document](../protocol/spaces.md) with the new address. The old hostname keeps redirecting to the new one.
+`seed-deploy set-hostname https://new.example.org` moves an [enterprise node](./enterprise-node.md#changing-the-hostname) to a new hostname. It also publishes a new [profile](../profile.md) of the space with the new address. The old hostname keeps redirecting to the new one.
 
 Set the hostname before you invite anyone. A passkey belongs to the domain it was made on, so it stops working when the domain changes.
 

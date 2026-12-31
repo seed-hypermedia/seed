@@ -128,6 +128,7 @@ A mounted agent's screens are views of its document. Each has an address: a `:` 
 | `<document>` | Home: the agent's document, which is its instructions |
 | `<document>/:sessions` | the list of sessions |
 | `<document>/:session/SESSION_ID` | one session |
+| `<document>/:run/RUN_ID` | one [run](./runs.md) |
 | `<document>/:triggers` | the triggers |
 | `<document>/:triggers/TRIGGER_ID` | one trigger |
 | `<document>/:memory` | the memory browser |

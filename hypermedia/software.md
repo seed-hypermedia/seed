@@ -13,12 +13,13 @@ The programs fall into four groups:
 
 A program here means software you install, run or deploy. It does not mean an "app" in the product sense. An [app](./app.md) is a document that lists its [tools](./tool.md), [pages](./page.md) and [triggers](./trigger.md), and it has its own pages on this site. The two meet in one place: the [app environment](./software/app-environment.md) is the program that runs apps and agents.
 
-All the code is in one repository, [github.com/seed-hypermedia/seed](https://github.com/seed-hypermedia/seed). It uses four toolchains: <!-- id:QnCwRvYQ -->
+Almost all the code is in one repository, [github.com/seed-hypermedia/seed](https://github.com/seed-hypermedia/seed). It uses three toolchains: <!-- id:QnCwRvYQ -->
 
 - The Go daemon and the protobuf definitions are built with Please and the `./dev` script.
 - The TypeScript apps are a pnpm workspace under `frontend/`.
 - The vault and the app environment are separate Bun workspaces.
-- The mobile app installs its own dependencies with npm.
+
+The [mobile app](./software/mobile.md) has its own repository, [github.com/seed-hypermedia/mobile](https://github.com/seed-hypermedia/mobile).
 
 [Contributing](./contribute/contributing.md) explains the setup.
 
@@ -74,7 +75,7 @@ How to read the table: <!-- id:MvKg_GX3 -->
 
 - "Prod" is a released desktop app. "Dev" is the development stack that `./dev up` starts. The two use different ports, so both can run at the same time.
 - A daemon that you start yourself, without the desktop app, uses 55000, 55001 and 55002.
-- A hosted site runs its daemon on 56000 behind a reverse proxy.
+- A hosted site publishes the daemon's peer port 56000 directly. The daemon's HTTP port 56001 stays behind the reverse proxy.
 - Outside development, notify and the vault listen on 3000. Each program page names its port setting.
 - The daemon has no separate metrics port. Its metrics are at `/debug/metrics` on the HTTP port.
 

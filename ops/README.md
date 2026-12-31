@@ -55,7 +55,7 @@ typical build artifact) so the raw-GitHub fallback URL always resolves.
    typecheck → test → build → **fail if `dist/deploy.js` is not up to date** → upload a `deploy-script` artifact.
 3. **Dev channel publish — `dev-docker-images.yml` › `publish-deploy-script`** (on push to `main`): uploads the built
    `deploy.js` to **S3 `s3://seedappdev/dev/latest/deploy.js`**.
-4. **Prod/release — `release-docker-images.yml`** (on a `*.*.*` tag, or manual run): attaches `deploy.js` as a **GitHub
+4. **Prod/release — `release-desktop.yml`** (on a `*.*.*` tag, or manual run): attaches `deploy.js` as a **GitHub
    Release asset**.
 
 **How a node self-updates (`upgrade`, run by cron every 10 min)** — the deploy **script** always tracks `main`,
@@ -230,10 +230,10 @@ for SELinux compatibility.
 
 The cron system installs two jobs:
 
-| Schedule          | Task                                                                                         |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| **02:00 daily**   | Run `deploy.js upgrade` then `deploy.js deploy` — explicit script update, then normal deploy |
-| **Every 4 hours** | `docker image prune -a -f --filter "until=1h"` — removes unused images older than 1 hour     |
+| Schedule             | Task                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------- |
+| **Every 10 minutes** | Run `deploy.js upgrade` then `deploy.js deploy` — explicit script update, then normal deploy |
+| **Every hour**       | `docker image prune -f --filter "until=1h"` — removes untagged images older than 1 hour      |
 
 Install with `seed-deploy cron`, remove with `seed-deploy cron remove`.
 
@@ -270,11 +270,10 @@ seed-deploy restore /path/to/backup.tar.gz
   they can't relaunch the old daemon out-of-band.
 - **Non-root operation** — containers run as the host user. Caddy binds ports 80/443 via `CAP_NET_BIND_SERVICE` file
   capability. `sudo` is only used when creating directories outside the user's home.
-- **Disk exhaustion** — old Docker images are pruned both inline after deploys and on a 4-hour cron schedule.
+- **Disk exhaustion** — old Docker images are pruned both inline after deploys and by an hourly cron job.
 - **No-change deploys** — skipped entirely when compose SHA matches and all containers are healthy. Shows a hint for
   `--reconfigure`.
-- **Self-update** — in headless mode, the script fetches its own latest version before deploying. Takes effect on the
-  next run.
+- **Self-update** — only `upgrade` fetches a newer script. The update cron job runs it before each `deploy`.
 - **rsync non-fatal** — the daemon's monitoring config export uses `rsync -rlt` (no owner/group) and wraps failures as
   warnings to avoid blocking the daemon start.
 
@@ -284,7 +283,6 @@ For testing and development:
 
 | Variable          | Purpose                                                       |
 | ----------------- | ------------------------------------------------------------- |
-| `SEED_DIR`        | Override the seed directory (default: dirname of `deploy.js`) |
 | `SEED_DEPLOY_URL` | Override the base URL for fetching compose + deploy.js        |
 | `SEED_BRANCH`     | GitHub branch for `deploy.sh` to fetch from (default: `main`) |
 
@@ -295,8 +293,11 @@ Example local testing setup:
 cd ops && python3 -m http.server 9999
 
 # Terminal 2: run deploy against local server
-SEED_DIR=/tmp/seed-test SEED_DEPLOY_URL=http://localhost:9999 sh ops/deploy.sh
+SEED_DEPLOY_URL=http://localhost:9999 sh ops/deploy.sh
 ```
+
+Run this only on a machine that holds no node you care about: `deploy.sh` picks the directory of a node that is already
+running, and no variable changes that. To work on a node in another directory, call the script with `--dir <path>`.
 
 ## Development
 
@@ -304,10 +305,10 @@ SEED_DIR=/tmp/seed-test SEED_DEPLOY_URL=http://localhost:9999 sh ops/deploy.sh
 cd ops
 bun install          # install dependencies
 bun test             # run test suite
-bun run build        # bundle to dist/deploy.js (local testing only)
+bun run build        # bundle to dist/deploy.js
 ```
 
-The `dist/deploy.js` bundle is **not** committed to the repo. CI builds it automatically and distributes it:
+The `dist/deploy.js` bundle **is** committed, and CI fails when it is out of date. CI also distributes it:
 
 - **Production releases** (tag push): attached as a GitHub Release asset.
 - **Dev releases** (main push / daily): uploaded to S3 alongside dev Docker images.

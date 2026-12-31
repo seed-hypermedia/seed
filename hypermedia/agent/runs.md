@@ -64,7 +64,7 @@ The server ends a turn whose model goes silent. If the model sends nothing for 8
 
 The same table is the queue. An executor is the part of the server that runs a run. It claims the next `queued` run whose `not_before` time has passed, in this order:
 
-1. the account with the fewest claimed or running runs goes first, so every account gets a fair share;
+1. the [account](../protocol/identity.md) with the fewest claimed or running runs goes first, so every account gets a fair share;
 2. interactive runs go before background runs;
 3. the oldest run goes first.
 
@@ -87,7 +87,7 @@ A parked timer writes its wake time to `not_before`, and one sweep puts back in 
 
 # Working with it <!-- id:RpPALUnw -->
 
-- `GetRun` (which also returns a script run's `input` and `output`), `ListRuns` (by `sessionId`, `agentId`, `rootRunId`, or the [account](../protocol/identity.md)), `GetRunJournal`, `ExplainRun`, `CancelRun`, and `SignalRun` in the [signed API](../build/signed-api.md). <!-- id:_aE4Nl4B -->
+- `GetRun` (which also returns a script run's `input` and `output`), `ListRuns` (by `sessionId`, `agentId` or `rootRunId`; one of them is required), `GetRunJournal`, `ExplainRun`, `CancelRun`, and `SignalRun` in the [signed API](../build/signed-api.md). <!-- id:_aE4Nl4B -->
 - `runs/<rootRunId>` in [WebSocket subscriptions](../build/websocket-subscriptions.md) for live status, progress, activity, and journal. <!-- id:Rysvxm7n -->
 - On a run page (only for a run without a session): the status pill and title, one line of origin and timing, and the actions for a parked run (answer a signal). A script's page then answers three questions in order:
   - **Result**: what the script returned, as a folding tree, or the error it ended with. **Given** holds the input it was started with.

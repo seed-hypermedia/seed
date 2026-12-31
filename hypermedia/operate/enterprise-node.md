@@ -121,7 +121,7 @@ These commands are added to the ones in [self-hosting](./self-hosting.md#day-to-
 <!-- id:1V-6GEFb -->
 | Command <!-- col:fBwCAh7c --> | What it does <!-- col:02tbloGC --> <!-- id:LbTJ86ZQ --> |
 | --- | --- |
-| `seed-deploy invite <email> [--role reader\|writer] [--no-email]` | Makes an invitation link for one person. It asks the vault's admin API (`POST /vault/api/admin/invitations` with the `vault_admin_secret`). The link has the form `https://example.org/hm/sign-in?invite=<code>&email=<email>` and works once. It opens the site's sign-in page, which creates the account in the vault and signs the person in to the site in one flow, so they arrive as a member. The vault emails the link to the person through the hosting relay (`--no-email` only prints it), and the command prints it too. Each invitation belongs to that one address: the vault shows it read-only and accepts no other. The vault is invite-only, so this is how each person gets an account. `--role writer` makes the vault give them a WRITER [capability](../protocol/permissions.md) on the space, signed with the owner key, as soon as their account exists. The default `reader` gives read access only <!-- id:h22Ii8NQ --> |
+| `seed-deploy invite <email> [--role reader\|writer] [--no-email]` | Makes an invitation link for one person. It asks the vault's admin API (`POST /vault/api/admin/invitations` with the `vault_admin_secret`). The link has the form `https://example.org/hm/sign-in?invite=<code>&email=<email>` and works once. It opens the site's sign-in page, which creates the account in the vault and signs the person in to the site in one flow, so they arrive as a member. The vault emails the link to the person through the hosting relay or your SMTP account (`--no-email` only prints it), and the command prints it too. Each invitation belongs to that one address: the vault shows it read-only and accepts no other. The vault is invite-only, so this is how each person gets an account. `--role writer` makes the vault give them a WRITER [capability](../protocol/permissions.md) on the space, signed with the owner key, as soon as their account exists. The default `reader` gives read access only <!-- id:h22Ii8NQ --> |
 | `seed-deploy bootstrap-space [--site-name …] [--owner-password …]` | Creates the organization's space and registers the site to it. The first deploy does this by itself; use the command when that attempt failed. It is safe to run again: on a registered site it prints the existing account and changes nothing <!-- id:m-gL1TMf --> |
 | `seed-deploy register <accountUid>` | Registers a space that already lives on this daemon. It reads the daemon's peer id from `/hm/api/config` and posts it with the [account ID](../protocol/identity.md) and `link_secret` to `/hm/api/register`, the same call the Seed app makes. For a space created in the browser, `/hm/register?secret=…` from `seed-deploy secret` works as on a site <!-- id:_ncOyesd --> |
 | `seed-deploy set-hostname https://new.example.org` | Moves the node to a new hostname. It rewrites `domain` in `config.json`, redeploys (Caddyfile, certificate, every container's environment) and then republishes the space's profile with the new address; see below <!-- id:0CXh3dmU --> |
@@ -175,7 +175,7 @@ The node is closed off in these ways: <!-- id:psaC0t3q -->
 | A peer address that leaks in | The private testnet name keeps the node off the public network |
 | The wallet | `-lndhub.disabled` |
 | Telemetry | `SENTRY_DSN` is empty |
-| The web app's calls | It talks only to the daemon, the vault and, when they are on, the notify and agents services on the same server, at `https://<your-domain>/hm/api/notify` and `https://<your-domain>/hm/api/apps`. So the node needs one hostname and one certificate |
+| The web app's calls | Its own services are all on the same server: the daemon, the vault and, when they are on, the notify service and the [app environment](../software/app-environment.md), at `https://<your-domain>/hm/api/notify` and `https://<your-domain>/hm/api/apps`. So the node needs one hostname and one certificate. The only outside server it asks is a public node, for [public content from other spaces](#public-content-from-other-spaces) |
 | The hosted services | `NOTIFY_SERVICE_HOST`, `SEED_AGENT_SERVER_URL` and `SEED_HOST_URL` are empty when those services are off. They are empty, not unset: the vault and the web app treat an unset notify address as the hosted service |
 | The vault | It uses the site's domain as its WebAuthn relying party and reaches the daemon over the internal network |
 
@@ -184,7 +184,8 @@ The image already sets `SEED_SERVER_MODE=true`.
 What leaves the server:
 
 - email, through your SMTP account or the hosting email relay;
-- the agents' calls to their model provider, when agents are on.
+- the agents' calls to their model provider, when agents are on;
+- the ids of outside documents and images that people read, sent to `upstream_api_url` (`https://hyper.media` by default).
 
 Caddy limits a request body to 512 MB. Rate limiting needs a Caddy plugin that the stock `caddy:2` image does not have, so it is not configured.
 

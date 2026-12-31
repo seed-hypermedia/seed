@@ -1,10 +1,10 @@
 ---
 name: Examples
-summary: This page lists all 39 example schemas and instances in the Hypermedia Schemas library, grouped by the feature each one shows.
+summary: This page lists all 41 example schemas and instances in the Hypermedia Schemas library, grouped by the feature each one shows.
 ---
 This page lists the examples in the [Hypermedia Schemas](./schema.md) library. Each example is small and shows one feature, so you can learn the schema language by reading them. Each has its own page under `example/`, with its schema beside it as `example/<name>.schema.json`, and links to the types it uses.
 
-There are 39 examples. Thirty-four are schemas. Five are instances: [documents](./protocol/documents.md) whose attributes are the data. [The catalogue of types](./schema/types.md) lists the rest of the library. <!-- id:-wxYRM0Q -->
+There are 41 examples. Thirty-six are schemas. Five are instances: [documents](./protocol/documents.md) whose attributes are the data. [The catalogue of types](./schema/types.md) lists the rest of the library. <!-- id:-wxYRM0Q -->
 
 # Structs <!-- id:oGPlvmvN -->
 

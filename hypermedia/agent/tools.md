@@ -60,7 +60,7 @@ An agent's `tools` array narrows that set, with two exceptions. `query` and `att
 
 A tool's contract enters the transcript when the agent reads `~/tools/<name>` or calls the tool by that name. From then on the tool is **promoted**: the model gets it as a real provider tool for the rest of the thread. See [promotion](./promotion.md).
 
-The server works out promotion only from saved `tool_call` events (`expandedCallablesFromEvents()`, `api-service.ts`). So a resume, a park, a restart or a compaction all rebuild the same set. Events with actor `user` are skipped. A tool that a person ran must not change the agent's toolset without the agent knowing. <!-- id:3AAxXIeD -->
+The server works out promotion only from saved `tool_call` events (`expandedCallablesFromEvents()`, `api-service.ts`). So a resume, a park or a restart all rebuild the same set. Events with actor `user` are skipped. A tool that a person ran must not change the agent's toolset without the agent knowing. <!-- id:3AAxXIeD -->
 
 Before the provider is offered anything (`#runPiAgent`), the server keeps only the promoted names that are also allowed. Allowed means the agent's enabled callables plus its own enabled MCP tools, worked out again from the definition when the run starts: <!-- id:D8DK4IAm -->
 

@@ -29,7 +29,7 @@ page served with the actual production session CSP, rather than a packaged `inde
 - Blocked frames, redirects, and unexpected child windows never launch an OS application. Main-frame navigation stays
   within the exact app origin. Local server failure no longer falls back to an app page without its HTTP CSP.
 - Popup requests are always denied as Electron windows. Only HTTP(S) destinations with an app referrer and live
-  main-frame activation can be handed to the OS. Electron 39 exposes no reliable gesture flag in the window-open
+  main-frame activation can be handed to the OS. Electron 44 exposes no reliable gesture flag in the window-open
   callback; disposition/referrer alone are insufficient. The check reads Chromium's `navigator.userActivation` in an
   isolated world, without manufacturing a gesture. Requests whose activation was consumed by `window.open`, missing
   referrers, and embed-origin popups fail closed. This can suppress legitimate popup links in embeds. The app's explicit

@@ -69,17 +69,19 @@ A key with an object input, such as `ListComments`, takes the object as a JSON s
 
 Write keys are `POST /api/<Key>` with the input encoded as [DAG-CBOR](https://ipld.io/specs/codecs/dag-cbor/spec/) and `Content-Type: application/cbor`. The server does not check the content type, but the body must decode as CBOR. Two keys write: `PublishBlobs` and `PrepareDocumentChange`. Five listing keys also use POST. <!-- id:_6g4RJM9 -->
 
-`PublishBlobs` is how anything gets onto the network. Its input is `{blobs: [{cid?, data}]}`, where `data` is the bytes of a signed blob and `cid` is that blob's [content id](../protocol/blobs.md). The server stores the blobs in the site's [daemon](../software/daemon.md), which verifies the signature of every structural blob it recognises and indexes it. The output is `{cids: [...]}`. <!-- id:sHxLmVqD -->
+`PublishBlobs` is how anything gets onto the network. Its input is `{space?, area?, blobs: [{cid?, data}]}`, where `data` is the bytes of a blob and `cid` is that blob's [content id](../protocol/blobs.md). `space` and `area` (`public`, `default` or `private`) say where the blobs go. Signed blobs name their own [area](../protocol/privacy.md), so you can leave both out. You must give both when no blob names an area, for example when you send only files. The server stores the blobs in the site's [daemon](../software/daemon.md), which verifies the signature of every structural blob it recognises and indexes it. The output is `{cids: [...]}`. <!-- id:sHxLmVqD -->
 
 Give every blob its `cid`. A blob sent without one gets an id from the daemon's own hash, which is not the id the blob was signed and linked under, and links to it do not resolve. [Blobs](../protocol/blobs.md) has the rule and the two hashes. <!-- id:tB-z7jWC -->
 
 `PrepareDocumentChange` asks the daemon to build an unsigned [Change](../change.md) for you from a list of edit operations, so you do not have to compute the change DAG yourself. The input is `{account, path?, baseVersion?, changes: [{op: {case, value}}], capability?, visibility?}`, the output `{unsignedChange: bytes}`. You sign the bytes and publish the result with `PublishBlobs`. The SDK does the whole sequence in `publishDocument`. <!-- id:Ddy9g12l -->
 
+`BatchDocumentInfo` reads the info of many documents in one request. Its input is `{ids}`, and it answers like a read key.
+
 The remaining POST keys, `QueryDocuments`, `ListDocumentAttributeNames`, `ListDocumentAttributeValues` and `ListAccounts`, are pass-throughs to the daemon's own request messages. Their body is the CBOR encoding of the protobuf JSON form of the request, with lowerCamelCase field names and enum names as strings, and they answer with plain protobuf JSON. They do not use the envelope described next. `QueryDocuments` is the attribute query surface. Its filter grammar is in [query grammar](./query-grammar.md). <!-- id:pJJ84D3r -->
 
 ## Two response envelopes <!-- id:vSrQYlzb -->
 
-Every read key and the two publishing keys answer `200` with a JSON body wrapped by [superjson](https://github.com/flightcontrolhq/superjson): `{"json": <output>, "meta"?: …}`. The `meta` member appears when the output holds a Date, a bigint or an explicit `undefined`, as in the `Account` response above. Unwrap by taking `json`, or let superjson restore the types for you. The pass-through keys answer with the daemon's protobuf JSON unwrapped. The SDK tells the two apart by looking for a top-level `json` member. <!-- id:TRapHO1p -->
+Every read key, `BatchDocumentInfo` and the two publishing keys answer `200` with a JSON body wrapped by [superjson](https://github.com/flightcontrolhq/superjson): `{"json": <output>, "meta"?: …}`. The `meta` member appears when the output holds a Date, a bigint or an explicit `undefined`, as in the `Account` response above. Unwrap by taking `json`, or let superjson restore the types for you. The pass-through keys answer with the daemon's protobuf JSON unwrapped. The SDK tells the two apart by looking for a top-level `json` member. <!-- id:TRapHO1p -->
 
 Not-found is never an HTTP status. `Resource` answers one of six shapes in the payload: `document`, `comment`, [`redirect`](../protocol/documents.md) (with `redirectTarget` and `republish`), `not-found`, [`tombstone`](../protocol/documents.md) or `error`. Check the shape in the payload. <!-- id:cbJ9yn8L -->
 
@@ -128,7 +130,7 @@ Writing does not need a token. Authority to write is in the blob itself: a [Ref]
 
 # Discovering the API <!-- id:vLI3LaFn -->
 
-The API describes itself. `GET /api/schema` lists every read key and the five action keys (`PublishBlobs`, `PrepareDocumentChange`, `QueryDocuments`, `ListDocumentAttributeNames`, `ListDocumentAttributeValues`), each with its method and path. It leaves out the POST form of `ListAccounts`. `GET /api/schema?key=<Key>` returns one key's input and output as [JSON Schema](https://json-schema.org/), along with how the input is encoded. <!-- id:XAMMmRQi -->
+The API describes itself. `GET /api/schema` lists every read key and the six action keys (`PublishBlobs`, `PrepareDocumentChange`, `QueryDocuments`, `BatchDocumentInfo`, `ListDocumentAttributeNames`, `ListDocumentAttributeValues`), each with its method and path. It leaves out the POST form of `ListAccounts`. `GET /api/schema?key=<Key>` returns one key's input and output as [JSON Schema](https://json-schema.org/), along with how the input is encoded. <!-- id:XAMMmRQi -->
 
 ```sh <!-- id:fWwovZrb -->
 curl 'https://hyper.media/api/schema?key=Resource'
@@ -151,7 +153,9 @@ The two tables list every key the web server answers under `/api/`. Inputs are g
 | --- | --- | --- |
 | `Resource` | `id=hm://…` (flat) | the resource: `document`, `comment`, `redirect`, `not-found`, `tombstone` or `error` <!-- id:N9bDfeT- --> |
 | `ResourceMetadata` | `id=hm://…` (flat) | `{id, metadata, hasSite?}` for a document, without its body <!-- id:9y5l3nPH --> |
+| `DocumentInfo` | `id=hm://…` (flat) | the indexed info of one document: metadata, authors, breadcrumbs and activity; a `tombstone` when it was deleted, or `null` when the site does not have it |
 | `Account` | `id=<uid>` (flat) | `{type:'account', id, metadata, hasSite?}` or `{type:'account-not-found', uid}`; follows aliases <!-- id:dchU9rPK --> |
+| `StrictAccount` | `id=<uid>` (flat) | the same as `Account`, but `account-not-found` only means that the site does not know the account; a lookup that fails for another reason is an error |
 | `Comment` | `__value=<author>/<tsid>` | one comment <!-- id:vXz-5PWl --> |
 | `AccountContacts` | `__value=<uid>` | the [contacts](../protocol/contacts.md) an account has published <!-- id:KnW5sWq1 --> |
 | `SubjectContacts` | `__value=<uid>` | the contacts that name an account as subject <!-- id:PT_6MAda --> |
@@ -183,8 +187,9 @@ The two tables list every key the web server answers under `/api/`. Inputs are g
 <!-- id:Jp839-zr -->
 | Key <!-- col:HkNzp_eT --> | Body <!-- col:FuQ6sLMa --> | Answer <!-- col:apvciPeT --> <!-- id:zfCp5KOv --> |
 | --- | --- | --- |
-| `PublishBlobs` | `{blobs: [{cid?, data}]}` | `{cids}` (superjson) <!-- id:wHel8dLf --> |
+| `PublishBlobs` | `{space?, area?, blobs: [{cid?, data}]}` | `{cids}` (superjson) <!-- id:wHel8dLf --> |
 | `PrepareDocumentChange` | `{account, path?, baseVersion?, changes, capability?, visibility?}` | `{unsignedChange}` (superjson) <!-- id:_r1x403C --> |
+| `BatchDocumentInfo` | `{ids}` | a list in the same order, with the `DocumentInfo` answer for each id (superjson) |
 | `QueryDocuments` | protobuf JSON `{filter?, sort?, pageSize?, pageToken?}` | `{documents, nextPageToken}` (protobuf JSON) <!-- id:aTMvEXYt --> |
 | `ListDocumentAttributeNames` | `{account?, parentPath?, prefix?, recursive?, pageSize?, pageToken?}` | `{names: [{name, kinds}], nextPageToken}` (protobuf JSON) <!-- id:FBxseaaQ --> |
 | `ListDocumentAttributeValues` | `{path, kind, account?, prefix?, pageSize?, pageToken?}` | `{values, nextPageToken}` (protobuf JSON) <!-- id:fI8YE1nN --> |

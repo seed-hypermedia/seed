@@ -1,9 +1,9 @@
 # Agents protocol versioning
 
 The client (desktop, web, mobile) and the app environment share the TypeScript types in `apps/protocol/src`, but they
-are not deployed together. A desktop release stays in use for weeks; the hosted servers (`agents-stable`, `agents-dev`)
-redeploy on every push. The types prove that both sides agree at one commit. Across commits, the rules below are the
-contract.
+are not deployed together. A desktop release stays in use for weeks; the hosted servers do not wait for it:
+`agents-stable` follows releases, and `agents-staging` and `agents-dev` follow `main`. The types prove that both sides
+agree at one commit. Across commits, the rules below are the contract.
 
 The incident that made this necessary: PR #1078 removed `sessions` from `GetAgentResponse`. The change typechecked,
 shipped to the server within the hour, and every desktop still on 2026.9.4 crashed at its root component on

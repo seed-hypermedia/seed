@@ -2,7 +2,7 @@
 name: Endpoints and health
 summary: This page lists every HTTP and WebSocket path an app environment answers on, explains the two shapes of base URL a client may hold, and describes the health, version, timing and metrics endpoints an operator watches.
 ---
-An [app environment](../software/app-environment.md) is one HTTP server. This page lists every path it answers. It also explains the endpoints you can call without a signature: health, version, timing counters and metrics.
+An [app environment](../software/app-environment.md) is one HTTP server. This page lists every path it answers. It also explains the endpoints you can call without a signature: health, version, timing counters, metrics, and the list of running [apps](../app.md) with their tools and recent calls.
 
 The first thing to check on any server is health: `curl <server>/api/health`. A `200` with `"status": "ok"` means the server is up and ready. The [Health](#health) section explains the rest of the answer.
 
@@ -32,11 +32,11 @@ Every endpoint lives under one prefix, `/hm/api/apps`. So the server can sit on 
 | `/agents/api/version` | `GET` | Build metadata under `/agents`. <!-- id:UrIALpko --> |
 | `/agents/ws` | WebSocket | Signed live subscriptions. <!-- id:Em_QCmeP --> |
 
-The other endpoints have short forms too: `/api/perf` and `/agents/api/perf` (and `/api/perf/sessions/<sessionId>`), `/api/metrics` and `/agents/api/metrics`, and `POST /agents/api/webhooks/<triggerId>` and `/<triggerId>/<secret>`. The `endpointPath` of a webhook [trigger](../trigger.md) names the `/hm/api/apps` form; see [triggers](../agent/triggers.md).
+The other endpoints have short forms too: `/api/perf` and `/agents/api/perf` (and `/api/perf/sessions/<sessionId>`), `/api/metrics` and `/agents/api/metrics`, and `POST /agents/api/webhooks/<triggerId>` and `/<triggerId>/<secret>`. The `endpointPath` of a webhook [trigger](../trigger.md) names the `/hm/api/agents` form; see [triggers](../agent/triggers.md).
 
 These pages write the short forms `/api/health`, `/api/version`, `/api/perf` and `/api/metrics` when they talk about a server you reach directly on its port. The same code answers every spelling.
 
-Everything else is a `404`. The server has no pages for a browser and no data routes that work without a signature. What an [account](../protocol/identity.md) owns ([agents](../agent.md), triggers, sessions, events, memory) can be reached only with a signed request, on the message endpoint and the WebSocket. The [signed API](../build/signed-api.md#signed-envelope) describes the envelope such a request travels in. To look inside a server, use the [desktop app](../software/desktop.md) or the signed actions `ListAgents`, `ListSessions`, `GetSession`, `GetAgentTrigger` and `ListRuns`. <!-- id:cJBkT6iS -->
+Everything else is a `404`. The server has no pages for a browser. The only data it gives without a signature is the running apps, their tools and the recent calls of those tools, with input and output. What an [account](../protocol/identity.md) owns ([agents](../agent.md), triggers, sessions, events, memory) can be reached only with a signed request, on the message endpoint and the WebSocket. The [signed API](../build/signed-api.md#signed-envelope) describes the envelope such a request travels in. To look inside a server, use the [desktop app](../software/desktop.md) or the signed actions `ListAgents`, `ListSessions`, `GetSession`, `GetAgentTrigger` and `ListRuns`. <!-- id:cJBkT6iS -->
 
 # Base URL <!-- id:CJWNG9gR -->
 
@@ -69,7 +69,7 @@ The health endpoint reports what this server can do: <!-- id:15g_rrEQ -->
   "loop": {"lag": {"p50": 1, "p95": 3, "max": 12, "windowMs": 60000}},
   "uptime": 1234.5,
   "version": "<image tag>",
-  "protocol": 3,
+  "protocol": 4,
   "minClientProtocol": 1,
   "hmServerUrl": "https://hyper.media",
   "publicUrl": "https://hyper.media/hm/api/apps",

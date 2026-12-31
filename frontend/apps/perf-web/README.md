@@ -25,34 +25,28 @@ This tool uses Lighthouse to measure performance metrics for both our web applic
 
 ## Prerequisites
 
-- Node.js 18 or higher
-- Yarn package manager
+- Node.js 22 or higher
+- pnpm
 - Chrome/Chromium browser (for Lighthouse)
 
 ## Installation
 
 ```bash
-# Install dependencies
-yarn
+# Install dependencies, from the project root
+pnpm install
 ```
 
 ## Usage
 
 ### Running Tests
 
-Test a specific application:
+Start the application first. Then test it, from the project root:
 ```bash
-# Test web app
-yarn test web
+# Test the web app, on http://localhost:3000
+pnpm web:perf
 
-# Test landing page
-yarn test landing
-```
-
-Test both applications:
-```bash
-# Test both web app and landing page
-yarn test all
+# Test the landing page, on http://localhost:4173
+pnpm landing:perf
 ```
 
 ### Configuration
@@ -100,12 +94,12 @@ Results can be viewed in the performance dashboard:
 1. Copy results to the dashboard:
    ```bash
    cd ../performance-dashboard
-   yarn copy-results
+   pnpm copy-results
    ```
 
 2. Start the dashboard:
    ```bash
-   yarn dev
+   pnpm dev
    ```
 
 3. Navigate to the Web or Landing sections to view the results
@@ -122,8 +116,8 @@ The tool is integrated into our CI/CD pipelines:
 ```yaml
 - name: Run Performance Tests
   run: |
-    yarn test web      # For web app workflow
-    yarn test landing  # For landing page workflow
+    pnpm web:perf      # For web app workflow
+    pnpm landing:perf  # For landing page workflow
 ```
 
 ## Troubleshooting
@@ -154,7 +148,7 @@ The tool is integrated into our CI/CD pipelines:
 
 Run tests with debug output:
 ```bash
-DEBUG=* yarn test web
+DEBUG=* pnpm web:perf
 ```
 
 ## Contributing

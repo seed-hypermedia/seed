@@ -27,8 +27,8 @@ or the hosted services.
 
 ## Continuous checks
 
-- `desktop-security-e2e.yml` runs a hostile page, the web pane suite and the real-daemon authentication regression
-  inside a real Electron build on pull requests.
+- `desktop-security-e2e.yml` runs a hostile page and the web pane suite inside a real Electron build on pull
+  requests.
 - `security-audit.yml` runs dependency audits and an Electron static scan.
 - `check-electron-support.yml` fails when the pinned Electron major leaves the supported line.
 - Packaging flips and reads back the Electron fuses; update manifests can carry a signature that the app verifies.
