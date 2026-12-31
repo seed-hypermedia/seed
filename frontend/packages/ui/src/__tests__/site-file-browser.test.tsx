@@ -148,13 +148,18 @@ beforeEach(() => {
   makeDoc(['guides'], 'Guides')
   setDirectory({directory: [], drafts: []})
   useDirectoryMock.mockImplementation(listDirectory)
-  useNavigationDocumentInfosMock.mockImplementation((ids: ReturnType<typeof hmId>[]) => ({
-    isLoading: false,
-    rows: ids.map((target) => {
-      const id = target.uid.includes('.') ? domains.get(target.id) : target
-      return {id: id ? latestId(id) : null, info: id ? infos.get(id.id) ?? null : null, retry: refetchInfo}
-    }),
-  }))
+  useNavigationDocumentInfosMock.mockImplementation(
+    (frontiers: ReturnType<typeof hmId>[][]) =>
+      new Map(
+        frontiers.flat().map((target) => {
+          const id = target.uid.includes('.') ? domains.get(target.id) : target
+          return [
+            target.id,
+            {id: id ? latestId(id) : null, info: id ? infos.get(id.id) ?? null : null, retry: refetchInfo},
+          ]
+        }),
+      ),
+  )
   ;(useResourcesMock as any).mockImplementation((ids: unknown[]) => ids.map(() => ({data: null, isLoading: false})))
   ;(useAccountsMock as any).mockImplementation((ids: unknown[]) =>
     ids.map((id) => ({data: id ? {metadata: {name: `Author ${id}`}} : null, isLoading: false})),
@@ -227,7 +232,9 @@ describe('SiteFileBrowser', () => {
     setCards('hm://site', ['hm://site/page'])
     render(hmId('site', {path: ['page'], version: 'old'}))
     expect(
-      useNavigationDocumentInfosMock.mock.calls.flatMap(([ids]) => ids).every((id) => !id.version && !id.blockRef),
+      useNavigationDocumentInfosMock.mock.calls
+        .flatMap(([frontiers]) => frontiers.flat())
+        .every((id) => !id.version && !id.blockRef),
     ).toBe(true)
     expect(container.querySelector('[aria-current="page"]')?.textContent).toContain('Latest title')
     click('Latest title')
@@ -267,7 +274,7 @@ describe('SiteFileBrowser', () => {
     render()
     expect(
       useNavigationDocumentInfosMock.mock.calls
-        .flatMap(([ids]) => ids)
+        .flatMap(([frontiers]) => frontiers.flat())
         .some((id) => id.id === 'hm://site/elsewhere/child'),
     ).toBe(false)
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Group"]')!.click())
@@ -457,7 +464,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('shows loading rather than an empty sidebar while the root is loading', () => {
-    useNavigationDocumentInfosMock.mockReturnValue({isLoading: true, rows: []})
+    useNavigationDocumentInfosMock.mockReturnValue(new Map())
     render()
     expect(container.querySelector('[aria-label="Loading navigation"]')).not.toBeNull()
     expect(container.textContent).not.toContain('No pages in navigation')
