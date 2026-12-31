@@ -68,6 +68,8 @@ services:
       - 'SEED_LOG_LEVEL=${SEED_LOG_LEVEL:-info}'
       - 'LIGHTNING_API_URL=${SEED_LIGHTNING_URL}'
       - 'SENTRY_DSN=${SEED_SITE_SENTRY_DSN:-https://47c66bd7a6d64db68a59c03f2337e475@o4504088793841664.ingest.sentry.io/4505527493328896}'
+      # Shared with this node's notify service (profile `notify`); empty turns it off.
+      - 'SEED_SITE_SERVICE_TOKEN=${SEED_SITE_SERVICE_TOKEN:-}'
     volumes:
       - ${SEED_SITE_WORKSPACE}/daemon:/data:rw,z
       - ${SEED_SITE_MONITORING_WORKDIR:-./monitoring}/grafana:/exported_grafana:rw,z
@@ -81,6 +83,49 @@ services:
       -syncing.no-sync-back=true -syncing.no-pull=${SEED_SITE_NO_PULL:-false}
       -p2p.announce-addrs=/dns4/${SEED_SITE_DNS}/tcp/56000,/dns4/${SEED_SITE_DNS}/udp/56000/quic-v1,/dns4/${SEED_SITE_DNS}/tcp/143
       ${SEED_SITE_HOSTNAME}"'
+
+  # Optional: the site's own notify service, served under /hm/api/notify (the
+  # Caddyfile routes it when `notify` is on in config.json). The notifications
+  # of a space come from its own server, so only this service may know about
+  # the space's private content.
+  seed-notify:
+    container_name: seed-notify
+    image: ${SEED_NOTIFY_IMAGE:-seedhypermedia/notify:${SEED_SITE_TAG:-latest}}
+    user: '${SEED_UID}:${SEED_GID}'
+    profiles:
+      - notify
+    depends_on:
+      - seed-daemon
+    restart: unless-stopped
+    networks:
+      - internal_network
+    volumes:
+      - ${SEED_SITE_WORKSPACE}/notify:/data:rw,z
+    environment:
+      - 'DAEMON_HTTP_URL=http://seed-daemon:${SEED_SITE_BACKEND_GRPCWEB_PORT:-56001}'
+      - 'PORT=3000'
+      - 'DATA_DIR=/data'
+      - 'SEED_BASE_URL=${SEED_SITE_HOSTNAME}'
+      # Its public base URL, <site>/hm/api/notify: the proxy routes that prefix
+      # (and the legacy /hm/api/<leaf> API paths) here; email links are built
+      # from its origin.
+      - 'NOTIFY_SERVICE_HOST=${SEED_NOTIFY_HOST:-}'
+      # Shared with the daemon: notify reads the private content of the spaces
+      # this site serves, and applies the rules for it (members only, emails
+      # without content).
+      - 'SEED_SITE_SERVICE_TOKEN=${SEED_SITE_SERVICE_TOKEN:-}'
+      # Email is optional: with no SMTP account or relay the service keeps
+      # inboxes and sends nothing.
+      - 'NOTIFY_SMTP_HOST=${SEED_SMTP_HOST:-}'
+      # STARTTLS: Bun's implicit TLS (465) is unreliable.
+      - 'NOTIFY_SMTP_PORT=${SEED_SMTP_PORT:-587}'
+      - 'NOTIFY_SMTP_USER=${SEED_SMTP_USER:-}'
+      - 'NOTIFY_SMTP_PASSWORD=${SEED_SMTP_PASSWORD:-}'
+      - 'NOTIFY_SENDER=${SEED_SMTP_SENDER:-}'
+      # The hosting service's email relay; wins over SMTP when set.
+      - 'NOTIFY_EMAIL_RELAY_URL=${SEED_EMAIL_RELAY_URL:-}'
+      - 'NOTIFY_EMAIL_RELAY_TOKEN=${SEED_EMAIL_RELAY_TOKEN:-}'
+      - 'NOTIFY_SENTRY_DSN='
 
   # Optional: Seed agents, served by the site under /hm/api/agents (the
   # Caddyfile routes it when `agents` is on in config.json).

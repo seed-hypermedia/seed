@@ -141,7 +141,7 @@ func (r claimRule) checkPublication(conn *sqlite.Conn) error {
 // Comments follow their target version across moves, and edits can retarget
 // a comment. Check the inputs themselves, not just the advertised path.
 func (c *Comment) checkPublicationInputs(conn *sqlite.Conn) error {
-	areas, err := sqlitex.QueryOne[string](conn, qReadableAreas(), string(keyNode(c.Signer)), int(keyline.Read))
+	areas, err := readableAreas(conn, keyNode(c.Signer))
 	if err != nil {
 		return err
 	}

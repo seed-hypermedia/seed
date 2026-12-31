@@ -72,6 +72,7 @@ export function NotificationInbox({
   isLoading = false,
   headerActions,
   errorMessage,
+  notice,
 }: {
   filter: NotificationFilter
   onFilterChange: (filter: NotificationFilter) => void
@@ -82,6 +83,12 @@ export function NotificationInbox({
   isLoading?: boolean
   headerActions?: ReactNode
   errorMessage?: string | null
+  /**
+   * Says that this inbox is not getting notifications and why, for example a private space whose server runs no
+   * notify service. It replaces the "no notifications yet" message, which would be wrong there, and stays above
+   * whatever older notifications are still listed.
+   */
+  notice?: {title: string; description: string} | null
 }) {
   const filteredNotifications = useMemo(() => {
     if (filter === 'all') return notifications
@@ -102,12 +109,20 @@ export function NotificationInbox({
         </div>
       ) : errorMessage ? (
         <NotificationPageEmptyState title="Could not load notifications" description={errorMessage} />
+      ) : notice && filteredNotifications.length === 0 ? (
+        <NotificationPageEmptyState title={notice.title} description={notice.description} />
       ) : notifications.length === 0 ? (
         <NotificationPageEmptyState title="No notifications yet" description="Mentions and replies will appear here." />
       ) : filteredNotifications.length === 0 ? (
         <NotificationPageEmptyState title="All caught up" description="No unread notifications." />
       ) : (
         <div className="flex flex-col gap-2">
+          {notice ? (
+            <div role="status" className="border-border bg-muted rounded-md border p-3 text-sm">
+              <p className="font-semibold">{notice.title}</p>
+              <p className="text-muted-foreground">{notice.description}</p>
+            </div>
+          ) : null}
           {filteredNotifications.map((item) => {
             const isRead = isNotificationRead(item)
             return (

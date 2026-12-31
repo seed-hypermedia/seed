@@ -7,9 +7,14 @@ import {
   accountIdFromSigner,
   applyNotificationActions,
   getNotificationState,
+  isPrivateSpaceNotCovered,
   type NotificationSigner,
 } from './notification-service'
-import type {NotificationMutationAction, NotificationStateSnapshot} from './notification-state'
+import {
+  notifyServiceSendsEmail,
+  type NotificationMutationAction,
+  type NotificationStateSnapshot,
+} from './notification-state'
 
 const NOTIFICATION_REFETCH_MS = 15_000
 const DESKTOP_NOTIFICATION_CONFIG_REFETCH_MS = 30_000
@@ -62,7 +67,8 @@ export function useNotificationConfig(
     queryFn: async (): Promise<NotificationStateSnapshot> => {
       return getNotificationState(notifyServiceHost!, signer!, {siteUid: opts?.siteUid})
     },
-    select: (state: NotificationStateSnapshot) => state.config,
+    // `emailEnabled` rides along so a caller can hide email settings on a server that sends no email.
+    select: (state: NotificationStateSnapshot) => ({...state.config, emailEnabled: notifyServiceSendsEmail(state)}),
     enabled: !!notifyServiceHost && !!signer && !!accountId,
     refetchOnMount: 'always',
     refetchInterval: IS_DESKTOP
@@ -150,15 +156,24 @@ export function useRemoveNotificationConfig(
 export function useNotificationReadState(
   notifyServiceHost: string | undefined,
   signer: NotificationSigner | undefined,
-  opts?: {siteUid?: string},
+  opts?: {siteUid?: string; privateSpace?: boolean},
 ) {
   const accountId = accountIdFromSigner(signer)
   return useQuery({
-    queryKey: [...getNotificationStateQueryKey(notifyServiceHost, accountId), opts?.siteUid ?? null],
+    queryKey: [
+      ...getNotificationStateQueryKey(notifyServiceHost, accountId),
+      opts?.siteUid ?? null,
+      opts?.privateSpace ?? false,
+    ],
     queryFn: async (): Promise<NotificationStateSnapshot> => {
-      return getNotificationState(notifyServiceHost!, signer!, {siteUid: opts?.siteUid})
+      return getNotificationState(notifyServiceHost!, signer!, {
+        siteUid: opts?.siteUid,
+        privateSpace: opts?.privateSpace,
+      })
     },
     select: (state) => state.readState,
+    // A service that says it does not cover the space will say so again; asking three more times helps nobody.
+    retry: (count, error) => !isPrivateSpaceNotCovered(error) && count < 3,
     enabled: !!notifyServiceHost && !!signer && !!accountId,
   })
 }
@@ -182,13 +197,20 @@ export async function getNotificationInbox(
 export function useNotificationInbox(
   notifyServiceHost: string | undefined,
   signer: NotificationSigner | undefined,
-  opts?: {siteUid?: string},
+  opts?: {siteUid?: string; privateSpace?: boolean},
 ) {
   const accountId = accountIdFromSigner(signer)
   return useQuery({
-    queryKey: [...getNotificationStateQueryKey(notifyServiceHost, accountId), opts?.siteUid ?? null],
+    queryKey: [
+      ...getNotificationStateQueryKey(notifyServiceHost, accountId),
+      opts?.siteUid ?? null,
+      opts?.privateSpace ?? false,
+    ],
     queryFn: async (): Promise<NotificationStateSnapshot> => {
-      return getNotificationState(notifyServiceHost!, signer!, {siteUid: opts?.siteUid})
+      return getNotificationState(notifyServiceHost!, signer!, {
+        siteUid: opts?.siteUid,
+        privateSpace: opts?.privateSpace,
+      })
     },
     select: (state) =>
       ({
@@ -197,6 +219,8 @@ export function useNotificationInbox(
         hasMore: state.inbox.hasMore,
         oldestEventAtMs: state.inbox.oldestEventAtMs,
       }) satisfies NotificationInboxResponse,
+    // A service that says it does not cover the space will say so again; asking three more times helps nobody.
+    retry: (count, error) => !isPrivateSpaceNotCovered(error) && count < 3,
     enabled: !!notifyServiceHost && !!signer && !!accountId,
   })
 }

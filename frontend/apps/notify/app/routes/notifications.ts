@@ -1,3 +1,7 @@
+import {createRequestAudience} from '@/request-audience'
+import {daemonAuth} from '@/daemon-auth'
+import {grpcClient} from '@/notify-request'
+import {createSpaceCoverage} from '@/space-coverage'
 import {BadRequestError, cborApiAction} from '@/server-api'
 import {getEmailSubscribersForAccount} from '@/db'
 import {applyNotificationActionsForAccount, getNotificationStateSnapshot} from '@/notification-state'
@@ -56,6 +60,7 @@ const notificationAction = z.discriminatedUnion('action', [
     beforeMs: z.number().optional(),
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
+    privateSpace: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('apply-notification-actions'),
@@ -66,6 +71,7 @@ const notificationAction = z.discriminatedUnion('action', [
     beforeMs: z.number().optional(),
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
+    privateSpace: z.boolean().optional(),
     actions: z.array(notificationMutationActionSchema),
   }),
   z.object({
@@ -76,6 +82,13 @@ const notificationAction = z.discriminatedUnion('action', [
     accountUid: z.string().optional(),
   }),
 ])
+
+const spaceCoverage = createSpaceCoverage({
+  readsClosedContent: () => daemonAuth.readsClosedContent(),
+  checkPrivateAccess: async (account) => (await grpcClient.accessControl.checkPrivateAccess({account})).allowed,
+})
+
+const requestAudience = createRequestAudience({ownServiceUrl: process.env.NOTIFY_SERVICE_HOST})
 
 export type NotificationAction = z.infer<typeof notificationAction>
 
@@ -105,6 +118,9 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     throw new BadRequestError('Request time invalid')
   }
 
+  // Signed with the rest of the payload, so nobody but the signer chose it.
+  const {bound: boundToThisService} = requestAudience.check((restPayload as {audience?: unknown}).audience)
+
   const accountId = await resolveAccountId(signedPayload.signer, signedPayload.accountUid)
 
   if (restPayload.action === 'get-email-subscribers') {
@@ -113,10 +129,19 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     return {subscribers: getEmailSubscribersForAccount(accountId)}
   }
 
+  // The client says the inbox it asks for is that of a private space. An empty answer from a service that cannot
+  // read the space would look like "nothing happened", so such a request fails instead.
+  if (restPayload.siteUid && restPayload.privateSpace) {
+    await spaceCoverage.requireCoverage(restPayload.siteUid)
+  }
+
   const page = {
     beforeMs: restPayload.beforeMs,
     limit: restPayload.limit,
     siteUid: restPayload.siteUid,
+    // Rows about closed content go only to the account's own key: a delegated session key reads no private
+    // content, so it is told nothing about it. And only in answer to a request written for this service.
+    includePrivate: signerUid === accountId && boundToThisService,
   }
 
   if (restPayload.action === 'get-notification-state') {

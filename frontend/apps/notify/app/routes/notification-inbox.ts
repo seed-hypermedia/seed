@@ -64,6 +64,8 @@ export const POST = cborApiAction<NotificationInboxAction, any>(async (signedPay
     const result = getNotificationsPage(accountId, {
       beforeMs: restPayload.beforeMs,
       limit: restPayload.limit,
+      // Rows about closed content go only to the account's own key (see routes/notifications.ts).
+      includePrivate: signerUid === accountId,
     })
     return {
       accountId,

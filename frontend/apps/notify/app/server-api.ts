@@ -6,6 +6,8 @@ export class APIError extends Error {
   constructor(
     message: string,
     public status: number = 500,
+    /** A stable word for the failure, for a client that reacts to it. Sent beside the message. */
+    public code?: string,
   ) {
     super(message)
   }
@@ -36,7 +38,7 @@ export function cborApiAction<RequestType, ResultType>(handler: (data: RequestTy
       return corsJson(result)
     } catch (e: unknown) {
       if (e instanceof APIError) {
-        return corsJson({error: e.message}, {status: e.status})
+        return corsJson({error: e.message, ...(e.code ? {code: e.code} : {})}, {status: e.status})
       }
       // Clients swallow this response, so report it the way the rest of the service reports failures.
       captureException(e)

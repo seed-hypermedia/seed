@@ -10,7 +10,9 @@ Its clients are the [web app](../software/web.md), the [desktop app](../software
 
 The notify service runs on the same origin as a [site](../protocol/sites.md), at `https://<site>/hm/api/notify`. The hosted one is `https://hyper.media/hm/api/notify`.
 
-A site tells clients where its notify service is in `/hm/api/config`. The field `notifyServiceUrl` is the full base, such as `https://site.com/hm/api/notify`. The field `notifyServiceHost` is only the origin of that base, for older clients. The [web app](../software/web.md) sets both from `NOTIFY_SERVICE_HOST`. The web app's `/hm/notifications` page signs requests in the browser with the [session key](./sign-in.md) and stores the notify host it learned at sign-in. The mobile app reads the same field and uses the hosted service when the field is missing. <!-- id:qiXEWgy5 -->
+The notifications of a [space](../protocol/spaces.md) come from that space's own server. A site that runs its own notify service is the only place that knows about the [private content](../protocol/privacy.md) of the spaces it serves. A space whose site names no notify service gets no notifications: no other service fills in, and the apps say so in the **To you** tab. Only a space with no site at all is served by the hosted service, which knows public content only.
+
+A site tells clients where its notify service is in `/hm/api/config`. The field `notifyServiceUrl` is the full base, such as `https://site.com/hm/api/notify`. The field `notifyServiceHost` is only the origin of that base, for older clients. The [web app](../software/web.md) sets both from `NOTIFY_SERVICE_HOST`. The web app signs requests in the browser with the [session key](./sign-in.md). The mobile app reads the same field and uses the hosted service when the field is missing. <!-- id:qiXEWgy5 -->
 
 The Seed clients build each request URL with `notifyEndpointUrl` from `@shm/shared/notify-url`. A leaf is the last part of a route, such as `notifications`.
 
@@ -22,8 +24,8 @@ Each client chooses its base in its own order:
 
 | Client | Where the base comes from |
 | --- | --- |
-| Web app, in the browser | The notify URL the [vault](../software/vault.md) callback names at [sign-in](./sign-in.md) as `notifyServerUrl`, stored in IndexedDB next to the session key. It follows the signed-in session, not the page, and not the site's `NOTIFY_SERVICE_HOST`. |
-| Desktop app | The vault's notify setting if the account has one, saved in the synced vault state. Otherwise the build default `VITE_NOTIFY_SERVICE_HOST`: `https://hyper.media/hm/api/notify` in release builds, `https://dev.hyper.media/hm/api/notify` in dev builds. A site's email subscribers come from the service that site advertises. |
+| Web app, in the browser | On a site, the service the site advertises (its `NOTIFY_SERVICE_HOST`): a site shows one space. On a gateway, which shows every space, the notify URL the [vault](../software/vault.md) callback names at [sign-in](./sign-in.md) as `notifyServerUrl`, stored in IndexedDB next to the session key. A site that advertises none has no notifications; the sign-in URL is not used in its place. |
+| Desktop app | For the space on screen, the service its site advertises: the app reads the space's `siteUrl` and asks `<site>/hm/api/config`. When the site names no service, the space has no notifications and the app shows a notice instead of asking another service. When the space has no site, the site cannot be reached, or it names the default service, the default is used: the vault's notify setting if the account has one, otherwise the build default `VITE_NOTIFY_SERVICE_HOST` (`https://hyper.media/hm/api/notify` in release builds, `https://dev.hyper.media/hm/api/notify` in dev builds). A site's email subscribers come from the service that site advertises. |
 | Mobile app | The vault's notify setting, then the chosen site's `notifyServiceUrl` (or `notifyServiceHost`), then `https://hyper.media/hm/api/notify`. |
 | Vault | `SEED_VAULT_DEFAULT_NOTIFY_SERVER`, `https://hyper.media/hm/api/notify` when unset. The sign-in callback hands sites only the notify origin. |
 
@@ -35,11 +37,13 @@ Each client chooses its base in its own order:
 
 **How to sign.** A signed route takes a POST body of [DAG-CBOR](../schema/dag-cbor.md). <!-- id:On90zZsQ -->
 
-1. Build the payload `{action, signer, time, accountUid?}`.
+1. Build the payload `{action, signer, time, audience, accountUid?}`. `audience` is the origin of the notify service the request is written for, such as `https://hyper.media`.
 2. Encode it as DAG-CBOR and sign those bytes.
 3. Send the payload with the signature added as `sig`.
 
 The service encodes the payload again without `sig` and checks the [signature](../signature.md). It accepts Ed25519 signers and compressed P-256 signers.
+
+**Audience.** The `notifications` route refuses a request whose `audience` is not its own origin, with status 403 and code `wrong-audience`. An app finds the notify service of a space in what that space's site says, so a site can make an app send it signed requests; without the audience that site could pass a request on to another notify service and read the person's inbox there. A request with no `audience` comes from an app older than the field. It is served, but without notifications about private content. A service that was not told its own address (`NOTIFY_SERVICE_HOST`) cannot check and accepts any audience.
 
 **Acting for another account.** If `accountUid` is not the signer, the signer must hold an `AGENT` [capability](../protocol/permissions.md) for that account. This is how a browser [session key](./sign-in.md) acts for an account whose key is in the vault.
 
@@ -57,6 +61,12 @@ The service encodes the payload again without `sig` and checks the [signature](.
 | `verify-email` | none | email link (GET): verifies the notification email, then redirects to the settings page <!-- id:U9FYAb_Z --> |
 | `read-redirect` | none | email link (GET): marks the notification read, then redirects to `redirectTo` (only `http:`/`https:` targets; otherwise the settings page) <!-- id:ZI1Ctfrl --> |
 | `health` | none | GET, `200 {status: "ok", service: "notify", commit}` <!-- id:t8T8X0L_ --> |
+
+The snapshot has one more field, `emailEnabled`: whether the service sends email at all. A client shows email settings only when it is not `false`. A service older than the field leaves it out, and those all send email.
+
+**A private space.** A request with `siteUid` asks for the inbox of one space. When that space is private the client adds `privateSpace: true`, and a service that does not notify about the private content of the space refuses the request: status `409` and `{error, code: "private-space-not-covered"}`. Only the server of a private space can read it, so only a service that reads from that server covers it, and an empty inbox from any other service would look as if nothing had happened. The client shows the refusal as a notice in that space's inbox. A service older than the field ignores it and answers as before.
+
+A row with `private: true` is about content that only the private members of its space read. The service returns such a row only when the request is signed by the account's own key. A request signed by a session key for the account (the field `accountUid`) gets the other rows: a session key reads no private content, so it is told nothing about it.
 
 The Seed apps use the `notifications` route. A client works in four steps:
 

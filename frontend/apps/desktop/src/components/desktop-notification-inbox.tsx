@@ -14,6 +14,7 @@ import {
   useNotificationSyncStatus,
   useSyncNotificationReadState,
 } from '@/models/notification-read-state'
+import {useSpaceNotifyService} from '@/models/space-notify-service'
 import {useSelectedAccount} from '@/selected-account'
 import {client} from '@/trpc'
 import {useNavigate} from '@/utils/useNavigate'
@@ -21,6 +22,7 @@ import {markNotificationReadAndNavigate} from '@shm/shared/models/notification-h
 import {isNotificationEventRead, notificationMatchesSite} from '@shm/shared/models/notification-read-logic'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import {spaceWithoutNotificationsMessage} from '@shm/shared/models/space-notify-service'
 import {Button} from '@shm/ui/button'
 import {
   NotificationEmailSettings,
@@ -49,13 +51,33 @@ export function DesktopNotificationInbox({spaceUid}: {spaceUid: string}) {
 function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string; spaceUid: string}) {
   const navigate = useNavigate()
   const notifyServiceHost = useNotifyServiceHost()
-  const readState = useLocalNotificationReadState(accountUid)
-  const syncStatus = useNotificationSyncStatus(accountUid)
+  // The space's own notify service when its site runs one; the only service that knows its private content.
+  const {serviceHost, hasNoService, isResolved, isPrivate, siteUrl} = useSpaceNotifyService(spaceUid)
+  // The app keeps one inbox per account and service, so an empty list here says nothing about this space. For a
+  // private space it asks the service for the inbox of the space itself, which a service that cannot read the
+  // space refuses. Asked again every minute, so the notice goes away once the server's operator turns it on.
+  const covered = useQuery({
+    queryKey: [queryKeys.NOTIFICATION_INBOX, accountUid, 'private-space-covered', spaceUid, serviceHost],
+    // Only the space's own server is asked. A private space without a site has no server, and asking the default
+    // service about it would tell that service who looks at which private space.
+    enabled: isResolved && isPrivate && !hasNoService && Boolean(siteUrl) && Boolean(serviceHost || notifyServiceHost),
+    refetchInterval: 60_000,
+    useErrorBoundary: false,
+    queryFn: () =>
+      client.notificationRead.privateSpaceInboxIsCovered
+        .query({accountUid, serviceHost, notifyServiceHost, spaceUid})
+        // Not knowing is not a reason to show anything, least of all an error screen.
+        .catch(() => null),
+  })
+  const notCovered = isResolved && isPrivate && covered.data === false
+  const privateWithoutServer = isResolved && isPrivate && !siteUrl
+  const readState = useLocalNotificationReadState(accountUid, serviceHost)
+  const syncStatus = useNotificationSyncStatus(accountUid, serviceHost)
   const markEventRead = useMarkNotificationEventRead()
   const markEventUnread = useMarkNotificationEventUnread()
   const markAllRead = useMarkAllNotificationsRead()
   const syncNow = useSyncNotificationReadState()
-  const inbox = useNotificationInbox(accountUid)
+  const inbox = useNotificationInbox(accountUid, serviceHost)
   const notifications = useMemo(
     () => (inbox.data || []).filter((notification) => notificationMatchesSite(notification, spaceUid)),
     [inbox.data, spaceUid],
@@ -82,10 +104,11 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   )
 
   useEffect(() => {
-    if (!notifyServiceHost) return
+    if (!isResolved) return
+    if (!serviceHost && !notifyServiceHost) return
     if (syncNow.isLoading) return
-    syncNow.mutate({accountUid, notifyServiceHost})
-  }, [accountUid, notifyServiceHost])
+    syncNow.mutate({accountUid, serviceHost, notifyServiceHost})
+  }, [accountUid, notifyServiceHost, serviceHost, isResolved])
 
   return (
     <NotificationInbox
@@ -94,6 +117,11 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
       notifications={notifications}
       isNotificationRead={isRead}
       isLoading={inbox.isLoading}
+      notice={
+        hasNoService || notCovered || privateWithoutServer
+          ? spaceWithoutNotificationsMessage({siteUrl, isPrivate})
+          : null
+      }
       headerActions={
         <>
           {syncNow.isLoading ? <Spinner size="small" /> : null}
@@ -102,12 +130,12 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
               <Info size={16} className="text-muted-foreground" />
             </Tooltip>
           ) : null}
-          <DesktopNotificationEmailSettings accountUid={accountUid} />
+          <DesktopNotificationEmailSettings accountUid={accountUid} serviceHost={serviceHost} />
           <Button
             size="sm"
             variant="outline"
             disabled={!notifications.length || markAllRead.isLoading}
-            onClick={() => markAllRead.mutate({accountUid, siteUid: spaceUid})}
+            onClick={() => markAllRead.mutate({accountUid, serviceHost, siteUid: spaceUid})}
           >
             {markAllRead.isLoading ? 'Marking…' : 'Mark all as read'}
           </Button>
@@ -117,7 +145,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
         markNotificationReadAndNavigate({
           accountUid,
           item,
-          markEventRead: (params) => markEventRead.mutateAsync(params).then(() => undefined),
+          markEventRead: (params) => markEventRead.mutateAsync({...params, serviceHost}).then(() => undefined),
           navigate,
         })
       }
@@ -125,6 +153,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
         if (itemIsRead) {
           markEventUnread.mutate({
             accountUid,
+            serviceHost,
             eventId: item.feedEventId,
             eventAtMs: item.eventAtMs,
             otherLoadedEvents: (inbox.data || []).map((notification) => ({
@@ -135,6 +164,7 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
         } else {
           markEventRead.mutate({
             accountUid,
+            serviceHost,
             eventId: item.feedEventId,
             eventAtMs: item.eventAtMs,
           })
@@ -144,12 +174,17 @@ function NotificationInboxForAccount({accountUid, spaceUid}: {accountUid: string
   )
 }
 
-function DesktopNotificationEmailSettings({accountUid}: {accountUid: string}) {
+function DesktopNotificationEmailSettings({accountUid, serviceHost}: {accountUid: string; serviceHost: string | null}) {
   const notifyServiceHost = useNotifyServiceHost()
-  const config = useNotificationConfig(notifyServiceHost, accountUid, {enabled: Boolean(notifyServiceHost)})
-  const setConfig = useSetNotificationConfig(notifyServiceHost, accountUid)
-  const removeConfig = useRemoveNotificationConfig(notifyServiceHost, accountUid)
-  const resendVerification = useResendNotificationConfigVerification(notifyServiceHost, accountUid)
+  const config = useNotificationConfig(notifyServiceHost, accountUid, {
+    enabled: Boolean(serviceHost || notifyServiceHost),
+    serviceHost,
+  })
+  const setConfig = useSetNotificationConfig(notifyServiceHost, accountUid, serviceHost)
+  const removeConfig = useRemoveNotificationConfig(notifyServiceHost, accountUid, serviceHost)
+  const resendVerification = useResendNotificationConfigVerification(notifyServiceHost, accountUid, serviceHost)
+  // A server that sends no email has no email settings to show.
+  if (config.data && config.data.emailEnabled === false) return null
   return (
     <NotificationEmailSettings
       config={config.data}

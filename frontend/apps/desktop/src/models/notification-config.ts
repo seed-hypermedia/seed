@@ -13,6 +13,7 @@ export type NotificationConfig = {
   verificationExpired: boolean
   isNotifyServerConnected: boolean
   syncError: string | null
+  emailEnabled: boolean
 }
 
 export type SetNotificationConfigInput = {
@@ -22,15 +23,17 @@ export type SetNotificationConfigInput = {
 export function useNotificationConfig(
   notifyServiceHost: string | undefined,
   accountUid: string | undefined,
-  options?: {enabled?: boolean},
+  options?: {enabled?: boolean; serviceHost?: string | null},
 ) {
+  const serviceHost = options?.serviceHost ?? null
   const enabled = !!accountUid && (options?.enabled ?? true)
   return useQuery({
-    queryKey: [queryKeys.NOTIFICATION_CONFIG, notifyServiceHost, accountUid],
+    queryKey: [queryKeys.NOTIFICATION_CONFIG, notifyServiceHost, accountUid, serviceHost],
     queryFn: () =>
       client.notificationConfig.getConfig.query({
         accountUid: accountUid!,
         notifyServiceHost,
+        serviceHost,
       }),
     enabled,
     staleTime: 0,
@@ -42,12 +45,17 @@ export function useNotificationConfig(
   })
 }
 
-export function useSetNotificationConfig(notifyServiceHost: string | undefined, accountUid: string | undefined) {
+export function useSetNotificationConfig(
+  notifyServiceHost: string | undefined,
+  accountUid: string | undefined,
+  serviceHost: string | null = null,
+) {
   return useMutation({
     mutationFn: (input: SetNotificationConfigInput) =>
       client.notificationConfig.setConfig.mutate({
         accountUid: accountUid!,
         notifyServiceHost,
+        serviceHost,
         email: input.email,
       }),
     onSuccess: () => {
@@ -59,12 +67,14 @@ export function useSetNotificationConfig(notifyServiceHost: string | undefined, 
 export function useResendNotificationConfigVerification(
   notifyServiceHost: string | undefined,
   accountUid: string | undefined,
+  serviceHost: string | null = null,
 ) {
   return useMutation({
     mutationFn: () =>
       client.notificationConfig.resendVerification.mutate({
         accountUid: accountUid!,
         notifyServiceHost,
+        serviceHost,
       }),
     onSuccess: () => {
       invalidateQueries([queryKeys.NOTIFICATION_CONFIG, notifyServiceHost, accountUid])
@@ -72,12 +82,17 @@ export function useResendNotificationConfigVerification(
   })
 }
 
-export function useRemoveNotificationConfig(notifyServiceHost: string | undefined, accountUid: string | undefined) {
+export function useRemoveNotificationConfig(
+  notifyServiceHost: string | undefined,
+  accountUid: string | undefined,
+  serviceHost: string | null = null,
+) {
   return useMutation({
     mutationFn: () =>
       client.notificationConfig.removeConfig.mutate({
         accountUid: accountUid!,
         notifyServiceHost,
+        serviceHost,
       }),
     onSuccess: () => {
       invalidateQueries([queryKeys.NOTIFICATION_CONFIG, notifyServiceHost, accountUid])

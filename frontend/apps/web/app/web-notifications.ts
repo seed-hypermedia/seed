@@ -23,16 +23,34 @@ import {
 } from '@shm/shared/models/notifications'
 import {invalidateQueries, useQueryClient} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
-import {normalizeNotifyServiceUrl} from '@shm/shared/notify-url'
+import {NOTIFY_SERVICE_HOST, WEB_IS_GATEWAY} from '@shm/shared/constants'
+import {webNotifyService} from '@shm/shared/models/space-notify-service'
 import {useMutation} from '@tanstack/react-query'
 import {useEffect, useState} from 'react'
 import {useLocalKeyPair} from './auth'
 import {preparePublicKey, signWithKeyPair} from './auth-utils'
 
+/**
+ * Whether this page has a notify service to ask. A site shows one space, whose notifications come from the
+ * service the site names; a site that names none has no notifications, and no other service fills in. A gateway
+ * shows every space and uses the service chosen at sign-in.
+ */
+export function webSiteHasNotifyService() {
+  return WEB_IS_GATEWAY || Boolean(NOTIFY_SERVICE_HOST)
+}
+
 function useWebNotifyServiceHost() {
   const keyPair = useLocalKeyPair()
-  // Stored at sign-in; may be a legacy origin or a retired hosted notify host.
-  return normalizeNotifyServiceUrl(keyPair?.notifyServerUrl) ?? undefined
+  // A site shows one space, whose notifications come from the service the site advertises. A gateway shows every
+  // space, so there the service stored at sign-in is used (it may be a legacy origin or a retired hosted host).
+  // A site that advertises none has none: the sign-in service is not a fallback.
+  return (
+    webNotifyService({
+      isGateway: WEB_IS_GATEWAY,
+      siteNotifyServiceUrl: NOTIFY_SERVICE_HOST,
+      signInNotifyServiceUrl: keyPair?.notifyServerUrl,
+    }) ?? undefined
+  )
 }
 
 /**
@@ -126,19 +144,19 @@ function useApplyWebNotificationActions(siteUid?: string) {
 // -- Inbox --------------------------------------------------------------------
 
 /** Fetches the notification inbox from the server. */
-export function useWebNotificationInbox(siteUid?: string) {
+export function useWebNotificationInbox(siteUid?: string, opts?: {privateSpace?: boolean}) {
   const notifyServiceHost = useWebNotifyServiceHost()
   const signer = useWebNotificationSigner()
-  return useSharedNotificationInbox(notifyServiceHost, signer, {siteUid})
+  return useSharedNotificationInbox(notifyServiceHost, signer, {siteUid, privateSpace: opts?.privateSpace})
 }
 
 // -- Read state ---------------------------------------------------------------
 
 /** Fetches the notification read state from the server. */
-export function useWebNotificationReadState(siteUid?: string) {
+export function useWebNotificationReadState(siteUid?: string, opts?: {privateSpace?: boolean}) {
   const notifyServiceHost = useWebNotifyServiceHost()
   const signer = useWebNotificationSigner()
-  return useSharedNotificationReadState(notifyServiceHost, signer, {siteUid})
+  return useSharedNotificationReadState(notifyServiceHost, signer, {siteUid, privateSpace: opts?.privateSpace})
 }
 
 /** Marks a single notification event as read. */

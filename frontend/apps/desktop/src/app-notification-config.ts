@@ -10,11 +10,13 @@ import {t} from './app-trpc'
 const notificationConfigInputSchema = z.object({
   accountUid: z.string(),
   notifyServiceHost: z.string().optional(),
+  /** The notify service of a space's own site. Absent means the account's default service. */
+  serviceHost: z.string().nullish(),
 })
 
 export const notificationConfigApi = t.router({
   getConfig: t.procedure.input(notificationConfigInputSchema).query(async ({input}) => {
-    return getLocalNotificationConfig(input.accountUid, input.notifyServiceHost)
+    return getLocalNotificationConfig(input.accountUid, input.notifyServiceHost, input.serviceHost)
   }),
   setConfig: t.procedure
     .input(

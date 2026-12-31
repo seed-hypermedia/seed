@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { Capability, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
+import { Capability, CheckBlobReadersRequest, CheckBlobReadersResponse, CheckPrivateAccessRequest, CheckPrivateAccessResponse, CreateCapabilityRequest, GetCapabilityRequest, ListCapabilitiesForDelegateRequest, ListCapabilitiesRequest, ListCapabilitiesResponse } from "./access_control_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -56,6 +56,35 @@ export const AccessControl = {
       name: "GetCapability",
       I: GetCapabilityRequest,
       O: Capability,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Reports who reads a blob this node holds: whether everyone does, and which
+     * of the given accounts do. A blob is read by those who read an area where
+     * it is live. A node in server mode answers only a caller that reads the
+     * blob itself, and reports the blob as not found to anyone else, since the
+     * readers of a closed blob are the private members of its space.
+     *
+     * @generated from rpc com.seed.documents.v3alpha.AccessControl.CheckBlobReaders
+     */
+    checkBlobReaders: {
+      name: "CheckBlobReaders",
+      I: CheckBlobReadersRequest,
+      O: CheckBlobReadersResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * Reports whether the caller reads the private area of a space. Its private
+     * members do, and so does a service of the server the space names as its
+     * site. It is how such a service says whether it covers a private space.
+     * Outside server mode the local user reads everything.
+     *
+     * @generated from rpc com.seed.documents.v3alpha.AccessControl.CheckPrivateAccess
+     */
+    checkPrivateAccess: {
+      name: "CheckPrivateAccess",
+      I: CheckPrivateAccessRequest,
+      O: CheckPrivateAccessResponse,
       kind: MethodKind.Unary,
     },
   }

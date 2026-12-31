@@ -1,27 +1,8 @@
 import {getSiteEmailSubscribers} from '@shm/shared/models/notification-service'
-import {normalizeNotifyServiceUrl} from '@shm/shared/notify-url'
+import {fetchSiteNotifyServiceUrl as getSiteNotifyServiceHost} from '@shm/shared/models/space-notify-service'
 import {z} from 'zod'
 import {buildDesktopSigner, getNotifyServiceHostDefault} from './app-notifications'
 import {t} from './app-trpc'
-
-/**
- * Reads the notify service a site advertises via its /hm/api/config: `notifyServiceUrl` (the full
- * base URL) on current sites, else the legacy origin-only `notifyServiceHost`.
- */
-async function getSiteNotifyServiceHost(siteUrl: string): Promise<string | null> {
-  const resp = await fetch(`${siteUrl.replace(/\/$/, '')}/hm/api/config`, {})
-  if (resp.status !== 200) {
-    throw new Error(`Space returned status ${resp.status}`)
-  }
-  let config
-  try {
-    config = await resp.json()
-  } catch {
-    throw new Error('Space returned invalid response')
-  }
-  if (typeof config?.notifyServiceUrl === 'string') return normalizeNotifyServiceUrl(config.notifyServiceUrl)
-  return typeof config?.notifyServiceHost === 'string' ? normalizeNotifyServiceUrl(config.notifyServiceHost) : null
-}
 
 const registerInputSchema = z.object({
   url: z.string(),
