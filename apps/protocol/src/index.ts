@@ -2266,12 +2266,17 @@ export type AppToolFileInfo = {
  * every answer, hold an {@link AppToolFileInfo} in place of each {@link AppToolFile}, and a note of
  * its size in place of any other value too long to record.
  */
+/** A public document identified by the runtime that dispatched a tool call. */
+export type AppToolCallOrigin = {kind: 'agent' | 'trigger'; documentId: string}
+
 export type AppToolCallInfo = {
   id: string
   appId: string
   toolId: string
   /** The account that triggered the run: the signer of the request, or the agent's own account. */
   caller: string
+  /** Omitted for legacy calls or when the runtime only knows the caller account. */
+  origin?: AppToolCallOrigin
   /** The tool version (its document version) that ran. */
   toolVersion?: string
   input: unknown

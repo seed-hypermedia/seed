@@ -14,6 +14,8 @@ export const BASELINE_SCHEMA_MIGRATION_VERSION = 0
 /** Prepend-only database migrations. */
 export const migrations: string[] = [
   // ======= IMPORTANT: Add new migrations below this line. =======
+  `ALTER TABLE app_tool_calls ADD COLUMN origin_kind TEXT;
+  ALTER TABLE app_tool_calls ADD COLUMN origin_document_id TEXT;`,
   // Deleting a trigger firing makes SQLite check runs.trigger_firing_id (foreign keys are on), and
   // without an index each check scanned every run, inside the write transaction.
   `CREATE INDEX IF NOT EXISTS runs_by_trigger_firing ON runs (trigger_firing_id) WHERE trigger_firing_id IS NOT NULL;`,
