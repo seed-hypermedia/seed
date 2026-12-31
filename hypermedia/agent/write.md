@@ -162,7 +162,7 @@ More write behavior: <!-- id:6PdHCPGt -->
   - Root-level `server` and `dev` are accepted only when they name the HM server the agent is configured with. Publishing always uses that server, never one the model picks (`api-service.ts`). <!-- id:Dlh1Pqbd -->
   - `path: "/"` means the account's [home document](../protocol/spaces.md). It is published as the empty HM path. <!-- id:zkDp34Z8 -->
   - [Tables](../block/table.md) are written as GFM markdown tables that carry identity comments. See [markdown tables](./markdown-tables.md).
-  - Hypermedia content can be at most 256 KiB (`MAX_WRITE_CONTENT_BYTES`). `normalizeWriteContent()` (`api-service.ts`) refuses a larger document or comment body, and publishing a memory file has the same limit. Memory writes themselves have no size limit. See the note in [security](./security.md). <!-- id:Ftyq2lzE -->
+  - Hypermedia content can be at most 256 KiB (`MAX_WRITE_CONTENT_BYTES`). `normalizeWriteContent()` (`api-service.ts`) refuses a larger document or comment body with an error that states its size and the limit, and publishing a memory file has the same limit. Memory writes themselves have no size limit. See the note in [security](./security.md). <!-- id:Ftyq2lzE -->
 
 # See also <!-- id:RmoES-fb -->
 

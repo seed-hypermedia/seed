@@ -21735,10 +21735,15 @@ function detectWriteContentFormat(content: string): 'markdown' | 'json' {
   return first === '[' || first === '{' ? 'json' : 'markdown'
 }
 
-function normalizeWriteContent(value: unknown, label: string): string {
+/** Exported for tests. The error states the size and the limit, so an agent can split the write instead of guessing. */
+export function normalizeWriteContent(value: unknown, label: string): string {
   if (typeof value !== 'string') throw new APIError(400, `${label} is required`)
-  if (new TextEncoder().encode(value).byteLength > MAX_WRITE_CONTENT_BYTES)
-    throw new APIError(400, `${label} is too large`)
+  const bytes = new TextEncoder().encode(value).byteLength
+  if (bytes > MAX_WRITE_CONTENT_BYTES)
+    throw new APIError(
+      400,
+      `${label} is too large: ${bytes} bytes, limit ${MAX_WRITE_CONTENT_BYTES} (256 KiB). Write it in smaller parts, for example one section per write.`,
+    )
   return value
 }
 
