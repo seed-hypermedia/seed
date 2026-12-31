@@ -1,5 +1,6 @@
 import type {Database} from 'bun:sqlite'
-import {SeedClientError, unpackHmId, type SeedClient} from '@seed-hypermedia/client'
+import {isReadDenied} from '@/agent-client'
+import {unpackHmId, type SeedClient} from '@seed-hypermedia/client'
 import * as api from '@seed-hypermedia/apps-protocol'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {APIError} from '@/api'
@@ -170,14 +171,10 @@ export async function readMountDocument(client: SeedClient, target: UnpackedHype
   const denied = () =>
     new APIError(403, 'The agent account cannot read its document. Grant it access to the private space.')
   const resource = await client.request('Resource', target).catch((error) => {
-    if (error instanceof SeedClientError && (error.status === 401 || error.status === 403)) throw denied()
+    if (isReadDenied(error)) throw denied()
     throw error
   })
-  if (
-    resource.type === 'error' &&
-    /permission.denied|unauthenticated|access to private documents/i.test(resource.message)
-  )
-    throw denied()
+  if (isReadDenied(resource)) throw denied()
   return resource
 }
 

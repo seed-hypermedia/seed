@@ -1625,6 +1625,80 @@ export class Service {
     }
   }
 
+  /**
+   * What running apps needs, for a request by `caller` about the hosts or tools at `ids` (the first
+   * that names an agent of this server, or something under one, counts).
+   *
+   * An agent in a private space is readable only with its own account, so its documents are read as
+   * the agent. That must not lend the agent's access to whoever asks: only a private member of the
+   * agent's space gets it. Everyone else gets the anonymous reads that serve public hosts.
+   */
+  async #appRunDepsFor(caller: string, ids: (string | undefined)[]): Promise<appRunning.AppRunDeps> {
+    const deps = this.#appRunDeps()
+    const agent = this.#agentAtOrAbove(ids)
+    if (!agent) return deps
+    const client = this.#agentClient(agent.accountId, agent.definition)
+    return (await appRunning.isPrivateMember(client, agent.spaceUid, caller)) ? {...deps, client} : deps
+  }
+
+  /** The agent of this server that one of `ids` names or sits under. */
+  #agentAtOrAbove(ids: (string | undefined)[]) {
+    for (const raw of ids) {
+      const id = raw ? unpackHmId(raw) : null
+      for (let length = id?.path?.length ?? 0; id && length > 0; length -= 1) {
+        const agentId = `hm://${id.uid}/${id.path!.slice(0, length).join('/')}`
+        const row = stmt<{account_id: string; definition_cbor: Uint8Array}, [string]>(
+          this.#db,
+          'SELECT account_id, definition_cbor FROM agents WHERE id = ?',
+        ).get(agentId)
+        if (row)
+          return {
+            id: agentId,
+            spaceUid: id.uid,
+            accountId: row.account_id,
+            definition: cbor.decode<api.AgentDefinition>(row.definition_cbor),
+          }
+      }
+    }
+    return null
+  }
+
+  /**
+   * Whether `caller` (null for an unsigned request) may see what this server recorded for `hostId`.
+   * The records of a public host are public. Those of an agent only its space can read are not: they
+   * hold what its tools took and returned. A server that cannot tell answers no.
+   */
+  async #canReadHostRecords(caller: string | null, hostId: string): Promise<boolean> {
+    const agent = this.#agentAtOrAbove([hostId])
+    if (!agent) return true
+    const id = unpackHmId(agent.id)!
+    const seen = await createSeedClient(this.#hmServerUrl, {fetch: fetchWithReadDeadline})
+      .request('Resource', id)
+      .catch(() => null)
+    if (seen && seen.type !== 'error') return true
+    if (!caller) return false
+    return appRunning.isPrivateMember(this.#agentClient(agent.accountId, agent.definition), agent.spaceUid, caller)
+  }
+
+  async #listReadableToolCalls(
+    caller: string | null,
+    action: {toolId: string; limit?: number; before?: number},
+  ): Promise<api.AppToolCallInfo[]> {
+    const calls = await this.#appRun(async () => appRunning.listAppToolCalls(this.#appRunDeps(), action))
+    const hosts = [...new Set(calls.map((call) => call.appId))]
+    const readable = new Map(
+      await Promise.all(hosts.map(async (host) => [host, await this.#canReadHostRecords(caller, host)] as const)),
+    )
+    return calls.filter((call) => readable.get(call.appId))
+  }
+
+  async #getReadableToolCall(caller: string | null, callId: string): Promise<api.AppToolCallInfo> {
+    const call = await this.#appRun(async () => appRunning.getAppToolCall(this.#appRunDeps(), {callId}))
+    // The same answer as for a call that does not exist.
+    if (!(await this.#canReadHostRecords(caller, call.appId))) throw new APIError(404, 'No such run')
+    return call
+  }
+
   /** Runs an app-running step, turning its errors into API errors with the same status. */
   async #appRun<T>(step: () => Promise<T>): Promise<T> {
     try {
@@ -1640,8 +1714,10 @@ export class Service {
    * anyone may list running apps and read one with its tools and calls. Calling a tool is a signed
    * `CallAppTool`, so every run names the account that triggered it. Errors keep their status.
    */
-  listRunningApps(): api.AppRunInfo[] {
-    return appRunning.listAppRuns(this.#appRunDeps())
+  async listRunningApps(): Promise<api.AppRunInfo[]> {
+    const runs = appRunning.listAppRuns(this.#appRunDeps())
+    const readable = await Promise.all(runs.map((run) => this.#canReadHostRecords(null, run.appId)))
+    return runs.filter((_run, index) => readable[index])
   }
 
   /** A running app with its tools, or null when it does not run here. */
@@ -1651,7 +1727,7 @@ export class Service {
 
   /** A tool's recorded calls, newest first. */
   listRunningAppToolCalls(toolId: string, limit?: number) {
-    return this.#appRun(async () => appRunning.listAppToolCalls(this.#appRunDeps(), {toolId, limit}))
+    return this.#listReadableToolCalls(null, {toolId, limit})
   }
 
   #assertClientProtocol(clientProtocol: number): void {
@@ -1838,14 +1914,10 @@ export class Service {
       case 'RunApp':
         return {
           _: 'AppRunResponse',
-          run: await this.#appRun(() =>
-            appRunning.runApp(this.#appRunDeps(), verified.accountId, envelope.action as api.RunApp),
-          ),
+          run: await this.#runApp(verified.accountId, envelope.action as api.RunApp),
         }
       case 'StopApp':
-        await this.#appRun(() =>
-          appRunning.stopApp(this.#appRunDeps(), verified.accountId, envelope.action as api.StopApp),
-        )
+        await this.#stopApp(verified.accountId, envelope.action as api.StopApp)
         return {_: 'AppRunResponse', run: null}
       case 'GetAppRun':
         return {
@@ -1857,30 +1929,30 @@ export class Service {
       case 'CheckAppRun':
         return {
           _: 'AppRunCheckResponse',
-          ...(await this.#appRun(() =>
-            appRunning.checkAppRun(this.#appRunDeps(), verified.accountId, envelope.action as api.CheckAppRun),
-          )),
+          ...(await this.#appRun(async () => {
+            const action = envelope.action as api.CheckAppRun
+            const deps = await this.#appRunDepsFor(verified.accountId, [action.appId])
+            return appRunning.checkAppRun(deps, verified.accountId, action)
+          })),
         }
       case 'CallAppTool':
         return {
           _: 'AppToolCallResponse',
-          call: await this.#appRun(() =>
-            appRunning.callAppTool(this.#appRunDeps(), verified.accountId, envelope.action as api.CallAppTool),
-          ),
+          call: await this.#callAppTool(verified.accountId, envelope.action as api.CallAppTool),
         }
       case 'TestAppTool':
         return {
           _: 'AppToolTestResponse',
-          test: await this.#appRun(() =>
-            appRunning.testAppTool(this.#appRunDeps(), verified.accountId, envelope.action as api.TestAppTool),
-          ),
+          test: await this.#appRun(async () => {
+            const action = envelope.action as api.TestAppTool
+            const deps = await this.#appRunDepsFor(verified.accountId, [action.appId, action.toolId])
+            return appRunning.testAppTool(deps, verified.accountId, action)
+          }),
         }
       case 'GetAppToolCall':
         return {
           _: 'AppToolCallResponse',
-          call: await this.#appRun(async () =>
-            appRunning.getAppToolCall(this.#appRunDeps(), envelope.action as api.GetAppToolCall),
-          ),
+          call: await this.#getReadableToolCall(verified.accountId, (envelope.action as api.GetAppToolCall).callId),
         }
       case 'RunTriggerNow':
         return this.#runTriggerNow(verified.accountId, (envelope.action as api.RunTriggerNow).triggerId)
@@ -1889,9 +1961,7 @@ export class Service {
       case 'ListAppToolCalls':
         return {
           _: 'ListAppToolCallsResponse',
-          calls: await this.#appRun(async () =>
-            appRunning.listAppToolCalls(this.#appRunDeps(), envelope.action as api.ListAppToolCalls),
-          ),
+          calls: await this.#listReadableToolCalls(verified.accountId, envelope.action as api.ListAppToolCalls),
         }
       case 'SetSecret':
         return this.#setSecret(
@@ -4101,13 +4171,11 @@ export class Service {
     }
     setStatus('running', null, null)
     try {
-      const call = await this.#appRun(() =>
-        appRunning.callAppTool(this.#appRunDeps(), trigger.author ?? trigger.account, {
-          appId: trigger.appId!,
-          toolId: continuation.tool,
-          input: resolveTriggerInputTemplate(continuation.input, activity),
-        }),
-      )
+      const call = await this.#callAppTool(trigger.author ?? trigger.account, {
+        appId: trigger.appId!,
+        toolId: continuation.tool,
+        input: resolveTriggerInputTemplate(continuation.input, activity),
+      })
       setStatus(call.error ? 'failed' : 'succeeded', call.error ?? null, call.id)
     } catch (error) {
       setStatus('failed', errorMessage(error), null)
@@ -4243,12 +4311,53 @@ export class Service {
     return true
   }
 
-  /** What agents read of this server's app records: tool calls and trigger firings. */
-  #appHistory(): AppHistory {
+  async #runApp(caller: string, action: Pick<api.RunApp, 'appId' | 'privateConfig'>) {
+    return this.#appRun(async () =>
+      appRunning.runApp(await this.#appRunDepsFor(caller, [action.appId]), caller, action),
+    )
+  }
+
+  async #stopApp(caller: string, action: Pick<api.StopApp, 'appId'>) {
+    return this.#appRun(async () =>
+      appRunning.stopApp(await this.#appRunDepsFor(caller, [action.appId]), caller, action),
+    )
+  }
+
+  async #callAppTool(caller: string, action: Parameters<typeof appRunning.callAppTool>[2]) {
+    return this.#appRun(async () => {
+      const deps = await this.#appRunDepsFor(caller, [action.appId, action.toolId, action.preferHost])
+      return appRunning.callAppTool(deps, caller, action)
+    })
+  }
+
+  /** A tool as an agent reads it before a call, with that agent's own access. */
+  async #describeAppTool(
+    accountId: string,
+    definition: api.AgentDefinition,
+    action: Parameters<typeof appRunning.describeTool>[1],
+  ) {
+    return this.#appRun(async () => {
+      const deps = await this.#appRunDepsFor(this.#agentPrincipal(accountId, definition) ?? '', [
+        action.appId,
+        action.toolId,
+        action.preferHost,
+      ])
+      return appRunning.describeTool(deps, action)
+    })
+  }
+
+  /** The account an agent reads as, or null for an agent without one. */
+  #agentPrincipal(accountId: string, definition: api.AgentDefinition): string | null {
+    const name = primarySigningKeyOf(definition)
+    return name ? this.#signingIdentityAccountId(accountId, name) : null
+  }
+
+  /** What an agent reads of this server's app records: tool calls and trigger firings. */
+  #appHistory(accountId: string, definition: api.AgentDefinition): AppHistory {
+    const reader = this.#agentPrincipal(accountId, definition)
     return {
-      calls: (toolId, limit) =>
-        this.#appRun(async () => appRunning.listAppToolCalls(this.#appRunDeps(), {toolId, limit})),
-      call: (callId) => this.#appRun(async () => appRunning.getAppToolCall(this.#appRunDeps(), {callId})),
+      calls: (toolId, limit) => this.#listReadableToolCalls(reader, {toolId, limit}),
+      call: (callId) => this.#getReadableToolCall(reader, callId),
       triggerFirings: async (documentId) => {
         const id = unpackHmId(documentId)
         const host = id ? parentDocumentId(id) : null
@@ -6253,12 +6362,12 @@ export class Service {
       },
       onToolProgress: () => {},
       codeExec: this.#codeExec,
-      callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
-      describeAppTool: (action) => this.#appRun(() => appRunning.describeTool(this.#appRunDeps(), action)),
+      callAppTool: (caller, action) => this.#callAppTool(caller, action),
+      describeAppTool: (action) => this.#describeAppTool(accountId, definition, action),
       toolDocumentationUnread: (key) => this.#toolDocumentationUnread(session.id, key),
-      runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
-      stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
-      appHistory: this.#appHistory(),
+      runApp: (signer, action) => this.#runApp(signer, action),
+      stopApp: (signer, action) => this.#stopApp(signer, action),
+      appHistory: this.#appHistory(accountId, definition),
       onDocumentDeleted: (id) => this.#forgetTriggerDocument(id),
       onDocumentWritten: (id, isTrigger) => this.#syncWrittenTriggerDocument(id, isTrigger),
       callableTools: enabledCallableTools(definition, codeExecAvailable),
@@ -8214,10 +8323,10 @@ export class Service {
       sessionId: '',
       modelAcceptsImages: false,
       codeExec: this.#codeExec,
-      callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
-      runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
-      stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
-      appHistory: this.#appHistory(),
+      callAppTool: (caller, action) => this.#callAppTool(caller, action),
+      runApp: (signer, action) => this.#runApp(signer, action),
+      stopApp: (signer, action) => this.#stopApp(signer, action),
+      appHistory: this.#appHistory(run.accountId, definition),
       onDocumentDeleted: (id) => this.#forgetTriggerDocument(id),
       onDocumentWritten: (id, isTrigger) => this.#syncWrittenTriggerDocument(id, isTrigger),
       onMemoryChange: () => {
@@ -9097,12 +9206,12 @@ export class Service {
       sessionId,
       modelAcceptsImages: model.input.includes('image'),
       codeExec: this.#codeExec,
-      callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
-      describeAppTool: (action) => this.#appRun(() => appRunning.describeTool(this.#appRunDeps(), action)),
+      callAppTool: (caller, action) => this.#callAppTool(caller, action),
+      describeAppTool: (action) => this.#describeAppTool(accountId, definition, action),
       toolDocumentationUnread: (key) => this.#toolDocumentationUnread(session.id, key),
-      runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
-      stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
-      appHistory: this.#appHistory(),
+      runApp: (signer, action) => this.#runApp(signer, action),
+      stopApp: (signer, action) => this.#stopApp(signer, action),
+      appHistory: this.#appHistory(accountId, definition),
       onDocumentDeleted: (id) => this.#forgetTriggerDocument(id),
       onDocumentWritten: (id, isTrigger) => this.#syncWrittenTriggerDocument(id, isTrigger),
       onMemoryChange: () => {

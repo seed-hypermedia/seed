@@ -30,6 +30,7 @@ import {unpackHmId, packHmId, type HMDocument, type UnpackedHypermediaId} from '
 import {structFields, validate as validateSchema} from '@seed-hypermedia/client/schema-engine'
 import {loadSchemaRef} from '@seed-hypermedia/client/schema-resolve'
 import {memoryRootPath} from '@/agent-memory'
+import {isReadDenied} from '@/agent-client'
 import type * as api from '@/api'
 import {
   APP_PRIVATE_CONFIG_ENV,
@@ -162,6 +163,33 @@ async function loadDocument(
   return (await loadDocumentAt(client, id, type, what, false)).document
 }
 
+function readDenied(id: UnpackedHypermediaId, what: string): AppRunError {
+  return new AppRunError(
+    403,
+    `This server may not read the ${what} at ${id.id}, because it is private. Only private members of its space can use it, and an agent there needs access to the whole space (its People tab).`,
+  )
+}
+
+/**
+ * Whether `account` is a private member of the space: its own key, or a WRITER of the whole space.
+ * A grant on one path, or a session key's AGENT grant, does not open a private space.
+ */
+export async function isPrivateMember(client: SeedClient, spaceUid: string, account: string): Promise<boolean> {
+  if (spaceUid === account) return true
+  const targetId = unpackHmId(`hm://${spaceUid}`)
+  if (!targetId) return false
+  const listed = await client.request('ListCapabilities', {targetId}).catch(() => null)
+  return !!listed?.capabilities.some(
+    (cap) =>
+      cap.delegate === account &&
+      cap.role === 'WRITER' &&
+      (!cap.account || cap.account === spaceUid) &&
+      (!cap.path || cap.path === '/') &&
+      !cap.noRecursive &&
+      !cap.isExact,
+  )
+}
+
 /** A document with the address it was read from. */
 type LoadedDocument = {id: UnpackedHypermediaId; document: HMDocument}
 
@@ -181,7 +209,16 @@ async function loadDocumentAt(
   followMoves: boolean,
 ): Promise<LoadedDocument> {
   let at = id
-  let resource = await client.request('Resource', at).catch(() => null)
+  // A refused read is not a missing document: say so, or the reader looks for the wrong problem.
+  const read = async () => {
+    const answer = await client.request('Resource', at).catch((error) => {
+      if (isReadDenied(error)) throw readDenied(at, what)
+      return null
+    })
+    if (isReadDenied(answer)) throw readDenied(at, what)
+    return answer
+  }
+  let resource = await read()
   if (followMoves && resource?.type === 'redirect') {
     const followed = await followRedirects(client, at).catch((cause) => {
       throw new AppRunError(404, `No ${what} at ${id.id}: ${cause instanceof Error ? cause.message : String(cause)}`)
@@ -192,7 +229,7 @@ async function loadDocumentAt(
   // This server's node may simply not hold the document yet: it was published through another
   // node (the author's desktop, another site). Ask the node to find it before saying it is not there.
   if (resource?.type !== 'document' && (await discoverDocument(client, at))) {
-    resource = await client.request('Resource', at).catch(() => null)
+    resource = await read()
   }
   const moved = at.id === id.id ? '' : ` (${id.id} moved there)`
   if (resource?.type !== 'document') throw new AppRunError(404, `No ${what} at ${at.id}${moved}`)

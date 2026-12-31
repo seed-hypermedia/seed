@@ -293,7 +293,7 @@ export function createRunningAppsHandlers(svc: apisvc.Service) {
   }
   const hmId = (space: string, path: string[]) => `hm://${space}/${path.join('/')}`
   return {
-    list: () => json({apps: svc.listRunningApps()}),
+    list: async () => json({apps: await svc.listRunningApps()}),
     read: async (req: Request) => {
       const doc = target(req)
       if (!doc) return json({error: 'Not found'}, 404)

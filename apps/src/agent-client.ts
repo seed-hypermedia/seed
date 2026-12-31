@@ -1,8 +1,19 @@
-import {createSeedClient} from '@seed-hypermedia/client'
+import {createSeedClient, SeedClientError} from '@seed-hypermedia/client'
 import type {Signer} from '@seed-hypermedia/client/blobs'
 import {daemonAuthRequest} from '@shm/shared/daemon-auth'
 
 type Session = {cookie: string; expires: number}
+
+/** Whether the HM server refused a read, which it says as an HTTP status or as an error resource. */
+export function isReadDenied(answer: unknown): boolean {
+  if (answer instanceof SeedClientError) return answer.status === 401 || answer.status === 403
+  const resource = answer as {type?: unknown; message?: unknown} | null | undefined
+  return (
+    resource?.type === 'error' &&
+    typeof resource.message === 'string' &&
+    /permission.denied|unauthenticated|access to private documents/i.test(resource.message)
+  )
+}
 
 /** A cookie jar for one signing identity on the administrator-configured HM server.
  * Never forward a session to a redirect target, a document's site or a tool-supplied URL. */
