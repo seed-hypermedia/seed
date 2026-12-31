@@ -62,6 +62,15 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// File roots that clients sent under raw CIDs were stored as raw blocks, so
+	// nothing knew they link to chunks, and the upgrade to areas left those
+	// chunks out: the root was served and the file wasn't. The blob index
+	// corrects them once, after any pending reindex. It needs no reindex of its
+	// own, so embeddings stay.
+	{Version: "2026-12-31.105030", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return SetKV(context.Background(), conn, FileCodecRepairKey, "pending", true)
+	}},
+
 	// Rebuild account delegations separately from space membership and
 	// re-evaluate claims authorized through the old graph.
 	{Version: "2026-12-22.145545", Run: func(_ *Store, conn *sqlite.Conn) error {
@@ -1124,6 +1133,10 @@ func init() {
 	// but for humans it's easier to write them the other way around, to prevent having to scroll the list to the bottom when it grows.
 	slices.Reverse(migrations)
 }
+
+// FileCodecRepairKey is the kv key that asks the blob index to correct, once,
+// the file roots stored as raw blocks. The index deletes it when it's done.
+const FileCodecRepairKey = "file_codec_repair"
 
 // PlacementsUpgradeKey is the kv key that asks the next reindex to work out
 // blob placements from the signed data, once, as the upgrade to areas did.

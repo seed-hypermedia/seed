@@ -5,7 +5,6 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {serialize} from 'superjson'
 import {unpackHmId} from '@seed-hypermedia/client'
-import {CID} from 'multiformats/cid'
 import * as apisvc from '@/api-service'
 import {
   executeCallVerb,
@@ -418,11 +417,8 @@ describe('write verb', () => {
       expect(bytes).toBeLessThanOrEqual(apisvc.PUBLISH_BLOBS_BATCH_BYTES)
       for (const blob of blobs) seenCids.add(blob.cid)
     }
-    // Every chunk arrived exactly once across the batches, the root included. The blockstore hands
-    // the root back under a raw-codec CID while the returned root is dag-pb; both name the same
-    // block, so match on the multihash.
-    const multihashHex = (cid: string) => Buffer.from(CID.parse(cid).multihash.bytes).toString('hex')
-    expect(Array.from(seenCids, multihashHex)).toContain(multihashHex(String(result.cid)))
+    // Every chunk arrived exactly once across the batches, and the root under the CID the verb returns.
+    expect(Array.from(seenCids)).toContain(String(result.cid))
     expect(seenCids.size).toBe(
       publishBodies.reduce((n, body) => n + cborDecode<{blobs: unknown[]}>(body).blobs.length, 0),
     )

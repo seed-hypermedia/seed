@@ -35,7 +35,8 @@ const (
 	OriginReceived Origin = "received"
 	// OriginFetched is a pull from a peer.
 	OriginFetched Origin = "fetched"
-	// OriginLegacy is a placement the upgrade to areas worked out.
+	// OriginLegacy is a placement the upgrade to areas worked out, or the
+	// repair of the files it missed. See maybeRepairFileCodecs.
 	OriginLegacy Origin = "legacy"
 	// OriginCopy is a copy of a public claim in another public area it
 	// concerns, placed when the claim applies.

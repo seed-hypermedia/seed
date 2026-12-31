@@ -356,9 +356,17 @@ func (idx *Index) MaybeReindex(ctx context.Context) error {
 	}
 
 	if res != "" {
+		if err := idx.maybeRepairFileCodecs(conn); err != nil {
+			return err
+		}
+
 		idx.reindexing.state.Store(int32(ReindexStateNotNeeded)) //nolint:gosec
 		return nil
 	}
 
-	return idx.reindex(conn)
+	if err := idx.reindex(conn); err != nil {
+		return err
+	}
+
+	return idx.maybeRepairFileCodecs(conn)
 }
