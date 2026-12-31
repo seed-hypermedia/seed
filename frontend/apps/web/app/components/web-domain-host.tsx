@@ -66,7 +66,7 @@ export function WebDomainHost() {
               <Suspense
                 fallback={
                   <>
-                    <DialogTitle>Web Domain</DialogTitle>
+                    <DialogTitle>URL address</DialogTitle>
                     <Spinner />
                   </>
                 }

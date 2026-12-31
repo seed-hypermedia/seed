@@ -44,7 +44,7 @@ const SITE_SETTINGS_TAB_CONFIG: SiteSettingsTabConfig[] = [
   {key: 'general', icon: MonitorCog, label: 'General'},
   {key: 'identity', icon: ImageIcon, label: 'Identity'},
   {key: 'navigation', icon: NavigationIcon, label: 'Navigation'},
-  {key: 'web-domain', icon: Globe, label: 'Web Domain'},
+  {key: 'web-domain', icon: Globe, label: 'URL address'},
   {key: 'members', icon: Users, label: 'Members'},
 ]
 

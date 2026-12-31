@@ -8,7 +8,12 @@ const mockState = vi.hoisted(() => ({
   siteUrl: undefined as string | undefined,
   role: 'owner' as string | undefined,
   isPrivate: false,
-  pendingDomains: [] as Array<{siteUid: string; hostname: string}>,
+  loggedIn: true,
+  domainStatus: undefined as string | undefined,
+  pendingDomains: [] as Array<{id?: string; siteUid: string; hostname: string; status?: string}>,
+  logout: vi.fn(),
+  cancelDomain: vi.fn(),
+  cancelError: null as Error | null,
   openPublish: vi.fn(),
   publishDialogMounts: 0,
 }))
@@ -37,9 +42,22 @@ vi.mock('@/components/hosted-site-settings', () => ({HostedSiteSettings: () => n
 
 vi.mock('@/models/host', () => ({
   useHostSession: () => ({
-    loggedIn: true,
+    loggedIn: mockState.loggedIn,
+    isSessionLoaded: true,
+    hostInfo: {data: {hostDomain: 'hyper.media'}},
     pendingDomains: mockState.pendingDomains,
-    sites: {data: [{url: 'https://myspace.hyper.media', activeConfig: {registeredAccountUid: 'z6MkTestAccount'}}]},
+    email: 'alice@example.com',
+    logout: mockState.logout,
+    cancelPendingDomain: {mutate: mockState.cancelDomain, isLoading: false, error: mockState.cancelError},
+    sites: {
+      data: [
+        {
+          url: 'https://myspace.hyper.media',
+          activeConfig: {registeredAccountUid: 'z6MkTestAccount'},
+          domainDetails: [{hostname: 'example.com', status: mockState.domainStatus}],
+        },
+      ],
+    },
   }),
 }))
 
@@ -93,7 +111,12 @@ describe('WebDomainSettings', () => {
     mockState.siteUrl = undefined
     mockState.role = 'owner'
     mockState.isPrivate = false
+    mockState.loggedIn = true
+    mockState.domainStatus = 'Active'
     mockState.pendingDomains = []
+    mockState.cancelError = null
+    mockState.logout.mockReset()
+    mockState.cancelDomain.mockReset()
     mockState.openPublish.mockReset()
     mockState.publishDialogMounts = 0
   })
@@ -105,12 +128,14 @@ describe('WebDomainSettings', () => {
     container.remove()
   })
 
-  it('offers to publish a space that has no web domain', () => {
+  it('offers a free address or an own domain to a space that has no address', () => {
     render()
 
-    expect(container.textContent).not.toContain('Change Web Address')
-    click('Publish to Web Domain')
-    expect(mockState.openPublish).toHaveBeenCalledWith({id: siteId})
+    expect(container.textContent).not.toContain('Change Address')
+    click('Get hyper.media URL')
+    expect(mockState.openPublish).toHaveBeenLastCalledWith({id: siteId, step: 'seed-host-subdomain'})
+    click('Connect domain')
+    expect(mockState.openPublish).toHaveBeenLastCalledWith({id: siteId, step: 'custom-domain'})
   })
 
   it('keeps the publish dialog mounted when publishing sets the site URL', () => {
@@ -130,23 +155,24 @@ describe('WebDomainSettings', () => {
     mockState.isPrivate = true
     render()
     expect(container.textContent).toContain('space stays private')
-    click('Publish to Web Domain')
+    click('Get hyper.media URL')
   })
 
-  it('changes the domain of a published space', () => {
+  it('changes the address of a published space, but never removes it', () => {
     mockState.siteUrl = 'https://myspace.hyper.media'
     render()
 
     expect(container.textContent).toContain('myspace.hyper.media')
-    expect(container.textContent).not.toContain('Publish to Web Domain')
-    click('Change Web Address')
+    expect(container.textContent).not.toContain('Get hyper.media URL')
+    expect(container.textContent).not.toContain('Disconnect')
+    click('Change Address')
     expect(mockState.openPublish).toHaveBeenCalledWith({id: siteId})
   })
 
   it('offers a custom domain only for a space on the free subdomain', () => {
     mockState.siteUrl = 'https://myspace.hyper.media'
     render()
-    click('Publish Custom Domain')
+    click('Connect your own domain')
     expect(mockState.openPublish).toHaveBeenCalledWith({id: siteId, step: 'seed-host-custom-domain'})
     act(() => {
       root.unmount()
@@ -155,8 +181,75 @@ describe('WebDomainSettings', () => {
 
     mockState.siteUrl = 'https://example.com'
     render()
-    expect(container.textContent).not.toContain('Publish Custom Domain')
-    expect(container.textContent).toContain('Change Web Address')
+    expect(container.textContent).not.toContain('Connect your own domain')
+    expect(container.textContent).toContain('Change Address')
+  })
+
+  it('offers a custom domain for a free address before signing in to hosting', () => {
+    mockState.loggedIn = false
+    mockState.siteUrl = 'https://myspace.hyper.media'
+    render()
+
+    expect(container.textContent).toContain('Hypermedia domain')
+    expect(container.textContent).toContain('Connect your own domain')
+  })
+
+  it('says a custom domain is connected only when the hosting service reports it active', () => {
+    mockState.siteUrl = 'https://example.com'
+    render()
+    expect(container.textContent).toContain('Connected')
+
+    mockState.domainStatus = 'Error'
+    act(() => {
+      root.render(<WebDomainSettings siteId={siteId} />)
+    })
+    expect(container.textContent).toContain('Custom domain')
+    expect(container.textContent).not.toContain('Connected')
+  })
+
+  it('shows the DNS steps of a domain that is still being set up', () => {
+    mockState.siteUrl = 'https://myspace.hyper.media'
+    mockState.pendingDomains = [{siteUid: 'z6MkTestAccount', hostname: 'example.com', status: 'waiting-dns'}]
+    render()
+
+    expect(container.textContent).toContain('Not connected')
+    expect(container.textContent).toContain('At your DNS provider')
+    expect(container.textContent).not.toContain('Connect your own domain')
+  })
+
+  it('cancels a domain setup and says when that failed', () => {
+    mockState.siteUrl = 'https://myspace.hyper.media'
+    mockState.pendingDomains = [{id: 'd1', siteUid: 'z6MkTestAccount', hostname: 'example.com', status: 'waiting-dns'}]
+    mockState.cancelError = new Error('Hosting request failed (500)')
+    render()
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Hosting request failed (500)')
+    click('Cancel Domain Setup')
+    expect(mockState.cancelDomain).toHaveBeenCalledWith('d1')
+  })
+
+  it('can still cancel a domain setup of a space whose Profile names no address', () => {
+    mockState.pendingDomains = [{id: 'd1', siteUid: 'z6MkTestAccount', hostname: 'example.com', status: 'waiting-dns'}]
+    render()
+    expect(container.textContent).toContain('Get hyper.media URL')
+    click('Cancel Domain Setup')
+    expect(mockState.cancelDomain).toHaveBeenCalledWith('d1')
+  })
+
+  it('logs out of hosting, but not while a domain is being set up', () => {
+    mockState.siteUrl = 'https://myspace.hyper.media'
+    render()
+    expect(container.textContent).toContain('Seed Hosting: alice@example.com')
+    click('Log out of Hosting')
+    expect(mockState.logout).toHaveBeenCalledOnce()
+
+    mockState.pendingDomains = [{id: 'd1', siteUid: 'z6MkOtherSpace', hostname: 'example.com', status: 'waiting-dns'}]
+    act(() => {
+      root.render(<WebDomainSettings siteId={siteId} />)
+    })
+    const logout = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Log out of Hosting')
+    expect(logout!.disabled).toBe(true)
+    expect(container.textContent).toContain('first finish or cancel the setup of example.com')
   })
 
   it.each(['writer', undefined])('shows no actions to non-owners (%s)', (role) => {

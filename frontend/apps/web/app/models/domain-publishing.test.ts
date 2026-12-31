@@ -17,12 +17,15 @@ beforeEach(() => {
   state.saved = undefined
 })
 
-it('preserves the selected space and hosting step through serialized auth state, once', async () => {
-  const request = {id: hmId('owner'), requesterUid: 'owner', view: 'hosting', step: 'seed-host-custom-domain'} as const
-  await saveWebDomainReturn(request)
-  expect(await takeWebDomainReturn('owner')).toEqual(request)
-  expect(await takeWebDomainReturn('owner')).toBeNull()
-})
+it.each(['seed-host-subdomain', 'custom-domain', 'seed-host-custom-domain'] as const)(
+  'preserves the selected space and the %s step through serialized auth state, once',
+  async (step) => {
+    const request = {id: hmId('owner'), requesterUid: 'owner', view: 'hosting', step} as const
+    await saveWebDomainReturn(request)
+    expect(await takeWebDomainReturn('owner')).toEqual(request)
+    expect(await takeWebDomainReturn('owner')).toBeNull()
+  },
+)
 
 it('clears a saved workflow when another sign-in starts without hosting context', async () => {
   await saveWebDomainReturn({id: hmId('owner'), requesterUid: 'owner', view: 'settings'})

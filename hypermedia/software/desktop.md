@@ -144,7 +144,7 @@ A link to a site's `/hm/create-site` page opens the app's own **Create a space**
 
 ## Publishing to a domain
 
-After you first publish a new [space](../protocol/spaces.md) in public, the app offers to publish it to a web domain. The space settings also have a **Web Domain** page. The [web app](./web.md) has the same flow, and one page describes it: [Publishing a space to a domain](../operate/publishing-to-a-domain.md).
+After you first publish a new [space](../protocol/spaces.md) in public, the app offers to publish it to a web domain. The space settings also have a **URL address** page. The [web app](./web.md) has the same flow, and one page describes it: [Publishing a space to a domain](../operate/publishing-to-a-domain.md).
 
 # See also <!-- id:CVQjdOA9 -->
 

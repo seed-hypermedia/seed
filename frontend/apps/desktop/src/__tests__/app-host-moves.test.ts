@@ -200,3 +200,41 @@ describe('hosting logout', () => {
     expect((await host.get()).sessionToken).toBeNull()
   })
 })
+
+describe('domain setup', () => {
+  const domain = {
+    id: 'domain',
+    hostname: 'custom.example',
+    siteUid: 'space',
+    status: 'waiting-dns',
+    currentSiteUrl: 'https://space.hyper.media',
+  }
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    dns.publish.mockReset()
+    dns.request.mockResolvedValue({type: 'account', id: {uid: 'space'}, metadata: {siteUrl: domain.currentSiteUrl}})
+    store.data = {
+      'Host-v001': {email: 'a@example.com', sessionToken: 'token', pendingSessionToken: null, pendingDomains: [domain]},
+    }
+  })
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['publishes the space to a domain that became active', false, 1],
+    ['does not publish to a domain canceled while its status was loading', true, 0],
+  ])('%s', async (_name, cancel, published) => {
+    let finish!: (value: unknown) => void
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve))))
+    const host = await caller()
+    const current = await host.get()
+    if (cancel) await host.set({...current, pendingDomains: [], expectedAuthVersion: current.authVersion})
+    finish({ok: true, json: async () => ({status: 'Active'})})
+    await vi.advanceTimersByTimeAsync(10)
+    expect(dns.publish).toHaveBeenCalledTimes(published)
+  })
+})

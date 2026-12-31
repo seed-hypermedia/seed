@@ -12,6 +12,8 @@ import {
   PublishError,
   PublishStep,
   PublishSiteFlow,
+  DNSInstructions,
+  getDomainRecord,
 } from '../publish-site'
 const actions = vi.hoisted(() => ({open: vi.fn(), copy: vi.fn()}))
 vi.mock('@shm/shared', () => ({
@@ -245,4 +247,52 @@ it('keeps free and custom managed-hosting intent distinct', () => {
   click('Custom domain')
   click('Hosting by Seed Hypermedia')
   expect(document.body.textContent).toContain('Hosted custom')
+})
+
+it.each([
+  ['seed-host-subdomain', 'Hosting step'],
+  ['custom-domain', 'How would you like to host the space?'],
+] as const)('opens at %s and goes back to the caller that offered the choice', (initialStep, text) => {
+  const close = vi.fn()
+  render(
+    <PublishSiteFlow
+      hostDomain="example.test"
+      documentTitle="My Space"
+      initialStep={initialStep}
+      onClose={close}
+      onOpenSetupGuide={vi.fn()}
+      onRegister={vi.fn()}
+      renderHosting={({onBack}) => (
+        <PublishStep title="Hosting step" onBack={onBack}>
+          <p>Form</p>
+        </PublishStep>
+      )}
+    />,
+  )
+  expect(document.body.textContent).toContain(text)
+  click('Back')
+  expect(close).toHaveBeenCalledOnce()
+  expect(document.body.textContent).not.toContain('Where should this space be available?')
+})
+
+it.each([
+  ['docs.example.com', 'CNAME', 'docs'],
+  ['a.b.example.com', 'CNAME', 'a.b'],
+  ['example.com', 'ALIAS', '@'],
+  ['example.co.uk', 'ALIAS', '@'],
+  ['docs.example.co.uk', 'CNAME', 'docs'],
+  ['docs.example.io', 'CNAME', 'docs'],
+])('gives %s a %s record named %s', (hostname, type, name) => {
+  expect(getDomainRecord(hostname, 'https://notes.hyper.media/')).toEqual({type, name, value: 'notes.hyper.media'})
+})
+
+it('shows the DNS record and copies its value', () => {
+  actions.copy.mockResolvedValue('notes.hyper.media')
+  render(<DNSInstructions hostname="docs.example.com" siteUrl="https://notes.hyper.media" />)
+  const cells = [...document.querySelectorAll('td')].map((cell) => cell.textContent)
+  expect(cells.slice(0, 3)).toEqual(['CNAME', 'docs', 'notes.hyper.media'])
+  // The guess can be wrong, so the rule stays visible.
+  expect(document.body.textContent).toContain('ALIAS/ANAME option for a root domain')
+  click('Copy record value')
+  expect(actions.copy).toHaveBeenCalledWith('notes.hyper.media')
 })

@@ -23,6 +23,7 @@ import {
   PublishStep,
   PublishDomainStatus,
   publishDialogClassName,
+  type PublishSiteStep,
 } from '@shm/ui/publish-site'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText, Text} from '@shm/ui/text'
@@ -46,7 +47,7 @@ export function PublishSiteDialog({
   onClose,
   setDialogCloseProtection,
 }: {
-  input: {id: UnpackedHypermediaId; step?: 'seed-host-custom-domain' | 'seed-host-subdomain'}
+  input: {id: UnpackedHypermediaId; step?: PublishSiteStep}
   onClose: () => void
   setDialogCloseProtection?: (value: {preventClose: boolean; showCloseButton: boolean}) => void
 }) {
@@ -466,7 +467,7 @@ function SeedHostRegisterCustomDomain({
   id: UnpackedHypermediaId
   onClose: () => void
 }) {
-  const {createDomain} = useHostSession()
+  const {createDomain, loggedIn, isSessionLoaded} = useHostSession()
   const {
     control,
     handleSubmit,
@@ -530,6 +531,8 @@ function SeedHostRegisterCustomDomain({
   if (localPendingDomain && siteUrl === `https://${localPendingDomain.hostname}`) {
     return <SeedHostDomainPublished host={localPendingDomain.hostname} onClose={onClose} id={id} />
   }
+  // Connecting a domain needs a hosting session; without one the request below can only fail.
+  if (isSessionLoaded && !loggedIn) return <SeedHostLogin onAuthenticated={() => {}} onBack={onBack ?? onClose} />
   return (
     <PublishStep
       title={localPendingDomain ? `Setting up ${localPendingDomain.hostname}` : 'Set Up Custom Domain'}

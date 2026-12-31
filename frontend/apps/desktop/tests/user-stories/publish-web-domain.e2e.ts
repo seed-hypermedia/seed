@@ -127,11 +127,20 @@ test('publishing to a free subdomain ends on the success step', async ({story}) 
     await openWebDomainSettings(win)
 
     await beat(win)
-    await win.getByRole('button', {name: /Publish to Web Domain|Change Web Address/}).click()
+    // A previous run on the same appdata leaves the space published. Its address can be changed, not removed.
+    const change = win.getByRole('button', {name: 'Change Address', exact: true})
+    if (await appears(change, 2000)) {
+      await change.click()
+      await beat(win)
+      await win
+        .getByRole('dialog')
+        .getByRole('button', {name: /Free hyper\.media domain/})
+        .click()
+    } else {
+      // The card goes straight to the free address, without asking for the kind of domain again.
+      await win.getByRole('button', {name: 'Get hyper.media URL'}).click()
+    }
     const dialog = win.getByRole('dialog')
-    await expect(dialog.getByText('Publish to the Web', {exact: true})).toBeVisible()
-    await beat(win)
-    await dialog.getByRole('button', {name: /Free hyper\.media domain/}).click()
 
     const subdomain = dialog.getByPlaceholder('my-space-name')
     const email = dialog.getByPlaceholder('me@email.com')
@@ -150,13 +159,13 @@ test('publishing to a free subdomain ends on the success step', async ({story}) 
     await dialog.getByRole('button', {name: 'Publish Space'}).click()
 
     // The page behind the dialog has switched to its published view, so publishing worked...
-    await expect(win.getByText('Published at')).toBeVisible({timeout: 30_000})
+    await expect(win.getByRole('button', {name: 'Change Address', exact: true})).toBeVisible({timeout: 30_000})
     await win.waitForTimeout(1000)
     await beat(win)
     await beat(win)
     await shot('publish-web-domain-result')
     // ...and the same dialog goes on to tell the user so.
-    await expect(dialog.getByText('Publish to the Web', {exact: true})).toBeHidden({timeout: 1000})
+    await expect(subdomain).toBeHidden({timeout: 1000})
     await expect(dialog.getByText('Published to the Web!')).toBeVisible({timeout: 1000})
   } finally {
     await new Promise((resolve) => host.close(resolve))
@@ -172,8 +181,10 @@ async function daemonPeerId() {
 async function openWebDomainSettings(win: Page) {
   await win.getByRole('button', {name: 'Account menu'}).click()
   await win.getByRole('menuitem', {name: 'Space settings'}).click()
-  await win.getByText('Web Domain', {exact: true}).first().click()
+  await win.getByText('URL address', {exact: true}).first().click()
   await expect(
-    win.getByRole('button', {name: 'Publish to Web Domain'}).or(win.getByRole('button', {name: 'Change Web Address'})),
+    win
+      .getByRole('button', {name: 'Get hyper.media URL'})
+      .or(win.getByRole('button', {name: 'Change Address', exact: true})),
   ).toBeVisible()
 }

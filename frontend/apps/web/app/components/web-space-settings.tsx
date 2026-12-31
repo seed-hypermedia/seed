@@ -25,7 +25,7 @@ const SETTINGS_SECTIONS = [
   {key: 'general', label: 'General', icon: MonitorCog},
   {key: 'identity', label: 'Identity', icon: ImageIcon},
   {key: 'navigation', label: 'Navigation', icon: NavigationIcon},
-  {key: 'web-domain', label: 'Web Domain', icon: Globe},
+  {key: 'web-domain', label: 'URL address', icon: Globe},
 ] as const
 
 /** Full-page browser settings use the desktop master/detail layout and owner delegation. */

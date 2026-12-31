@@ -200,11 +200,41 @@ describe('browser hosting workflows', () => {
     expect(container.textContent).toContain('Publish')
     expect(container.querySelector('button')).not.toBeNull()
   })
+  it('offers a free address or a connected domain to a space with no address', async () => {
+    state.account.data.metadata = {}
+    render(<WebDomainSettings siteId={id} />)
+    expect(container.textContent).toContain('yourname.seed.host')
+    expect(container.textContent).not.toContain('Disconnect')
+    await click('Get seed.host URL')
+    expect(container.textContent).toContain('Choose Your Subdomain')
+  })
+  it('keeps self-hosting available when connecting a domain to a space with no address', async () => {
+    state.account.data.metadata = {}
+    render(<WebDomainSettings siteId={id} />)
+    await click('Connect domain')
+    expect(container.textContent).toContain('Self Host on Your Own Server')
+  })
+  it('offers a custom domain for a free address before signing in to hosting', () => {
+    state.host.loggedIn = false
+    render(<WebDomainSettings siteId={id} />)
+    expect(container.textContent).toContain('Hypermedia domain')
+    expect(container.textContent).toContain('Connect your own domain')
+  })
+  it.each([
+    ['Active', true],
+    ['Error', false],
+  ])('shows a %s custom domain as connected: %s', (status, connected) => {
+    state.account.data.metadata.siteUrl = 'https://www.example.com'
+    state.host.sites.data[0].customDomains = ['www.example.com']
+    state.host.sites.data[0].domainDetails = [{id: 'domain-id', hostname: 'www.example.com', status}]
+    render(<WebDomainSettings siteId={id} />)
+    expect(container.textContent?.includes('Connected')).toBe(connected)
+  })
   it('waits for the browser identity before deciding ownership', () => {
     state.identity = null
     state.identityLoaded = false
     render(<WebDomainSettings siteId={id} />)
-    expect(container.textContent).toContain('Loading web domain')
+    expect(container.textContent).toContain('Loading URL address')
     expect(container.textContent).not.toContain('Sign in as the space owner')
     render(<WebHostingDialog input={{id}} onClose={vi.fn()} />)
     expect(container.textContent).toContain('Loading hosting settings')
@@ -287,7 +317,7 @@ describe('browser hosting workflows', () => {
     render(<WebDomainSettings siteId={id} />)
     expect(container.textContent).not.toContain('Rename Seed Subdomain')
     expect(container.textContent).not.toContain('Transfer Hosting')
-    expect(container.textContent).not.toContain('Publish Custom Domain')
+    expect(container.textContent).not.toContain('Connect your own domain')
   })
   it('accepts four-digit email codes, resends, and returns to the email form', async () => {
     state.host.loggedIn = false
@@ -332,6 +362,7 @@ describe('browser hosting workflows', () => {
     render(<WebDomainSettings siteId={id} />)
     expect(container.textContent).toContain('At your DNS provider')
     expect(container.textContent).toContain('www.example.com')
+    expect(container.textContent).not.toContain('Open Domain Setup')
     await click('Cancel Domain Setup')
     expect(state.host.cancelPendingDomain.mutateAsync).toHaveBeenCalledWith('domain')
   })
@@ -413,7 +444,7 @@ describe('hosting recovery after reopening', () => {
     state.account.data.metadata.siteUrl = 'https://existing.example.com'
     state.host.sites.data[0].customDomains = ['existing.example.com']
     render(<WebDomainSettings siteId={id} />)
-    expect(container.textContent).toContain('Publish Custom Domain')
+    expect(container.textContent).toContain('Connect another domain')
     expect(container.textContent).toContain('Rename Seed Subdomain')
   })
   it('shows the domain publication error and retries without creating a new domain', async () => {
@@ -464,8 +495,10 @@ describe('hosting navigation and polling errors', () => {
       },
     ]
     render(<WebHostingDialog input={{id, step: 'seed-host-custom-domain'}} onClose={vi.fn()} />)
-    expect([...container.querySelectorAll('strong')].map((element) => element.textContent)).toEqual([
-      'next.example.com',
+    expect(container.textContent).toContain('add this record for next.example.com')
+    expect([...container.querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent)).toEqual([
+      'CNAME',
+      'next',
       'old.seed.host',
     ])
   })
@@ -680,7 +713,7 @@ it('uses the email fallback without a Vault redirect loop when no proof is avail
 
 it('offers registration to change the published address', async () => {
   render(<WebDomainSettings siteId={id} />)
-  await click('Change Web Address')
+  await click('Change Address')
   await click('Custom domain')
   await click('Paste a Hosting Setup URL')
   await input('Space Setup URL', 'https://existing.example')
@@ -694,7 +727,7 @@ it('offers registration for a private space without requiring a public home', ()
   state.resource.data = {type: 'not-found'}
   render(<WebDomainSettings siteId={id} />)
   expect(container.textContent).toContain('space stays private')
-  expect(container.textContent).toContain('Publish to Web Domain')
+  expect(container.textContent).toContain('Get seed.host URL')
 })
 
 it.each(['Team', undefined])('sets up a private server without a home, with Profile name %s', async (name) => {
@@ -790,7 +823,7 @@ describe('durable custom-domain page', () => {
     render(<div />)
     render(<WebDomainSetupPage siteId={id} hostname="www.example.com" />)
     expect(container.textContent).toContain('Waiting for DNS')
-    await click('Back to Web Domain Settings')
+    await click('Back to URL address')
     expect(state.navigate).toHaveBeenCalledWith({key: 'site-settings', id, tab: 'web-domain'})
   })
   it('restores Ready from the owned server domain after the pending record has been removed', () => {

@@ -170,7 +170,7 @@ describe('web space settings', () => {
       'General',
       'Identity',
       'Navigation',
-      'Web Domain',
+      'URL address',
     ])
     expect(container.querySelector('nav [aria-current="page"]')?.textContent).toBe('General')
   })
@@ -269,7 +269,7 @@ describe('web space settings', () => {
   })
   it('connects its domain tab to the existing owned-space hosting controls', async () => {
     render()
-    await tab('Web Domain')
+    await tab('URL address')
     expect(container.textContent).toContain('Hosting controls for owner')
   })
   it.each([
