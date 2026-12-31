@@ -913,6 +913,7 @@
       "fields": {
         "_": "\"ListAgentToolsResponse\"",
         "agentId": "string",
+        "publishContract?": "{description: string; input: Record<string, unknown>; output?: Record<string, unknown>}",
         "tools": "AgentToolInfo[]"
       }
     },
