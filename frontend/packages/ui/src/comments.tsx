@@ -37,7 +37,7 @@ import {
 } from '@shm/shared/models/comments'
 import {useAccount, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
-import {CommentContentContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
+import {CommentContentContext, CommentTargetContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
@@ -1042,18 +1042,20 @@ export function CommentContent({
   if (!Viewer) return null
 
   return (
-    <Viewer
-      blocks={zoomedContent}
-      resourceId={focusedId}
-      resourceKind="comment"
-      focusBlockId={selection?.blockId}
-      blockRange={selection?.blockRange}
-      commentStyle
-      textUnit={textUnit}
-      layoutUnit={layoutUnit}
-      onCopyBlockLink={onCopyBlockLink}
-      onCopyFragmentLink={onCopyFragmentLink}
-    />
+    <CommentTargetContext.Provider value={targetDocId ?? null}>
+      <Viewer
+        blocks={zoomedContent}
+        resourceId={focusedId}
+        resourceKind="comment"
+        focusBlockId={selection?.blockId}
+        blockRange={selection?.blockRange}
+        commentStyle
+        textUnit={textUnit}
+        layoutUnit={layoutUnit}
+        onCopyBlockLink={onCopyBlockLink}
+        onCopyFragmentLink={onCopyFragmentLink}
+      />
+    </CommentTargetContext.Provider>
   )
 }
 

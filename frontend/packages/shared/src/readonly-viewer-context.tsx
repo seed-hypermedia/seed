@@ -43,3 +43,6 @@ export function useReadOnlyViewer(): ReadOnlyViewerComponent | undefined {
 
 /** Identifies the immediate comment body or composer for compact embed presentation. */
 export const CommentContentContext = createContext(false)
+
+/** Document targeted by the immediate comment body; embeds of its blocks render as the comment's target link. */
+export const CommentTargetContext = createContext<UnpackedHypermediaId | null>(null)

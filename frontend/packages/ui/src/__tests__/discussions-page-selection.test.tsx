@@ -54,7 +54,8 @@ vi.mock('@shm/shared/models/entity', () => ({
 vi.mock('@shm/shared/document-actions-context', () => ({
   useDocumentActions: () => ({isPinned: () => false}),
 }))
-vi.mock('@shm/shared/readonly-viewer-context', () => ({
+vi.mock('@shm/shared/readonly-viewer-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@shm/shared/readonly-viewer-context')>()),
   useReadOnlyViewer:
     () =>
     ({blocks}: any) => <p>{blocks.map((node: any) => node.block.text).join('')}</p>,
