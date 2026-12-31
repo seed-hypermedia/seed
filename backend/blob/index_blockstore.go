@@ -19,6 +19,8 @@ import (
 	"github.com/ipfs/go-cid"
 	format "github.com/ipfs/go-ipld-format"
 	"github.com/multiformats/go-multicodec"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Put adds a block to the blockstore. It's PutMany with a single block, so a
@@ -74,6 +76,12 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 	// per-tx overhead, and no contention to starve. Other PutMany callers (publish,
 	// device-link, push) pass only a handful of blobs, so they're unaffected.
 	const batchSize = 100
+
+	var claim *newDocumentClaim
+
+	if send != nil {
+		claim = send.claim
+	}
 
 	fromNetwork := networkOrigin(ctx)
 	// Raw media never reaches the indexer, so it can't learn its space the way
@@ -133,6 +141,17 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 			opts.Kinds = &kinds
 		}
 		err = sqlitex.WithTx(conn, func() error {
+			if claim != nil {
+				occupied, exact, err := claim.state(conn)
+				if err != nil || exact {
+					return err // Exact signed replay is a no-op, even after a later edit.
+				}
+
+				if occupied {
+					return status.Error(codes.AlreadyExists, "document address is already occupied")
+				}
+			}
+
 			// Every blob is stored and placed before any is indexed, so claims
 			// see the placements of the history and files sent with them.
 			ids := make([]int64, len(batch))
@@ -241,7 +260,29 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				}
 			}
 
-			return wc.flush(opts, conn, idx.bs, idx.log)
+			if err := wc.flush(opts, conn, idx.bs, idx.log); err != nil {
+				return err
+			}
+
+			if claim != nil {
+				occupied, exact, err := claim.state(conn)
+				if err != nil {
+					return err
+				}
+
+				// The normal indexer can stash an unauthorized or incomplete Ref
+				// without returning an error. A create must not acknowledge that.
+				if !exact {
+					return status.Error(codes.FailedPrecondition, "signed document Ref was not indexed")
+				}
+
+				// The incoming change might also have unstashed a competing Ref.
+				if occupied {
+					return status.Error(codes.AlreadyExists, "document address is already occupied")
+				}
+			}
+
+			return nil
 		})
 		release()
 		if err != nil {
