@@ -23,6 +23,6 @@ describe('a schema that cannot be fetched says why', () => {
   it('for a type document whose schemaDefinition cannot be fetched', async () => {
     await expect(
       loadSchemaRef(notPublic, 'hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/types/contact'),
-    ).rejects.toThrow(/schema blob that .* points at could not be fetched .*is not public/)
+    ).rejects.toThrow(/Could not load the schema from .*is not public/)
   })
 })
