@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {createActor, waitFor} from 'xstate'
 import {
   cleanupJobId,
@@ -331,6 +331,41 @@ describe('published parent reconciliation checkpoints', () => {
     expect(next.state).toBe('done')
     expect(calls).toEqual(['read', 'rebase'])
   })
+  it('retains a collision-free Card id if publication succeeded before the job could verify it', async () => {
+    let published = false
+    const findTemporaryCard = vi.fn(async () => 'saved-paragraph')
+    const effects = {
+      now: () => 1000,
+      loadParentDraft: async () => null,
+      cleanupParentDraft: async () => [],
+      loadParentDocument: async () => ({version: published ? 'new' : 'base'}),
+      findTemporaryCard,
+      planPublishedParent: () =>
+        published
+          ? {changes: [], removedBlockIds: []}
+          : {
+              changes: [{}],
+              removedBlockIds: [],
+              cardBlockId: 'fresh-card',
+              targetLink: 'hm://alice/parent/child',
+            },
+      publishParentUpdate: async () => {
+        published = true
+        throw new Error('Lost response after publication')
+      },
+      reconcileParentDraft: vi.fn(async () => {}),
+      invalidateParent: () => {},
+    }
+    const first = await runCleanupJobWithMachine(effects, job({operation: 'add', childDraftId: 'child-draft'}), 1000)
+    expect(first).toMatchObject({state: 'failed', cardBlockId: 'fresh-card'})
+    const next = await runCleanupJobWithMachine(effects, first, 2000)
+    expect(next).toMatchObject({state: 'done', cardBlockId: 'fresh-card', publishedVersion: 'new'})
+    expect(findTemporaryCard).toHaveBeenCalledTimes(1)
+    expect(effects.reconcileParentDraft).toHaveBeenCalledWith(expect.objectContaining({cardBlockId: 'fresh-card'}), {
+      version: 'new',
+    })
+  })
+
   it('does not mark an invisible publication successful or mutate drafts', async () => {
     let rebased = false
     const result = await runCleanupJobWithMachine(

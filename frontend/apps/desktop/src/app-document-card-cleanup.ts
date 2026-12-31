@@ -241,6 +241,7 @@ async function reconcileParentDraft(
       ...job,
       sourceDocumentId: job.source?.id,
       targetDocumentId: job.targetLink || job.target?.id,
+      parentDocumentId: resolvedParentId,
       cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
     },
     base,
@@ -414,6 +415,7 @@ function createCleanupActor() {
       return {
         changes: plan.changes,
         ...('targetLink' in plan ? {targetLink: plan.targetLink} : {}),
+        ...(operation === 'add' && 'addedBlockIds' in plan ? {cardBlockId: plan.addedBlockIds[0]} : {}),
         removedBlockIds:
           'removedBlockIds' in plan
             ? plan.removedBlockIds

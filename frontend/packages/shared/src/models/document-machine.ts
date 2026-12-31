@@ -63,6 +63,7 @@ export function reconcileLiveDocumentMaintenance(
       ? rebaseDocumentReferenceDraft(
           {
             ...event,
+            parentDocumentId: context.documentId.id,
             cardRemoved:
               !!event.childDraftId && (context.pendingDeletedChildDraftIds ?? []).includes(event.childDraftId),
           },

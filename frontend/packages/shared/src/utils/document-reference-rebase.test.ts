@@ -128,6 +128,61 @@ const paragraphWithId = (id: string, text: string): HMBlockNode => ({
 describe('child draft publish conversion', () => {
   const job = {operation: 'add', childDraftId: 'child-draft', cardBlockId: 'card', targetDocumentId: 'hm://alice/child'}
 
+  const selfQuery: HMBlockNode = {
+    block: {id: 'query', type: 'Query', attributes: {style: 'Table', query: {includes: [{mode: 'Children'}]}}} as any,
+  }
+
+  it('keeps a pending Collection query instead of promoting its only temporary child card', () => {
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [],
+      [draftCard('card', 'child-draft'), selfQuery],
+      [card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['query'])
+    expect(result.mineTouchedIds).toContain('card')
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('drops both Card identities when a Collection draft reused a saved paragraph ID', () => {
+    const savedParagraph = paragraphWithId('saved-paragraph', '')
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [savedParagraph],
+      [draftCard('saved-paragraph', 'child-draft'), selfQuery],
+      [savedParagraph, card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['query'])
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('drops the temporary Card after previously saved prose is cleared in the pending draft', () => {
+    const savedProse = paragraphWithId('prose', 'Previously saved content')
+    const clearedProse = paragraphWithId('prose', '')
+    const savedBlank = paragraphWithId('saved-blank', '')
+    const trailingBlank = paragraphWithId('trailing-blank', '')
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [savedProse, savedBlank],
+      [clearedProse, draftCard('saved-blank', 'child-draft'), selfQuery, trailingBlank],
+      [savedProse, savedBlank, card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['prose', 'query', 'trailing-blank'])
+    expect(result.content[0]?.block).toEqual(clearedProse.block)
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('still promotes the child card when the query is part of an authored mixed-content page', () => {
+    const authored = {...card(job.targetDocumentId), block: {...card(job.targetDocumentId).block, id: 'authored'}}
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [],
+      [draftCard('card', 'child-draft'), authored, selfQuery],
+      [card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['card', 'authored', 'query'])
+  })
+
   it('converts every draft card for the child in place, keeping duplicates', () => {
     const mine = [
       paragraphWithId('before', 'intro'),
