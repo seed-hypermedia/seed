@@ -149,7 +149,7 @@ In the desktop app this is **Run** on the tool's page. It runs the code on the s
 
 # Calls are not private
 
-The server does not check who asks for a tool's call records:
+For a host that anyone can read, the server does not check who asks for a tool's call records:
 
 - The signed API gives a tool's calls to any signed [account](./protocol/identity.md) that knows the tool's hm:// id, and one call to any signed account that knows the call id.
 - The server also gives a running app's recent calls over plain HTTP, with no signature at all.
@@ -160,7 +160,7 @@ So follow these rules:
 - Never pass a secret as tool input, and never return one. Declare it in `privateConfigSchema`, and read it from `ctx.privateConfig`.
 - Never return private data, except inside a file.
 
-Making the host's document private does not hide its call records.
+An [agent](./agent.md) in a [private space](./protocol/privacy.md) is the exception. Its server gives its call records, and runs its tools, only for the private members of that space. Making another host's document private does not hide its call records.
 
 # Who calls a tool
 

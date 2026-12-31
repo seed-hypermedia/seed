@@ -13,6 +13,9 @@ import {createSeedClient} from '@seed-hypermedia/client'
 import type {CodeExecRequest} from '@/code-exec'
 import * as toolFiles from '@/tool-files'
 import {createRunningAppsHandlers} from '@/main'
+import * as cbor from '@shm/shared/cbor'
+import {AuthenticateRequest} from '@shm/shared/client/.generated/daemon/v1alpha/daemon_pb'
+import {base58btc} from 'multiformats/bases/base58'
 
 function createTestState() {
   const db = new Database(':memory:', {create: true, strict: true})
@@ -285,6 +288,195 @@ describe('running apps', () => {
       expect(await send(owner, {_: 'StopApp', appId: appUrl})).toMatchObject({run: null})
       expect(await send(owner, {_: 'GetAppRun', appId: appUrl})).toMatchObject({run: null})
       expect(db.query('SELECT count(*) AS n FROM app_runs').get()).toEqual({n: 0})
+    } finally {
+      globalThis.fetch = originalFetch
+      cleanup()
+    }
+  })
+
+  test('an agent in a private space keeps tool secrets and runs its tools for the space’s members only', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const [owner, member, pathWriter, stranger, peer] = Array.from({length: 5}, () => blobs.generateNobleKeyPair()) as [
+      blobs.NobleKeyPair,
+      blobs.NobleKeyPair,
+      blobs.NobleKeyPair,
+      blobs.NobleKeyPair,
+      blobs.NobleKeyPair,
+    ]
+    const uid = (key: blobs.NobleKeyPair) => blobs.principalToString(key.principal)
+    const space = uid(owner)
+    const agentUrl = `hm://${space}/helper`
+    // The tool is public and lives in another space: the agent's document only points at it.
+    const toolUrl = `hm://${uid(peer)}/tools/deploy`
+    const grants: {delegate: string; path: string; role: string}[] = [
+      {delegate: uid(member), path: '', role: 'WRITER'},
+      {delegate: uid(pathWriter), path: '/helper', role: 'WRITER'},
+    ]
+    const svc = new apisvc.Service(db, dataDir, {
+      hmServerUrl: 'https://hm.test',
+      runQueue: {maxConcurrentModelRuns: 0},
+      codeExecutor: {
+        enabled: true,
+        drain: async () => {},
+        probe: async () => ({ok: true, bootMs: 0, durationMs: 0}),
+        runtimes: ['ts'],
+        availability: async () => ({available: true}),
+        execute: async (request: CodeExecRequest) => {
+          const run = Bun.spawnSync(['bun', '-e', request.code], {
+            cwd: path.join(request.stateDir, 'memory'),
+            env: {...process.env, ...request.env},
+          })
+          return {
+            exitCode: run.exitCode,
+            success: run.exitCode === 0,
+            stdout: run.stdout.toString(),
+            stderr: run.stderr.toString(),
+            truncated: false,
+            durationMs: 1,
+            bootMs: 0,
+            changedFiles: [],
+            changedFilesTotal: 0,
+          }
+        },
+      } as never,
+    })
+    const document = (url: string, metadata: Record<string, unknown>, content: unknown[] = []) => ({
+      type: 'document',
+      id: unpackHmId(url),
+      document: {
+        content,
+        metadata,
+        version: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+        genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+        account: space,
+        authors: [space],
+        path: '',
+        createTime: '',
+        updateTime: '',
+        visibility: 'DEFAULT',
+      },
+    })
+    const denied = {
+      type: 'error',
+      id: unpackHmId(agentUrl),
+      message: '[permission_denied] access to private documents is not allowed',
+    }
+    // Stands in for a node in server mode: it serves the space to its private members' sessions only.
+    globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+      const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+      if (href.includes('/ipfs/bafycode/index.ts')) return new Response(TOOL_SOURCE)
+      if (href.startsWith(`${SERVER}/health`)) return Response.json({serverId: svc.serverId})
+      if (href.endsWith('/hm/api/config'))
+        return Response.json({
+          peerId: base58btc.encode(new Uint8Array([0, 36, 8, 1, 18, 32, ...peer.principal.slice(2)])).slice(1),
+        })
+      if (href.endsWith('/hm/api/auth')) {
+        const account = blobs.principalToString(
+          AuthenticateRequest.fromBinary(new Uint8Array(init?.body as Uint8Array<ArrayBuffer>)).account,
+        )
+        return new Response(null, {status: 204, headers: {'set-cookie': `HM-Auth-Token=${account}; Path=/; HttpOnly`}})
+      }
+      if (href.includes('/api/GetCID'))
+        return Response.json(
+          serialize({
+            value: {
+              type: 'hm://hyper.media/struct',
+              properties: {apiKey: {value: {type: 'hm://hyper.media/string'}, required: true}},
+            },
+          }),
+        )
+      // Creating the agent's account publishes its profile.
+      if (href.includes('/api/PublishBlobs')) return Response.json(serialize({cids: []}))
+      const reader = /HM-Auth-Token=([^;]+)/.exec(new Headers(init?.headers).get('cookie') ?? '')?.[1]
+      const reads =
+        reader === space || grants.some((grant) => grant.delegate === reader && !grant.path && grant.role === 'WRITER')
+      if (href.includes('/api/ListCapabilities'))
+        return reads
+          ? Response.json(
+              serialize({capabilities: grants.map((grant, i) => ({id: `cap${i}`, account: space, ...grant}))}),
+            )
+          : Response.json({error: 'denied'}, {status: 403})
+      if (href.includes('/api/Resource')) {
+        if (href.includes('/tools/deploy'))
+          return Response.json(
+            serialize(
+              document(toolUrl, {
+                name: 'deploy',
+                type: 'hm://hyper.media/tool',
+                code: 'ipfs://bafycode',
+                privateConfigSchema: 'ipfs://bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+              }),
+            ),
+          )
+        if (href.includes('/helper'))
+          return Response.json(
+            serialize(
+              reads
+                ? document(agentUrl, {name: 'Helper', type: 'hm://hyper.media/agent', agentServerUrl: SERVER}, [
+                    {block: {id: 'a1', type: 'Embed', link: toolUrl, attributes: {view: 'Card'}}, children: []},
+                  ])
+                : denied,
+            ),
+          )
+        return Response.json(serialize({type: 'not-found', id: unpackHmId(`hm://${uid(peer)}/tools`)}))
+      }
+      throw new Error(`Unexpected fetch: ${href}`)
+    }) as unknown as typeof fetch
+    const send = async (key: blobs.NobleKeyPair, action: Record<string, unknown>) => {
+      try {
+        return (await svc.message(await apisvc.createSignedEnvelope(key, {action: action as never}))) as any
+      } catch (error) {
+        return {error: error instanceof Error ? error.message : String(error)}
+      }
+    }
+    try {
+      const created = await send(owner, {_: 'CreateSigningIdentity', label: 'Helper'})
+      expect(created.error).toBeUndefined()
+      const {identity} = created
+      const now = Date.now()
+      db.query('INSERT OR IGNORE INTO accounts (id, created_at, updated_at) VALUES (?, ?, ?)').run(space, now, now)
+      db.query(
+        `INSERT INTO agents (id, account_id, definition_cbor, state_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        agentUrl,
+        space,
+        cbor.encode({name: 'Helper', signingKey: identity.name, signingKeys: [identity.name]}),
+        'x',
+        'ready',
+        now,
+        now,
+      )
+      const secret = {_: 'RunApp', appId: agentUrl, privateConfig: {apiKey: 'dummy-key'}}
+
+      // Until the agent's account has access, its own server cannot read it, and the error says why.
+      expect((await send(owner, secret)).error).toContain('because it is private')
+      grants.push({delegate: identity.accountId, path: '', role: 'WRITER'})
+
+      expect(await send(owner, {_: 'CheckAppRun', appId: agentUrl})).toMatchObject({allowed: true})
+      expect(await send(owner, secret)).toMatchObject({run: {appId: agentUrl, privateConfigKeys: ['apiKey']}})
+      expect(await send(member, secret)).toMatchObject({run: {privateConfigKeys: ['apiKey']}})
+
+      const call = {_: 'CallAppTool', appId: agentUrl, toolId: toolUrl, input: {city: 'Oslo'}}
+      const ran = await send(owner, call)
+      expect(ran).toMatchObject({call: {appId: agentUrl, toolId: toolUrl, output: {city: 'Oslo', keyLength: 9}}})
+      const callId = ran.call.id
+      expect(await send(member, {_: 'GetAppToolCall', callId})).toMatchObject({call: {id: callId}})
+      expect((await send(owner, {_: 'ListAppToolCalls', toolId: toolUrl})).calls).toHaveLength(1)
+
+      // The agent's access is not lent to anyone who asks its server. A grant on one path is not
+      // membership of a private space either.
+      for (const outsider of [stranger, pathWriter]) {
+        expect((await send(outsider, secret)).error).toContain('because it is private')
+        expect((await send(outsider, call)).error).toContain('because it is private')
+        expect((await send(outsider, {_: 'StopApp', appId: agentUrl})).error).toBeDefined()
+        expect((await send(outsider, {_: 'ListAppToolCalls', toolId: toolUrl})).calls).toEqual([])
+        expect((await send(outsider, {_: 'GetAppToolCall', callId})).error).toContain('No such run')
+      }
+      const http = createRunningAppsHandlers(svc)
+      expect(await (await http.list()).json()).toEqual({apps: []})
+      expect((await http.read(new Request(`${SERVER}/${space}/helper`))).status).toBe(403)
+      expect(db.query('SELECT count(*) AS n FROM app_tool_calls').get()).toEqual({n: 1})
     } finally {
       globalThis.fetch = originalFetch
       cleanup()
