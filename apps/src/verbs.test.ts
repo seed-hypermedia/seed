@@ -418,11 +418,11 @@ describe('write verb', () => {
       expect(bytes).toBeLessThanOrEqual(apisvc.PUBLISH_BLOBS_BATCH_BYTES)
       for (const blob of blobs) seenCids.add(blob.cid)
     }
-    // Every chunk arrived exactly once across the batches, the root included. The blockstore hands
-    // the root back under a raw-codec CID while the returned root is dag-pb; both name the same
-    // block, so match on the multihash.
-    const multihashHex = (cid: string) => Buffer.from(CID.parse(cid).multihash.bytes).toString('hex')
-    expect(Array.from(seenCids, multihashHex)).toContain(multihashHex(String(result.cid)))
+    // Every chunk arrived exactly once across the batches, the root included under the exact dag-pb
+    // CID the tool returned. A root published under a raw CID with the same hash (2026-12-11, Ion
+    // session 860ef141) is stored but never indexed as a file, so the gateway never serves it.
+    expect(CID.parse(String(result.cid)).code).toBe(0x70)
+    expect(seenCids).toContain(String(result.cid))
     expect(seenCids.size).toBe(
       publishBodies.reduce((n, body) => n + cborDecode<{blobs: unknown[]}>(body).blobs.length, 0),
     )
