@@ -35,16 +35,18 @@ func (s *signerAsks) recent(pid peer.ID, account core.Principal, now time.Time) 
 	return ok && now.Sub(at) < signerAskInterval
 }
 
-// asked records that the peer had nothing new about the accounts.
-func (s *signerAsks) asked(pid peer.ID, accounts []core.Principal, now time.Time) {
-	if len(accounts) == 0 {
-		return
-	}
-
+// asked remembers a match, or drops an earlier match if the latest check
+// differed or failed.
+func (s *signerAsks) asked(pid peer.ID, account core.Principal, equal bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.sweep(now)
+
+	if !equal {
+		delete(s.peers[pid], account.UnsafeString())
+		return
+	}
 
 	if s.peers == nil {
 		s.peers = make(map[peer.ID]map[core.PrincipalUnsafeString]time.Time)
@@ -52,13 +54,11 @@ func (s *signerAsks) asked(pid peer.ID, accounts []core.Principal, now time.Time
 
 	known := s.peers[pid]
 	if known == nil {
-		known = make(map[core.PrincipalUnsafeString]time.Time, len(accounts))
+		known = make(map[core.PrincipalUnsafeString]time.Time)
 		s.peers[pid] = known
 	}
 
-	for _, p := range accounts {
-		known[p.UnsafeString()] = now
-	}
+	known[account.UnsafeString()] = now
 }
 
 // sweep drops what no longer stands, so the map holds the peers and accounts

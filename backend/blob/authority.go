@@ -215,7 +215,14 @@ func AuthorityBlobIDs(ctx context.Context, conn *sqlite.Conn, resources ...IRI) 
 		}
 	}
 
-	if len(nodes) == 0 {
+	return DelegationBlobIDs(ctx, conn, slices.Collect(maps.Keys(nodes)))
+}
+
+// DelegationBlobIDs returns the signed grants in the authority closure of
+// subjects. Starting at an account follows its AGENT grants without including
+// the WRITER grants of any of its documents.
+func DelegationBlobIDs(ctx context.Context, conn *sqlite.Conn, subjects []keyline.Node) (ids []int64, err error) {
+	if len(subjects) == 0 {
 		return nil, nil
 	}
 
@@ -232,7 +239,7 @@ func AuthorityBlobIDs(ctx context.Context, conn *sqlite.Conn, resources ...IRI) 
 		panic("BUG: AuthorityBlobIDs selects closures from live edges and can't handle stored Keyline revocations")
 	}
 
-	names, err := json.Marshal(slices.Collect(maps.Keys(nodes)))
+	names, err := json.Marshal(subjects)
 	if err != nil {
 		return nil, err
 	}

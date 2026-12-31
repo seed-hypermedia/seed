@@ -62,7 +62,7 @@ Two nodes compare what they hold without sending the whole list. This is range-b
 - **Key.** One key is `index ‖ ts ‖ cid`, inside one [area](../protocol/privacy.md): the index name and parameter, the [blob](../protocol/blobs.md)'s signed time in milliseconds, and its [CID](../cid.md). Keys compare as bytes.
 - **Fingerprint.** A fingerprint is a short hash that stands for a whole range of keys. The hash of one key is its SHA-256. The fingerprint of a range is the first 16 bytes of the SHA-256 of the sum of those hashes, followed by the number of keys.
 - **Buckets.** The node that starts sends its fingerprint of each range. The other node answers "equal", or the range's keys when there are at most 64, or cuts the range into up to 16 buckets of about the same count, each with its fingerprint.
-- **Limits.** A `Summarize` call takes at most 256 ranges, and its answer stays under 4 MiB; the caller sends the rest again. A `Fetch` answer stops after 64 MiB. A `Put` call takes at most 10,000 blobs. A sync with one peer runs at most 32 rounds of summaries, each with a 15-second timeout.
+- **Limits.** A `Summarize` call takes at most 256 ranges, and its answer stays under 4 MiB. Each reconciliation can run up to 32 rounds, with a 15-second timeout per call. The requester checks identities in batches of 512 and looks for missing parts of files in batches of 10,000. A `Fetch` answer stops at 64 MiB. A `Put` takes at most 10,000 blobs and lists up to 10,000 missing CIDs. The caller continues in another call when a batch or reply fills up.
 - **Direction.** A pull learns which blobs the other node has and it lacks. A push runs the same summaries against the other node and sends what it lacks with `Put`.
 
 A wave is one round of asking a group of peers, and a tier is one group. <!-- id:tKAT4bm0 -->
@@ -140,7 +140,7 @@ The daemon accepts `-syncing.allow-push`, `-syncing.refresh-interval`, `-syncing
 | peers per tier at once | 20 <!-- id:H4OWW4_m --> |
 | straggler cut | 70 % done and 5 s idle (2 s on hot waves) <!-- id:tg5P_QpN --> |
 | bulk media slots per daemon | 1 <!-- id:GSVRrG5f --> |
-| blobs per put call; rounds of missing blobs per push | 10,000; up to 32 <!-- id:G2Ia4buX --> |
+| blobs per put call; missing CIDs per reply; dependency depth | 10,000; 10,000; up to 32 levels <!-- id:G2Ia4buX --> |
 | peer authentication clock skew | ± 1 min <!-- id:5gpc8bZM --> |
 | gRPC over libp2p max message | 8 MiB <!-- id:_QHXI5Y3 --> |
 | site config cache; domain re-check | 5 min; every 30 min <!-- id:GUSVjx9- --> |

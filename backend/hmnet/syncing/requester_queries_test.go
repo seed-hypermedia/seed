@@ -110,6 +110,8 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 
 		require.NotContains(t, got, "blob_placements_by_area",
 			"going through every placement in the area puts the whole area on every follow-up round\nplan:\n%s", got)
+		require.Contains(t, got, "SEARCH cap USING INDEX capabilities_by_delegate (<expr>=?)",
+			"following waiting signers must not scan unrelated grants\nplan:\n%s", got)
 	})
 }
 
@@ -312,14 +314,32 @@ func TestFileWantsListWhatTheAreaLacks(t *testing.T) {
 		indexRange(other, blob.SyncIndexKey(blob.IndexDoc, "/a")),
 	}
 
-	wants, err := rq.fileWants(t.Context(), synced)
-	require.NoError(t, err)
-
 	raw := func(c cid.Cid) cid.Cid { return cid.NewCidV1(cid.Raw, c.Hash()) }
 	root := cid.NewCidV1(cid.DagProtobuf, file.Cid().Hash())
 
+	// Leave each block unavailable. Paging must still advance within a
+	// single file, and an empty final page must not mark the range complete.
+	scan := fileScan{ranges: synced}
+	var paged []fileWant
+
+	for range 3 {
+		page, err := rq.fileWants(t.Context(), &scan, 1)
+		require.NoError(t, err)
+		require.Len(t, page, 1)
+		require.Len(t, page[0].wants, 1)
+		paged = append(paged, page[0].wants...)
+	}
+
+	last, err := rq.fileWants(t.Context(), &scan, 1)
+	require.NoError(t, err)
+	require.Empty(t, last)
+	require.Empty(t, scan.ranges)
+
+	wants, err := rq.fileWants(t.Context(), &fileScan{ranges: synced}, fetchBatchSize)
+	require.NoError(t, err)
 	require.Len(t, wants, 1, "the other area lacks nothing, so it's left out")
 	require.Equal(t, area, wants[0].area)
+	require.ElementsMatch(t, paged, wants[0].wants)
 	require.ElementsMatch(t, []fileWant{
 		{root: root, block: raw(elsewhere.Cid())},
 		{root: root, block: raw(lacking.Cid())},
@@ -330,14 +350,14 @@ func TestFileWantsListWhatTheAreaLacks(t *testing.T) {
 	// in it links a file the node lacks.
 	require.NoError(t, idx.Place(t.Context(), send, []blocks.Block{elsewhere, lacking, image}))
 
-	wants, err = rq.fileWants(t.Context(), synced)
+	wants, err = rq.fileWants(t.Context(), &fileScan{ranges: synced}, fetchBatchSize)
 	require.NoError(t, err)
 	require.Empty(t, wants)
 
 	added := merkledag.NewRawNode([]byte("a new image"))
 	require.NoError(t, idx.Place(t.Context(), send, document("/a", added.Cid())))
 
-	wants, err = rq.fileWants(t.Context(), synced)
+	wants, err = rq.fileWants(t.Context(), &fileScan{ranges: synced}, fetchBatchSize)
 	require.NoError(t, err)
 	require.Equal(t, []areaWants{{area: area, wants: []fileWant{{root: raw(added.Cid()), block: raw(added.Cid())}}}}, wants)
 }

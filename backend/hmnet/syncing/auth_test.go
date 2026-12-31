@@ -606,7 +606,7 @@ func newSignerSync(t testing.TB, signers, profiles int) (*Service, map[string]en
 // Each sync used to repeat every signer of the space to the peer, though
 // nothing was new: 218 KB sent per second on a desktop, all day.
 func TestSyncAsksAboutSignersOnceInAWhile(t *testing.T) {
-	const signers = 30
+	const signers = maxFollowedAccounts + 1
 
 	svc, eids := newSignerSync(t, signers, signers)
 	client := &unchangedPeer{}
@@ -667,6 +667,119 @@ func TestSyncAsksAboutSignersOnceInAWhile(t *testing.T) {
 
 	age(signerAskInterval)
 	require.Equal(t, first+1, checks(t.Context(), "one"), "after a while everyone is asked about again")
+
+	// A concurrent sync claims this signer's new profile, then fails. The
+	// next ordinary sync must still fetch it, even if we had a cached answer.
+	avatar := merkledag.NewRawNode([]byte("new avatar"))
+	profile, err := blob.NewProfile(kp, "New here", blob.URI("ipfs://"+avatar.Cid().String()), "", blob.ProfileSettings{}, clock.MustNow())
+	require.NoError(t, err)
+	updated := &profilePeer{account: kp.Principal(), profile: profile}
+	svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+		return updated, nil
+	}
+	pf := startPersistFeeder(t.Context(), svc.index, svc.log)
+	defer close(pf.ch)
+	key := claimKey(profile.CID, blob.Area{Space: kp.Principal(), Kind: blob.AreaPublic})
+	svc.inflight.Store(key, struct{}{})
+	require.NoError(t, svc.syncWithPeer(refresh, "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	svc.inflight.Delete(key)
+	_, err = svc.index.Get(t.Context(), profile.CID)
+	require.Error(t, err)
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	_, err = svc.index.Get(t.Context(), profile.CID)
+	require.NoError(t, err)
+
+	// Both sides now have the profile, but the peer still lacks the avatar.
+	// When it becomes available, an ordinary sync should fetch it without
+	// asking about the matching profile again.
+	updated.profile = nil
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	_, err = svc.index.Get(t.Context(), avatar.Cid())
+	require.Error(t, err)
+	updated.avatar = avatar
+	updated.checks = nil
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	for _, check := range updated.checks {
+		require.NotEqual(t, kp.Principal().String(), check.Range.Area.Space)
+	}
+
+	got, err := svc.index.Get(t.Context(), avatar.Cid())
+	require.NoError(t, err)
+	require.Equal(t, avatar.RawData(), got.RawData())
+}
+
+func TestSyncRetriesDelegatedCommentersAvatar(t *testing.T) {
+	svc, eids := newSignerSync(t, 0, 0)
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account
+	carol := coretest.NewTester("carol")
+	clock := cclock.New()
+	avatar := merkledag.NewRawNode([]byte("Bob's avatar"))
+	profile, err := blob.NewProfile(bob, "Bob", blob.URI("ipfs://"+avatar.Cid().String()), "", blob.ProfileSettings{}, clock.MustNow())
+	require.NoError(t, err)
+	agent, err := blob.NewCapability(bob, carol.Account.Principal(), bob.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	session, err := blob.NewCapability(carol.Account, carol.Device.Principal(), carol.Account.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+	comment, err := blob.NewComment(carol.Device, "", bob.Principal(), alice.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, svc.index.(*blob.Index).PutMany(t.Context(), []blocks.Block{profile, agent, session, change, ref, comment}))
+
+	client := &profilePeer{}
+	svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) { return client, nil }
+	pf := startPersistFeeder(t.Context(), svc.index, svc.log)
+	defer close(pf.ch)
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	client.avatar = avatar
+	client.checks = nil
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	for _, check := range client.checks {
+		require.NotEqual(t, bob.Principal().String(), check.Range.Area.Space)
+	}
+
+	got, err := svc.index.Get(t.Context(), avatar.Cid())
+	require.NoError(t, err)
+	require.Equal(t, avatar.RawData(), got.RawData())
+}
+
+type profilePeer struct {
+	equalPeerClient
+	account core.Principal
+	profile blocks.Block
+	avatar  blocks.Block
+}
+
+func (c *profilePeer) Summarize(ctx context.Context, in *p2p.SummarizeRequest, opts ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	out, err := c.equalPeerClient.Summarize(ctx, in, opts...)
+	for i, check := range in.Checks {
+		if c.profile != nil && check.Range.Area.Space == c.account.String() && bytes.Equal(check.Range.Start, blob.SyncIndexKey(blob.IndexID, "")) {
+			keys := &p2p.IndexKeys{Index: check.Range.Start, Items: [][]byte{blob.SyncItemTail(1, c.profile.Cid())}}
+			out.Summaries[i] = &p2p.Summary{Status: p2p.Summary_OK, Buckets: []*p2p.Bucket{{Count: 1, Keys: []*p2p.IndexKeys{keys}}}}
+		}
+	}
+
+	return out, err
+}
+
+func (c *profilePeer) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	for _, b := range in.Blocks {
+		if c.profile != nil && bytes.Equal(b.Cid, c.profile.Cid().Bytes()) {
+			return &oneBlockFetch{blk: c.profile}, nil
+		}
+	}
+
+	for _, f := range in.Files {
+		if c.avatar != nil && bytes.Equal(f.Root, c.avatar.Cid().Bytes()) {
+			return &oneBlockFetch{blk: c.avatar}, nil
+		}
+	}
+
+	return emptyFetch{}, nil
 }
 
 // When a sync brings something, whoever signed may have changed too.
@@ -682,7 +795,7 @@ func TestSyncThatBringsSomethingAsksAboutSigners(t *testing.T) {
 	require.NotEmpty(t, all)
 
 	for _, r := range all {
-		svc.signerAsks.asked(rq.pid, []core.Principal{r.area.Space}, time.Now())
+		svc.signerAsks.asked(rq.pid, r.area.Space, true, time.Now())
 	}
 
 	none, _, err := rq.followUps(t.Context(), synced, nil)
@@ -701,11 +814,11 @@ func TestSignerAsksForgetsOldPeers(t *testing.T) {
 	now := time.Now()
 	alice := coretest.NewTester("alice").Account.Principal()
 
-	asks.asked("gone", []core.Principal{alice}, now)
+	asks.asked("gone", alice, true, now)
 	require.True(t, asks.recent("gone", alice, now.Add(signerAskInterval-time.Second)))
 	require.False(t, asks.recent("gone", alice, now.Add(signerAskInterval)))
 
-	asks.asked("here", []core.Principal{alice}, now.Add(2*signerAskInterval))
+	asks.asked("here", alice, true, now.Add(2*signerAskInterval))
 	require.Len(t, asks.peers, 1, "peers nobody asked lately take no memory")
 }
 
@@ -852,7 +965,9 @@ func TestFetchMissingAsksAgainForWhatDidntCome(t *testing.T) {
 		prog:    &Progress{},
 		claimed: &sync.Map{},
 		log:     zap.NewNop(),
+		mayPull: idx.IsOpen,
 	}
+	defer close(rq.pf.ch)
 
 	require.NoError(t, rq.fetchMissing(t.Context(), area, cids))
 
@@ -865,21 +980,108 @@ func TestFetchMissingAsksAgainForWhatDidntCome(t *testing.T) {
 	require.Equal(t, 3, peerClient.calls)
 }
 
+func TestFetchStopsWhenAreaClosesBetweenBatches(t *testing.T) {
+	svc, _ := newSignerSync(t, 0, 0)
+	alice := coretest.NewTester("alice").Account
+	area := blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}
+	profile, err := blob.NewProfile(alice, "Alice", "", "", blob.ProfileSettings{Private: true}, cclock.New().MustNow())
+	require.NoError(t, err)
+	client := &wavePeerClient{onFirstFetch: func() {
+		require.NoError(t, svc.index.(*blob.Index).Put(t.Context(), profile))
+	}}
+	rq := &requester{s: svc, c: client, prog: &Progress{}, mayPull: svc.index.IsOpen}
+	var cids []cid.Cid
+
+	for i := range fetchBatchSize + 1 {
+		cids = append(cids, merkledag.NewRawNode([]byte(fmt.Sprint(i))).Cid())
+	}
+
+	require.NoError(t, rq.fetchMissing(t.Context(), area, cids))
+	require.Equal(t, fetchBatchSize, len(client.blocks), "the peer must not learn the last CID after the area closes")
+}
+
+// A FileCut can end at the byte limit after the root but before its children.
+// The same discovery must fetch the remaining parts, without repeating the root.
+func TestSyncFinishesPartialFile(t *testing.T) {
+	svc, eids := newSignerSync(t, 0, 0)
+	alice := coretest.NewTester("alice").Account
+	part := merkledag.NewRawNode([]byte("last chunk"))
+	root := merkledag.NodeWithData([]byte("image"))
+	require.NoError(t, root.AddNodeLink("part", part))
+	rootID := cid.NewCidV1(cid.DagProtobuf, root.Cid().Hash())
+	clock := cclock.New()
+	change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{
+		blob.NewOpReplaceBlock(blob.Block{ID_Good: "img", Type: "Image", Link: "ipfs://" + rootID.String()}),
+	}}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+	require.NoError(t, svc.index.(*blob.Index).PutMany(t.Context(), []blocks.Block{change, ref}))
+
+	client := &stingyPeerClient{blocks: map[cid.Cid]blocks.Block{rootID: root, part.Cid(): part}}
+	svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) { return client, nil }
+	pf := startPersistFeeder(t.Context(), svc.index, svc.log)
+	defer close(pf.ch)
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	got, err := svc.index.Get(t.Context(), part.Cid())
+	require.NoError(t, err)
+	require.Equal(t, part.RawData(), got.RawData())
+}
+
+func TestSyncPrioritizesImagesBeyondFirstFileBatch(t *testing.T) {
+	svc, eids := newSignerSync(t, 0, 0)
+	alice := coretest.NewTester("alice").Account
+	clock := cclock.New()
+	video := merkledag.NodeWithData([]byte("video"))
+	for i := range fetchBatchSize {
+		require.NoError(t, video.AddNodeLink("", merkledag.NewRawNode([]byte(fmt.Sprint(i)))))
+	}
+
+	videoID := cid.NewCidV1(cid.DagProtobuf, video.Cid().Hash())
+	change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{
+		blob.NewOpReplaceBlock(blob.Block{ID_Good: "video", Type: "Video", Link: "ipfs://" + videoID.String()}),
+	}}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+	image := merkledag.NewRawNode([]byte("inline image"))
+	comment, err := blob.NewComment(alice, "", alice.Principal(), alice.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "Image", Link: "ipfs://" + image.Cid().String()}}}, blob.VisibilityDefault, clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, svc.index.(*blob.Index).PutMany(t.Context(), []blocks.Block{video, change, ref, comment}))
+
+	client := &stingyPeerClient{blocks: map[cid.Cid]blocks.Block{image.Cid(): image}}
+	svc.rbsrClient = func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) { return client, nil }
+	pf := startPersistFeeder(t.Context(), svc.index, svc.log)
+	defer close(pf.ch)
+	require.NoError(t, svc.syncWithPeer(t.Context(), "one", eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+	require.Equal(t, image.Cid(), client.first, "the comment's inline image must precede the video's chunks")
+}
+
 // stingyPeerClient sends one of the blocks asked for per Fetch, as a peer
 // does when it stops at its limit.
 type stingyPeerClient struct {
-	p2p.SyncingClient
+	equalPeerClient
 	blocks map[cid.Cid]blocks.Block
 	calls  int
+	first  cid.Cid
 }
 
 func (c *stingyPeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
 	c.calls++
 
+	for _, f := range in.Files {
+		in.Blocks = append(in.Blocks, &p2p.Block{Area: f.Area, Cid: f.Root})
+	}
+
 	for _, b := range in.Blocks {
 		id, err := cid.Cast(b.Cid)
 		if err != nil {
 			return nil, err
+		}
+
+		if !c.first.Defined() {
+			c.first = id
 		}
 
 		if blk, ok := c.blocks[id]; ok {

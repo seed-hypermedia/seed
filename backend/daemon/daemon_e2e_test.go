@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/ipfs/boxo/files"
+	"github.com/ipfs/boxo/ipld/merkledag"
 	unixfile "github.com/ipfs/boxo/ipld/unixfs/file"
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -5956,6 +5957,134 @@ func TestServerModeAuthenticatedPrivateBlobBlockstoreMethods(t *testing.T) {
 	size, err := alice.Index.GetSize(serverModeAuthCtx, privateCID)
 	require.NoError(t, err)
 	require.Equal(t, len(blk.RawData()), size)
+}
+
+func TestDiscoveryRepairsMissingImage(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	alice := makeTestApp(t, "alice", makeTestConfig(t), false)
+	kp := coretest.NewTester("alice").Account
+	img := merkledag.NewRawNode([]byte("missing image"))
+	ts := time.Now().Round(blob.ClockPrecision)
+	ch, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 2, Ops: []blob.OpMap{
+		blob.NewOpMoveBlocks("", []string{"img"}, nil),
+		blob.NewOpReplaceBlock(blob.Block{ID_Good: "img", Type: "Image", Link: "ipfs://" + img.Cid().String()}),
+	}}, ts)
+	require.NoError(t, err)
+	ref, err := blob.NewRef(kp, ts.UnixMilli(), ch.CID, kp.Principal(), "/a", []cid.Cid{ch.CID}, ts.Add(blob.ClockPrecision), blob.VisibilityDefault)
+	require.NoError(t, err)
+
+	send := blob.Send{Area: blob.Area{Space: kp.Principal(), Kind: blob.AreaDefault}, Origin: blob.OriginLocal}
+	require.NoError(t, alice.Index.Place(ctx, send, []blocks.Block{img, ch, ref}))
+	iri := "hm://" + kp.Principal().String() + "/a"
+
+	for _, tc := range []struct {
+		name string
+		req  *entities.DiscoverEntityRequest
+	}{
+		{"open document", &entities.DiscoverEntityRequest{Id: iri}},
+		{"refresh known version", &entities.DiscoverEntityRequest{Id: iri + "/**", Version: ch.CID.String(), Refresh: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The push stopped after Bob got all the writes. No subscription
+			// or HTTP request should fetch the image instead of discovery.
+			bob := makeTestApp(t, "bob", makeTestConfig(t), false)
+			require.NoError(t, bob.Index.Place(ctx, send, []blocks.Block{ch, ref}))
+			doc, err := bob.RPC.DocumentsV3.GetResource(ctx, &documents.GetResourceRequest{Iri: iri})
+			require.NoError(t, err)
+			require.Equal(t, ch.CID.String(), doc.Version)
+			require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
+			require.False(t, must.Do2(bob.Index.Has(ctx, img.Cid())))
+
+			require.Eventually(t, func() bool {
+				resp, err := bob.RPC.Entities.DiscoverEntity(ctx, tc.req)
+				tc.req.Refresh = false
+				return err == nil && resp.Version == doc.Version
+			}, 8*time.Second, 100*time.Millisecond)
+			got, err := bob.Index.Get(ctx, img.Cid())
+			require.NoError(t, err)
+			require.Equal(t, img.RawData(), got.RawData())
+		})
+	}
+}
+
+func TestDiscoveryRepairsCommentBeforeGrants(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	src := makeTestApp(t, "alice", makeTestConfig(t), false)
+	dst := makeTestApp(t, "carol", makeTestConfig(t), false)
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account
+	clock := cclock.New()
+	ch := must.Do2(blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow()))
+	ref := must.Do2(blob.NewRef(alice, 0, ch.CID, alice.Principal(), "/doc", []cid.Cid{ch.CID}, clock.MustNow(), blob.VisibilityDefault))
+	photo := merkledag.NewRawNode([]byte("Bob's photo"))
+	avatar := merkledag.NewRawNode([]byte("Bob's avatar"))
+	profile := must.Do2(blob.NewProfile(bob, "Bob", blob.URI("ipfs://"+avatar.Cid().String()), "", blob.ProfileSettings{}, clock.MustNow()))
+
+	// More grants than a single discovery can follow. A session key can
+	// also grant back to its issuer, so the chain need not be acyclic.
+	issuer := bob
+	var grants []blocks.Block
+
+	for i := range 8 {
+		next := must.Do2(core.GenerateKeyPair(core.Ed25519, crand.Reader))
+
+		grants = append(grants, must.Do2(blob.NewCapability(issuer, next.Principal(), issuer.Principal(), "", blob.RoleAgent, "", clock.MustNow())))
+		if i == 5 {
+			grants = append(grants, must.Do2(blob.NewCapability(next, issuer.Principal(), next.Principal(), "", blob.RoleAgent, "", clock.MustNow())))
+		}
+
+		issuer = next
+	}
+
+	comment := must.Do2(blob.NewComment(issuer, "", bob.Principal(), alice.Principal(), "/doc", []cid.Cid{ch.CID}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "Image", Link: "ipfs://" + photo.Cid().String()}}}, blob.VisibilityDefault, clock.MustNow()))
+	send := blob.Send{Area: blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}, Origin: blob.OriginReceived}
+	require.NoError(t, dst.Index.Place(ctx, send, []blocks.Block{ch, ref, comment, profile}))
+	comments := func() []*documents.Comment {
+		t.Helper()
+		res, err := dst.RPC.DocumentsV3.ListComments(ctx, &documents.ListCommentsRequest{TargetAccount: alice.Principal().String(), TargetPath: "/doc"})
+		require.NoError(t, err)
+		return res.Comments
+	}
+	require.Empty(t, comments())
+
+	// This peer doesn't even have the comment to send again. Discover
+	// only Alice's document, never Bob or any of the intermediate keys.
+	require.NoError(t, src.Index.PlaceLocal(ctx, ch, ref))
+	require.NoError(t, src.Index.PlaceLocal(ctx, grants[1:]...))
+	require.NoError(t, dst.Net.ForceConnect(ctx, src.Net.AddrInfo()))
+	discover := func() int32 {
+		t.Helper()
+		prog := syncing.NewDiscoveryProgress()
+		_, err := dst.Syncing.DiscoverObjectWithProgress(ctx, blob.IRI("hm://"+alice.Principal().String()+"/doc"), "", false, false, nil, prog)
+		require.NoError(t, err)
+		return prog.BlobsDownloaded.Load()
+	}
+	for range 4 {
+		if discover() == 0 {
+			break
+		}
+	}
+
+	require.Empty(t, comments(), "only Bob can grant authority to speak for him")
+	require.NoError(t, dst.Index.Place(ctx, send, grants[:1]))
+	got := comments()
+	require.Len(t, got, 1, "the last grant alone must make the stored comment visible")
+	require.Equal(t, bob.Principal().String(), got[0].Author)
+
+	// Now both peers have the same writes, but only one has the files.
+	require.NoError(t, src.Index.PlaceLocal(ctx, grants[0], comment, photo))
+	require.NoError(t, src.Index.PlaceLocal(ctx, profile, avatar))
+	require.EqualValues(t, 2, discover(), "only the photo and avatar are missing")
+	for _, file := range []blocks.Block{photo, avatar} {
+		got, err := dst.Index.Get(ctx, file.Cid())
+		require.NoError(t, err)
+		require.Equal(t, file.RawData(), got.RawData())
+	}
+
+	require.Zero(t, discover(), "once caught up, neither writes nor files should transfer again")
 }
 
 // TestServerModeGetRemoteLinkedFile checks that the /ipfs route fetches a

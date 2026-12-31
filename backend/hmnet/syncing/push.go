@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
 	"seed/backend/blob"
 	"seed/backend/core"
 	p2p "seed/backend/genproto/p2p/v1alpha"
+	"seed/backend/keyline"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -34,13 +36,21 @@ type PushProgress struct {
 	Failed int
 }
 
+// PushOptions controls the scope of a push.
+type PushOptions struct {
+	Recursive bool
+	// RepairFiles also probes files linked by writes the peer already has.
+	// Use it when the peer cannot pull missing files from this node.
+	RepairFiles bool
+}
+
 // PushSelection names what to push from one area: the area's identity, and
 // documents by path, with their comments and, when Recursive, the documents
 // below them.
 type PushSelection struct {
-	Area      blob.Area
-	Paths     []string
-	Recursive bool
+	Area  blob.Area
+	Paths []string
+	PushOptions
 }
 
 func (sel PushSelection) ranges() []syncRange {
@@ -61,11 +71,7 @@ func (sel PushSelection) ranges() []syncRange {
 	return out
 }
 
-// maxPutRounds bounds the rounds of Put calls that send what the peer still
-// misses. Each round sends only blocks no earlier round sent, so rounds stop
-// on their own once the peer lacks nothing this node serves. One round goes
-// one link deeper, such as from a Ref to its Changes to a file's root to its
-// chunks, so the bound only stops pathological depth.
+// maxPutRounds bounds dependency depth, not the number of pages at a depth.
 const maxPutRounds = 32
 
 // SpacePaths names documents of one space by path.
@@ -80,7 +86,7 @@ type SpacePaths struct {
 // server, after this node authenticates with the keys it holds of the
 // space's private members, so the server takes the puts. onProgress gets the
 // progress added up over the areas.
-func (s *Service) PushToPeer(ctx context.Context, info peer.AddrInfo, spaces []SpacePaths, recursive bool, onProgress func(PushProgress) error) error {
+func (s *Service) PushToPeer(ctx context.Context, info peer.AddrInfo, spaces []SpacePaths, opts PushOptions, onProgress func(PushProgress) error) error {
 	c, err := s.rbsrClient(ctx, info.ID, info.Addrs...)
 	if err != nil {
 		return fmt.Errorf("could not get p2p client: %w", err)
@@ -116,7 +122,7 @@ func (s *Service) PushToPeer(ctx context.Context, info peer.AddrInfo, spaces []S
 
 			var total PushProgress
 
-			sel := PushSelection{Area: a, Paths: sp.Paths, Recursive: recursive}
+			sel := PushSelection{Area: a, Paths: sp.Paths, PushOptions: opts}
 			if err := pushArea(ctx, s.db, s.index.Get, c, sel, func(p PushProgress) error {
 				total = PushProgress{
 					Announced: done.Announced + p.Announced,
@@ -209,82 +215,117 @@ func pushArea(ctx context.Context, db *sqlitex.Pool, get func(context.Context, c
 		return err
 	}
 
-	sent := make(map[cid.Cid]struct{})
-
-	// Files have no keys, so equal ranges say nothing about them: the peer
-	// may hold a document and lack its images, after an interrupted push.
-	// Putting the writes that link files makes the peer report which blocks
-	// of those files it lacks. The writes are small and the files are not, so
-	// a file goes only when the peer asks for it. The writes the peer lacks
-	// go below, and count; these count as neither wanted nor processed,
-	// since the peer holds them already.
-	linking, err := pushFileWrites(ctx, db, sel, wants)
-	if err != nil {
-		return err
+	queued := make(map[cid.Cid]struct{}, len(wants))
+	for _, w := range wants {
+		queued[w] = struct{}{}
 	}
 
-	for chunk := range slices.Chunk(linking, pushFileWritesBatch) {
-		_, missing, err := put(ctx, get, c, sel.Area, chunk, nil)
+	type batch struct {
+		cids  []cid.Cid
+		depth int
+		probe bool // already counted or known to the peer
+	}
+
+	var pending []batch
+
+	for chunk := range slices.Chunk(wants, maxPutBlocks) {
+		pending = append(pending, batch{cids: chunk})
+	}
+
+	// Only explicit repair walks the selection for already matching writes.
+	if sel.RepairFiles {
+		linking, err := pushFileWrites(ctx, db, sel, queued)
 		if err != nil {
 			return err
 		}
 
-		for _, r := range chunk {
-			sent[r] = struct{}{}
-		}
-
-		more, err := liveWants(ctx, db, sel.Area, missing, sent)
-		if err != nil {
-			return err
-		}
-
-		for _, m := range more {
-			if !slices.Contains(wants, m) {
-				wants = append(wants, m)
-				prog.Wanted++
-			}
+		for chunk := range slices.Chunk(linking, pushFileWritesBatch) {
+			pending = append(pending, batch{cids: chunk, probe: true})
 		}
 	}
 
-	counted := len(sent)
+	var split []batch
 
-	for round := 0; len(wants) > 0 && round < maxPutRounds; round++ {
-		var batch []cid.Cid
+	for len(pending) > 0 || len(split) > 0 {
+		if len(pending) == 0 {
+			last := len(split) - 1
+			pending = append(pending, split[last])
+			split = split[:last]
+		}
 
-		for _, w := range wants {
-			if _, ok := sent[w]; !ok {
-				sent[w] = struct{}{}
-				batch = append(batch, w)
+		var next, retry []batch
+
+		before := prog.Processed
+		for _, b := range pending {
+			if b.depth >= maxPutRounds {
+				return fmt.Errorf("push incomplete after %d levels of dependencies", b.depth)
 			}
-		}
 
-		if len(batch) == 0 {
-			break
-		}
+			var onStored func(int64) error
 
-		var missing []cid.Cid
+			if !b.probe {
+				done := prog.Processed
+				onStored = func(stored int64) error {
+					prog.Processed = done + int(stored)
+					return report()
+				}
+			}
 
-		done := len(sent) - counted - len(batch)
-		for chunk := range slices.Chunk(batch, maxPutBlocks) {
-			stored, lacks, err := put(ctx, get, c, sel.Area, chunk, func(stored int64) error {
-				prog.Processed = done + int(stored)
-				return report()
-			})
+			stored, lacks, err := put(ctx, get, c, sel.Area, b.cids, onStored)
 			if err != nil {
 				return err
 			}
 
-			done += int(stored)
-			prog.Processed = done
-			missing = append(missing, lacks...)
+			if b.probe && stored != int64(len(b.cids)) {
+				return fmt.Errorf("file repair incomplete: peer checked %d of %d blocks", stored, len(b.cids))
+			}
+
+			if len(lacks) == 0 {
+				continue
+			}
+
+			live, err := liveWants(ctx, db, sel.Area, lacks, queued)
+			if err != nil {
+				return err
+			}
+
+			prog.Wanted += len(live)
+			for chunk := range slices.Chunk(live, maxPutBlocks) {
+				next = append(next, batch{cids: chunk, depth: b.depth + 1})
+			}
+
+			// A full reply may omit more links. Deliver all requests before
+			// checking just that batch again. Raw bytes have no links.
+			if len(lacks) >= maxMissing {
+				b.cids = slices.DeleteFunc(b.cids, func(c cid.Cid) bool { return c.Type() == cid.Raw })
+				if len(b.cids) == 0 {
+					return fmt.Errorf("peer returned a full missing list for raw blocks")
+				}
+
+				b.probe = true
+				retry = append(retry, b)
+			}
 		}
 
-		wants, err = liveWants(ctx, db, sel.Area, missing, sent)
-		if err != nil {
-			return err
+		// A later batch of this round may already have supplied the page.
+		if len(next) > 0 || prog.Processed > before {
+			pending = append(next, retry...)
+			continue
 		}
 
-		prog.Wanted += len(wants)
+		// Unavailable links can fill the reply and hide another write's
+		// files. Halve stalled batches, one branch at a time so a peer
+		// that always repeats a full page fails after logarithmically many calls.
+		pending = nil
+		for _, b := range retry {
+			if len(b.cids) == 1 {
+				return fmt.Errorf("file repair incomplete: peer returned a full missing list for %s but no new blocks can be sent", b.cids[0])
+			}
+
+			for half := range slices.Chunk(b.cids, (len(b.cids)+1)/2) {
+				split = append(split, batch{cids: half, depth: b.depth, probe: true})
+			}
+		}
 	}
 
 	prog.Failed = prog.Wanted - prog.Processed
@@ -293,10 +334,9 @@ func pushArea(ctx context.Context, db *sqlitex.Pool, get func(context.Context, c
 	return report()
 }
 
-// liveWants keeps the CIDs the peer misses that no round sent yet and that
-// this node serves in the area: a block the peer asks for may sit in another
-// area here.
-func liveWants(ctx context.Context, db *sqlitex.Pool, a blob.Area, missing []cid.Cid, sent map[cid.Cid]struct{}) ([]cid.Cid, error) {
+// liveWants queues each missing CID once, and only if this node serves it
+// in the area: a block the peer asks for may sit in another area here.
+func liveWants(ctx context.Context, db *sqlitex.Pool, a blob.Area, missing []cid.Cid, queued map[cid.Cid]struct{}) ([]cid.Cid, error) {
 	var out []cid.Cid
 
 	err := db.WithSave(ctx, func(conn *sqlite.Conn) error {
@@ -306,7 +346,8 @@ func liveWants(ctx context.Context, db *sqlitex.Pool, a blob.Area, missing []cid
 		}
 
 		for _, m := range missing {
-			if _, ok := sent[m]; !ok && live[m] {
+			if _, ok := queued[m]; !ok && live[m] {
+				queued[m] = struct{}{}
 				out = append(out, m)
 			}
 		}
@@ -317,26 +358,17 @@ func liveWants(ctx context.Context, db *sqlitex.Pool, a blob.Area, missing []cid
 	return out, err
 }
 
-const (
-	// maxPushFileWrites bounds the writes with files one push of an area sends.
-	maxPushFileWrites = 10_000
+// Limit each Put, not the whole repair: a cutoff would skip the same files
+// on every push. A write can link many files, so allow room in the reply.
+const pushFileWritesBatch = 1000
 
-	// pushFileWritesBatch is how many of them one Put sends. The peer reports
-	// at most maxMissing blocks per call, and a write can link many files.
-	pushFileWritesBatch = 1000
-)
-
-// pushFileWrites lists the writes in the selection's ranges that link to
-// files this node holds live in the area, without the ones in skip.
-func pushFileWrites(ctx context.Context, db *sqlitex.Pool, sel PushSelection, skip []cid.Cid) ([]cid.Cid, error) {
+// pushFileWrites queues writes linking to live files in the selection and
+// returns only the writes that were not already queued.
+func pushFileWrites(ctx context.Context, db *sqlitex.Pool, sel PushSelection, queued map[cid.Cid]struct{}) ([]cid.Cid, error) {
 	var (
-		out  []cid.Cid
-		seen = make(map[cid.Cid]struct{}, len(skip))
+		out   []cid.Cid
+		roots = make(map[int64]bool)
 	)
-
-	for _, c := range skip {
-		seen[c] = struct{}{}
-	}
 
 	err := db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		id, err := areaID(conn, sel.Area)
@@ -346,14 +378,20 @@ func pushFileWrites(ctx context.Context, db *sqlitex.Pool, sel PushSelection, sk
 
 		for _, r := range sel.ranges() {
 			if err := sqlitex.Exec(conn, qPushFileWrites(), func(stmt *sqlite.Stmt) error {
+				root := stmt.ColumnInt64(2)
+				if roots[root] {
+					return nil
+				}
+
+				roots[root] = true
 				c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))) //nolint:gosec
-				if _, ok := seen[c]; !ok && len(out) < maxPushFileWrites {
-					seen[c] = struct{}{}
+				if _, ok := queued[c]; !ok {
+					queued[c] = struct{}{}
 					out = append(out, c)
 				}
 
 				return nil
-			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxPushFileWrites+len(skip)); err != nil {
+			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end)); err != nil {
 				return err
 			}
 		}
@@ -364,20 +402,21 @@ func pushFileWrites(ctx context.Context, db *sqlitex.Pool, sel PushSelection, sk
 	return out, err
 }
 
-// The writes in the indexes of the area ?1 from ?2 up to ?3 that link to file
-// roots (Raw or DagPB) held and live in the area. The CROSS JOINs start from
-// the range: otherwise SQLite goes through every placement in the area on
-// each call.
+// Pick one write per live file root. The CROSS JOINs start from the range:
+// otherwise SQLite goes through every placement in the area.
 var qPushFileWrites = dqb.Str(`
-	SELECT DISTINCT w.codec, w.multihash
-	FROM sync_indexes ix
-	CROSS JOIN sync_items si ON si.idx = ix.id
-	CROSS JOIN blob_links bl ON bl.source = si.blob
-	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112) AND t.size >= 0
-	CROSS JOIN blob_placements p ON p.blob = t.id AND p.area = ?1 AND p.live
-	CROSS JOIN blobs w INDEXED BY blobs_metadata ON w.id = si.blob
-	WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
-	LIMIT ?4
+	WITH roots AS (
+		SELECT t.id AS root, MIN(si.blob) AS source
+		FROM sync_indexes ix
+		CROSS JOIN sync_items si ON si.idx = ix.id
+		CROSS JOIN blob_links bl ON bl.source = si.blob
+		CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112) AND t.size >= 0
+		CROSS JOIN blob_placements p ON p.blob = t.id AND p.area = ?1 AND p.live
+		WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
+		GROUP BY t.id
+	)
+	SELECT w.codec, w.multihash, roots.root
+	FROM roots CROSS JOIN blobs w INDEXED BY blobs_metadata ON w.id = roots.source
 `)
 
 // pushWants finds the keys of the ranges the peer lacks, by narrowing the
@@ -387,6 +426,7 @@ func pushWants(ctx context.Context, db *sqlitex.Pool, c p2p.SyncingClient, range
 	var (
 		out       []cid.Cid
 		seen      = make(map[cid.Cid]struct{})
+		accounts  = make(map[keyline.Node]struct{})
 		announced int
 	)
 
@@ -465,7 +505,7 @@ func pushWants(ctx context.Context, db *sqlitex.Pool, c p2p.SyncingClient, range
 					return nil, 0, fmt.Errorf("peer doesn't let this node read %s", r.area)
 				}
 
-				more, lacks, err := pushCompare(ctx, db, r, sum)
+				more, lacks, err := pushCompare(ctx, db, r, sum, accounts)
 				if err != nil {
 					return nil, 0, err
 				}
@@ -486,13 +526,69 @@ func pushWants(ctx context.Context, db *sqlitex.Pool, c p2p.SyncingClient, range
 		pending = next
 	}
 
+	// A delegated comment stays in the stash, with no file links, until
+	// its grants arrive. Check just those public keys, even if the author
+	// wasn't selected. An identity index never contains more comments.
+	if len(accounts) > 0 {
+		var grants []syncRange
+
+		if err := db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			ids, err := blob.DelegationBlobIDs(ctx, conn, slices.Collect(maps.Keys(accounts)))
+			if err != nil {
+				return err
+			}
+
+			for _, id := range ids {
+				if err := sqlitex.Exec(conn, qAgentKey(), func(stmt *sqlite.Stmt) error {
+					a := blob.Area{Space: bytes.Clone(stmt.ColumnBytes(0)), Kind: blob.AreaPublic}
+					key := append(blob.SyncIndexKey(blob.IndexID, ""), stmt.ColumnBytes(1)...)
+					grants = append(grants, indexRange(a, key))
+					return nil
+				}, id); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}); err != nil {
+			return nil, 0, err
+		}
+
+		missing, count, err := pushWants(ctx, db, c, grants)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		// Place routes public grants to their own area even when sent
+		// ahead of the comments in the same Put.
+		missing = slices.DeleteFunc(missing, func(c cid.Cid) bool { _, ok := seen[c]; return ok })
+		out = append(missing, out...)
+		announced += count
+	}
+
 	return out, announced, nil
 }
+
+var qAgentKey = dqb.Str(`
+	SELECT pk.principal, si.tail
+	FROM structural_blobs sb
+	JOIN public_keys pk ON pk.id = sb.author
+	JOIN sync_items si ON si.blob = sb.id
+	JOIN sync_indexes ix ON ix.id = si.idx
+	JOIN areas a ON a.id = ix.area AND a.space = sb.author AND a.kind = 'public'
+	WHERE sb.id = ?1 AND sb.type = 'Capability' AND sb.extra_attrs->>'role' = 'AGENT'
+`)
+
+var qCommentAccount = dqb.Str(`
+	SELECT pk.principal FROM structural_blobs sb
+	JOIN public_keys pk ON pk.id = sb.extra_attrs->>'account'
+	WHERE sb.id = ?1 AND sb.type = 'Comment'
+`)
 
 // pushCompare reads the peer's summary of a range against what this node
 // holds, and returns the parts to summarize again and the CIDs of the keys
 // this node holds and the peer lacks.
-func pushCompare(ctx context.Context, db *sqlitex.Pool, r syncRange, sum *p2p.Summary) (next []syncRange, lacks []cid.Cid, err error) {
+func pushCompare(ctx context.Context, db *sqlitex.Pool, r syncRange, sum *p2p.Summary, accounts map[keyline.Node]struct{}) (next []syncRange, lacks []cid.Cid, err error) {
 	err = db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		id, err := areaID(conn, r.area)
 		if err != nil {
@@ -538,6 +634,7 @@ func pushCompare(ctx context.Context, db *sqlitex.Pool, r syncRange, sum *p2p.Su
 					return err
 				}
 
+				name, _, _ := blob.SplitSyncIndexKey(seg.key)
 				for _, it := range items {
 					if _, ok := theirs[string(seg.key)+string(it.tail)]; ok {
 						continue
@@ -549,6 +646,15 @@ func pushCompare(ctx context.Context, db *sqlitex.Pool, r syncRange, sum *p2p.Su
 					}
 
 					lacks = append(lacks, c)
+
+					if name == blob.IndexComment {
+						if err := sqlitex.Exec(conn, qCommentAccount(), func(stmt *sqlite.Stmt) error {
+							accounts[blob.AccountNode(stmt.ColumnBytes(0))] = struct{}{}
+							return nil
+						}, it.blob); err != nil {
+							return err
+						}
+					}
 				}
 			}
 

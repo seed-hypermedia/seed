@@ -346,7 +346,7 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 		return fmt.Errorf("failed to parse multiaddr: %w", err)
 	}
 
-	return srv.sync.PushToPeer(ctx, info, spaces, req.Recursive, func(p syncing.PushProgress) error {
+	return srv.sync.PushToPeer(ctx, info, spaces, syncing.PushOptions{Recursive: req.Recursive}, func(p syncing.PushProgress) error {
 		return stream.Send(&documents.PushResourcesProgress{
 			BlobsAnnounced: int32(p.Announced), //nolint:gosec
 			BlobsKnown:     int32(p.Known),     //nolint:gosec

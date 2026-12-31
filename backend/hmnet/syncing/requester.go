@@ -150,8 +150,13 @@ type requester struct {
 	// because another peer has started fetching it but hasn't committed it.
 	checkingIdentity bool
 
-	// done holds the ranges reconciled in this sync, so follow-ups skip them.
-	done map[string]bool
+	// reconciled holds each range tried in this sync. Its value is true
+	// only if the peer confirmed that the entire range matched.
+	reconciled map[string]bool
+
+	// fileOnly keeps commenters whose identity check was skipped. Their
+	// profiles can still link to files we haven't finished downloading.
+	fileOnly map[core.PrincipalUnsafeString]bool
 
 	// fetchedWhole holds the ranges fetched whole in this sync.
 	fetchedWhole map[string]bool
@@ -207,11 +212,12 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 	var pending []syncRange
 
 	for _, r := range ranges {
-		if rq.done[r.id()] {
+		id := r.id()
+		if _, tried := rq.reconciled[id]; tried {
 			continue
 		}
 
-		rq.done[r.id()] = true
+		rq.reconciled[id] = false
 		pending = append(pending, r)
 	}
 
@@ -291,6 +297,15 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 
 			for i, sum := range resp.Summaries {
 				r := checked[i]
+				if sum.Status == p2p.Summary_EQUAL {
+					id := r.id()
+					if _, tried := rq.reconciled[id]; tried {
+						rq.reconciled[id] = true
+					}
+
+					continue
+				}
+
 				if rq.checkingIdentity && sum.Status == p2p.Summary_DENIED {
 					return fmt.Errorf("peer denied public identity for %s", r.area)
 				}
@@ -312,8 +327,10 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 		}
 
 		for node, ranges := range whole {
-			if err := rq.fetch(ctx, areas[node], nil, ranges, nil); err != nil {
-				return err
+			for chunk := range slices.Chunk(ranges, maxChecksPerCall) {
+				if err := rq.fetch(ctx, areas[node], nil, chunk, nil); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -394,13 +411,24 @@ func (rq *requester) compare(ctx context.Context, r syncRange, sum *p2p.Summary)
 	return next, lacks, err
 }
 
-// fetchMissing fetches the blocks this node lacks in the area. Blocks placed
-// there already need nothing, and blocks it serves openly are placed by hash.
+// Keep CID lists below the message size limit even with an area per CID.
+const fetchBatchSize = 10_000
+
+// fetchMissing fetches the blocks this node lacks in the area. An unavailable
+// batch must not keep the peer from being asked about later blocks.
 func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.Cid) error {
-	if len(cids) == 0 {
-		return nil
+	for chunk := range slices.Chunk(cids, fetchBatchSize) {
+		if err := rq.fetchBatch(ctx, a, chunk); err != nil {
+			return err
+		}
 	}
 
+	return nil
+}
+
+// Blocks placed here already need nothing, and blocks served openly are
+// placed by hash. Release claims before moving to the next batch.
+func (rq *requester) fetchBatch(ctx context.Context, a blob.Area, cids []cid.Cid) error {
 	var (
 		known []blocks.Block
 		wants []cid.Cid
@@ -463,7 +491,7 @@ func (rq *requester) fetchMissing(ctx context.Context, a blob.Area, cids []cid.C
 	// serve.
 	rest := claimed
 	for len(rest) > 0 {
-		if err := rq.fetch(ctx, a, rest[:min(len(rest), maxFetchBlocks)], nil, nil); err != nil {
+		if err := rq.fetch(ctx, a, rest, nil, nil); err != nil {
 			return err
 		}
 
@@ -514,6 +542,13 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 	for _, c := range cids {
 		wanted[c] = struct{}{}
 		req.Blocks = append(req.Blocks, &p2p.Block{Area: areaToProto(a), Cid: c.Bytes()})
+	}
+
+	// A Profile arriving from another peer can close the area between
+	// batches, or while we prepare a retry. Even the CIDs are private.
+	ok, err := rq.mayPull(ctx, a)
+	if err != nil || !ok {
+		return err
 	}
 
 	stream, err := rq.c.Fetch(ctx, req)
@@ -747,7 +782,14 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 			for _, p := range found {
 				if askAll || p.writer || !rq.s.signerAsks.recent(rq.pid, p.account, now) {
 					accounts[p.account.UnsafeString()] = p.account
+					continue
 				}
+
+				if rq.fileOnly == nil {
+					rq.fileOnly = make(map[core.PrincipalUnsafeString]bool)
+				}
+
+				rq.fileOnly[p.account.UnsafeString()] = true
 			}
 		}
 
@@ -762,21 +804,20 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 			}
 
 			if err := sqlitex.Exec(conn, qAreaStash(), func(stmt *sqlite.Stmt) error {
-				var meta struct {
-					MissingBlobs  []cid.Cid        `json:"missingBlobs"`
-					DeniedSigners []core.Principal `json:"deniedSigners"`
-				}
-
-				if err := json.Unmarshal(stmt.ColumnBytes(0), &meta); err != nil {
+				if stmt.ColumnType(0) != sqlite.SQLITE_NULL {
+					p := core.Principal(stmt.ColumnBytes(0))
+					accounts[p.UnsafeString()] = p
 					return nil
 				}
 
-				for _, p := range meta.DeniedSigners {
-					accounts[p.UnsafeString()] = p
+				var cids []cid.Cid
+
+				if err := json.Unmarshal(stmt.ColumnBytes(1), &cids); err != nil {
+					return nil
 				}
 
 				node := string(a.Node())
-				missing[node] = append(missing[node], meta.MissingBlobs...)
+				missing[node] = append(missing[node], cids...)
 				return nil
 			}, id); err != nil {
 				return err
@@ -796,32 +837,34 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 	return ranges, missing, nil
 }
 
-// maxFollowedAccounts bounds the accounts one follow-up asks about.
+// maxFollowedAccounts bounds a batch, not the set cached for a range.
 const maxFollowedAccounts = 512
 
 // The signers of the writes filed in the indexes of the area ?1 from ?2 up to
-// ?3 (NULL for no end), and the accounts that issued agent Capabilities to
-// them. The second column tells who signed more than comments there, or gave
-// their authority to somebody who did.
+// ?3 (NULL for no end), and the accounts that issued agent Capabilities to them.
+// A comment can name an account several grants away from its signer. Include
+// it directly so a cached identity in the middle doesn't hide its avatar.
 //
 // The Capabilities are looked up per signer, through the index by delegate.
 // Left to itself, SQLite reads every Capability of the database on each call
 // and parses its attributes. The index holds the delegate without a type, so
 // the signer is compared without one too (+s.id), or the index goes unused.
-var qRangeSigners = dqb.Q(func() string {
-	return `
-	WITH signers (id, writer) AS (
-		SELECT sb.author, MAX(sb.type IN ('Ref', 'Change', 'Capability'))
+var qRangeSigners = dqb.Str(`
+	WITH signers (id, account, writer) AS (
+		SELECT sb.author, CASE WHEN sb.type = 'Comment' THEN sb.extra_attrs->>'account' END,
+			MAX(sb.type IN ('Ref', 'Change', 'Capability'))
 		FROM sync_indexes ix
 		JOIN sync_items si ON si.idx = ix.id
 		JOIN structural_blobs sb ON sb.id = si.blob
 		WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
 		AND sb.author IS NOT NULL
-		GROUP BY sb.author
+		GROUP BY 1, 2
 	),
 	accounts (principal, writer) AS (
 	SELECT pk.principal, s.writer FROM signers s JOIN public_keys pk ON pk.id = s.id
-	UNION
+	UNION ALL
+	SELECT pk.principal, 0 FROM signers s JOIN public_keys pk ON pk.id = s.account
+	UNION ALL
 	SELECT pk.principal, s.writer
 	FROM signers s
 	CROSS JOIN structural_blobs cap INDEXED BY capabilities_by_delegate ON cap.extra_attrs->>'del' = +s.id
@@ -830,22 +873,36 @@ var qRangeSigners = dqb.Q(func() string {
 	AND cap.extra_attrs->>'role' = 'AGENT'
 	)
 	SELECT principal, MAX(writer) FROM accounts GROUP BY principal
-	LIMIT ` + fmt.Sprint(maxFollowedAccounts)
-})
+`)
 
 // The ID of the newest Capability this node has indexed, or 0.
 var qNewestCapability = dqb.Str(`
 	SELECT COALESCE(MAX(id), 0) FROM structural_blobs WHERE type = 'Capability'
 `)
 
-// What the blobs placed in the area ?1 that wait to apply say they miss. The
-// CROSS JOIN starts from the stash, which holds far fewer rows than the
-// area's placements.
+// What the writes waiting in area ?1 need. Follow known AGENT grants back
+// from each denied signer so the next sync can pick up where maxFollowUps
+// stopped. UNION visits each account once, even for mutual grants. Start
+// with the signer itself: it may have no public_keys row until a grant arrives.
 var qAreaStash = dqb.Str(`
-	SELECT sb.extra_attrs
-	FROM stashed_blobs sb
-	CROSS JOIN blob_placements p ON p.blob = sb.id AND p.area = ?1
-	LIMIT 1000
+	WITH RECURSIVE waiting (meta) AS (
+		SELECT sb.extra_attrs
+		FROM stashed_blobs sb
+		CROSS JOIN blob_placements p ON p.blob = sb.id AND p.area = ?1
+	),
+	accounts (principal) AS (
+		SELECT base58btc_decode(substr(s.value, 2)) FROM waiting, json_each(meta, '$.deniedSigners') s
+		UNION
+		SELECT issuer.principal
+		FROM accounts a
+		CROSS JOIN public_keys delegate ON delegate.principal = a.principal
+		CROSS JOIN structural_blobs cap INDEXED BY capabilities_by_delegate ON cap.extra_attrs->>'del' = +delegate.id
+		JOIN public_keys issuer ON issuer.id = cap.author
+		WHERE cap.type = 'Capability' AND cap.extra_attrs->>'role' = 'AGENT'
+	)
+	SELECT principal, NULL FROM accounts
+	UNION ALL
+	SELECT NULL, meta->'missingBlobs' FROM waiting WHERE meta->'missingBlobs' IS NOT NULL
 `)
 
 // fileWant is a file block this node lacks, and the root it belongs to.
@@ -853,8 +910,12 @@ type fileWant struct {
 	root, block cid.Cid
 }
 
-// maxFileWants bounds the file blocks one sync looks for in an area.
-const maxFileWants = 10_000
+// fileScan resumes after a (root, block) pair in the first remaining range.
+// An offset would skip rows when a download removes them from the result.
+type fileScan struct {
+	ranges      []syncRange
+	root, block int64
+}
 
 // areaWants is the file blocks this node lacks in an area.
 type areaWants struct {
@@ -862,80 +923,79 @@ type areaWants struct {
 	wants []fileWant
 }
 
-// fileWants lists, for each area, the file blocks this node lacks under the
-// roots that the writes synced there link to. Areas that lack none are left
-// out. A sync covers an area for every account that signed something in the
-// space, so it looks in all of them in one read.
-func (rq *requester) fileWants(ctx context.Context, synced []syncRange) ([]areaWants, error) {
-	var (
-		areas  []blob.Area
-		ranges = make(map[string][]syncRange)
-	)
-
-	for _, r := range synced {
-		node := string(r.area.Node())
-		if _, ok := ranges[node]; !ok {
-			areas = append(areas, r.area)
-		}
-
-		ranges[node] = append(ranges[node], r)
-	}
-
+// fileWants reads one batch of missing file blocks across all the areas,
+// releasing the database before the requester goes to the network.
+func (rq *requester) fileWants(ctx context.Context, scan *fileScan, limit int) ([]areaWants, error) {
 	var out []areaWants
-
+	byArea := make(map[int64]int)
 	err := rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		for _, a := range areas {
-			wants, err := rq.areaFileWants(conn, a, ranges[string(a.Node())])
+		for i, r := range scan.ranges {
+			id, err := areaID(conn, r.area)
 			if err != nil {
 				return err
 			}
 
-			if len(wants) > 0 {
-				out = append(out, areaWants{area: a, wants: wants})
+			if id == 0 {
+				continue
+			}
+
+			sum, err := indexesSum(conn, id, r)
+			if err != nil {
+				return err
+			}
+
+			if rq.s.memo.lacksNoFiles(r, sum) {
+				continue
+			}
+
+			var root, block int64
+
+			if i == 0 {
+				root, block = scan.root, scan.block
+			}
+
+			before := limit
+
+			err = sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
+				pos, ok := byArea[id]
+				if !ok {
+					pos = len(out)
+					byArea[id] = pos
+					out = append(out, areaWants{area: r.area})
+				}
+
+				out[pos].wants = append(out[pos].wants, fileWant{
+					root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
+					block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
+				})
+
+				limit--
+				if limit == 0 {
+					scan.ranges = scan.ranges[i:]
+					scan.root, scan.block = stmt.ColumnInt64(4), stmt.ColumnInt64(5)
+				}
+
+				return nil
+			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), root, block, limit)
+			if err != nil {
+				return err
+			}
+
+			// An empty last page says nothing about earlier pages.
+			if root == 0 {
+				rq.s.memo.setFiles(r, sum, before == limit)
+			}
+
+			if limit == 0 {
+				return nil
 			}
 		}
 
+		*scan = fileScan{}
 		return nil
 	})
 
 	return out, err
-}
-
-// areaFileWants is fileWants for the ranges synced in one area.
-func (rq *requester) areaFileWants(conn *sqlite.Conn, a blob.Area, synced []syncRange) ([]fileWant, error) {
-	id, err := areaID(conn, a)
-	if err != nil || id == 0 {
-		return nil, err
-	}
-
-	var out []fileWant
-
-	for _, r := range synced {
-		sum, err := indexesSum(conn, id, r)
-		if err != nil {
-			return nil, err
-		}
-
-		if rq.s.memo.lacksNoFiles(r, sum) {
-			continue
-		}
-
-		before := len(out)
-
-		if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
-			out = append(out, fileWant{
-				root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
-				block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
-			})
-			return nil
-		}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
-			return nil, err
-		}
-
-		rq.s.memo.setFiles(r, sum, len(out) == before)
-	}
-
-	return out, nil
 }
 
 // The file roots (Raw or DagPB) that writes in the indexes of the area ?1 from
@@ -957,6 +1017,7 @@ var qFileWants = dqb.Str(`
 		JOIN blob_links bl ON bl.source = si.blob
 		JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112)
 		WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
+		AND bl.target >= ?4
 	),
 	walk (root, id) AS (
 		SELECT id, id FROM roots
@@ -967,83 +1028,114 @@ var qFileWants = dqb.Str(`
 		JOIN blob_links bl ON bl.source = w.id
 		JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112)
 	)
-	SELECT r.codec, r.multihash, t.codec, t.multihash
+	SELECT r.codec, r.multihash, t.codec, t.multihash, w.root, w.id
 	FROM walk w
 	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = w.id
 	CROSS JOIN blobs r INDEXED BY blobs_metadata ON r.id = w.root
-	WHERE t.size < 0
-	OR NOT EXISTS (SELECT 1 FROM blob_placements p WHERE p.blob = t.id AND p.area = ?1)
-	LIMIT ?4
+	WHERE (w.root, w.id) > (?4, ?5)
+	AND (t.size < 0 OR NOT EXISTS (SELECT 1 FROM blob_placements p WHERE p.blob = t.id AND p.area = ?1))
+	ORDER BY w.root, w.id
+	LIMIT ?6
 `)
 
-// fetchFiles fetches the file blocks fileWants found missing in an area, by
-// how the writes show them: covers, icons and avatars first, then inline
-// images, then the rest. The rest waits when bulk is false, or when another
-// sync holds the bulk media slot.
-func (rq *requester) fetchFiles(ctx context.Context, a blob.Area, wants []fileWant, bulk bool) error {
-	roots := make([]cid.Cid, 0, len(wants))
-	for _, w := range wants {
-		roots = append(roots, w.root)
-	}
-
-	tiers, err := rq.s.classifyMediaTiers(ctx, roots)
+// fetchFiles finishes a tier across all pages before starting the next:
+// covers, icons and avatars first, then inline images, then bulk files.
+func (rq *requester) fetchFiles(ctx context.Context, synced []syncRange, bulk bool) error {
+	remaining, err := rq.fetchFileTier(ctx, synced, 2)
 	if err != nil {
 		return err
 	}
 
-	byTier := make(map[int][]fileWant)
-	for _, w := range wants {
-		t := tiers[w.root]
-		if t == 0 {
-			t = 4
-		}
-
-		byTier[t] = append(byTier[t], w)
-	}
-
-	for _, t := range []int{2, 3, 4} {
-		ws := byTier[t]
-		if len(ws) == 0 {
-			continue
-		}
-
-		if t == 4 {
-			if !bulk {
-				continue
-			}
-
-			if !mediaSlot.tryAcquire() {
-				MSyncMediaDeferred.Add(float64(len(ws)))
-				continue
-			}
-
-			defer mediaSlot.release()
-		}
-
-		var (
-			files  []*p2p.FileCut
-			blocks []cid.Cid
-		)
-
-		for _, w := range ws {
-			if w.root.Equals(w.block) {
-				files = append(files, &p2p.FileCut{Area: areaToProto(a), Root: w.root.Bytes(), Scope: p2p.FileCut_ALL})
-				continue
-			}
-
-			blocks = append(blocks, w.block)
-		}
-
-		if err := rq.fetch(ctx, a, nil, nil, files); err != nil {
-			return err
-		}
-
-		if err := rq.fetchMissing(ctx, a, blocks); err != nil {
+	if remaining[3] > 0 {
+		remaining, err = rq.fetchFileTier(ctx, synced, 3)
+		if err != nil {
 			return err
 		}
 	}
 
-	return nil
+	if !bulk || remaining[4] == 0 {
+		return nil
+	}
+
+	if !mediaSlot.tryAcquire() {
+		MSyncMediaDeferred.Add(float64(remaining[4]))
+		return nil
+	}
+
+	defer mediaSlot.release()
+
+	_, err = rq.fetchFileTier(ctx, synced, 4)
+	return err
+}
+
+// Count lower-priority blocks rather than keeping them in memory while
+// downloading this tier. A caught-up sync needs just one scan.
+func (rq *requester) fetchFileTier(ctx context.Context, synced []syncRange, tier int) (remaining [5]int, err error) {
+	scan := fileScan{ranges: synced}
+	before := rq.arrived
+	for len(scan.ranges) > 0 {
+		if rq.perf != nil {
+			rq.perf.FileLookups++
+		}
+
+		page, err := rq.fileWants(ctx, &scan, fetchBatchSize)
+		if err != nil {
+			return remaining, err
+		}
+
+		var roots []cid.Cid
+
+		for _, l := range page {
+			for _, w := range l.wants {
+				roots = append(roots, w.root)
+			}
+		}
+
+		tiers, err := rq.s.classifyMediaTiers(ctx, slices.Compact(roots))
+		if err != nil {
+			return remaining, err
+		}
+
+		for _, l := range page {
+			var files []*p2p.FileCut
+			var blocks []cid.Cid
+
+			for _, w := range l.wants {
+				t := tiers[w.root]
+				if t == 0 {
+					t = 4
+				}
+
+				if t != tier {
+					remaining[t]++
+					continue
+				}
+
+				if w.root.Equals(w.block) {
+					files = append(files, &p2p.FileCut{Area: areaToProto(l.area), Root: w.root.Bytes(), Scope: p2p.FileCut_ALL})
+				} else {
+					blocks = append(blocks, w.block)
+				}
+			}
+
+			if err := rq.fetch(ctx, l.area, nil, nil, files); err != nil {
+				return remaining, err
+			}
+
+			if err := rq.fetchMissing(ctx, l.area, blocks); err != nil {
+				return remaining, err
+			}
+		}
+
+		// A capped reply may have revealed more children. Finish the
+		// scan first, so unavailable blocks don't hold up later pages.
+		if len(scan.ranges) == 0 && rq.arrived > before {
+			scan = fileScan{ranges: synced}
+			before = rq.arrived
+			remaining = [5]int{}
+		}
+	}
+	return remaining, nil
 }
 
 // syncWithPeer syncs the scopes with one peer: in each area of their spaces
@@ -1206,17 +1298,17 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	}
 
 	rq := &requester{
-		s:       s,
-		pid:     pid,
-		c:       c,
-		pf:      pf,
-		prog:    prog,
-		claimed: claimedBlocks,
-		site:    commonSpace(eids),
-		log:     s.log.With(zap.String("peer", pid.String())),
-		done:    make(map[string]bool),
-		mayPull: mayPull,
-		perf:    perf,
+		s:          s,
+		pid:        pid,
+		c:          c,
+		pf:         pf,
+		prog:       prog,
+		claimed:    claimedBlocks,
+		site:       commonSpace(eids),
+		log:        s.log.With(zap.String("peer", pid.String())),
+		reconciled: make(map[string]bool),
+		mayPull:    mayPull,
+		perf:       perf,
 
 		fetchedWhole: make(map[string]bool),
 	}
@@ -1309,7 +1401,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		var fresh []syncRange
 
 		for _, r := range more {
-			if !rq.done[r.id()] {
+			if _, tried := rq.reconciled[r.id()]; !tried {
 				fresh = append(fresh, r)
 			}
 		}
@@ -1318,21 +1410,18 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			break
 		}
 
-		wants, arrived := rq.wants, rq.arrived
-
-		if err := rq.reconcile(ctx, fresh); err != nil {
-			return err
-		}
-
-		// Only an answer without news stands. After any other, the next sync
-		// asks again, in case something didn't come.
-		if rq.wants == wants && rq.arrived == arrived {
-			signers := make([]core.Principal, 0, len(fresh))
-			for _, r := range fresh {
-				signers = append(signers, r.area.Space)
+		// Another fetch can claim a missing profile and then fail. Only an
+		// equal summary confirms we can skip this signer next time.
+		for batch := range slices.Chunk(fresh, maxFollowedAccounts) {
+			err = rq.reconcile(ctx, batch)
+			now := time.Now()
+			for _, r := range batch {
+				s.signerAsks.asked(pid, r.area.Space, rq.reconciled[r.id()], now)
 			}
 
-			s.signerAsks.asked(pid, signers, time.Now())
+			if err != nil {
+				return err
+			}
 		}
 
 		synced = append(synced, fresh...)
@@ -1374,29 +1463,16 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	lastPhase = "file_fetch"
 	fileStart := time.Now()
 
-	if perf != nil {
-		perf.FileLookups++
+	for account := range rq.fileOnly {
+		for _, r := range identityRanges(blob.Area{Space: account.Unwrap(), Kind: blob.AreaPublic}, false) {
+			if _, tried := rq.reconciled[r.id()]; !tried {
+				synced = append(synced, r)
+			}
+		}
 	}
 
-	lacking, err := rq.fileWants(ctx, synced)
-	if err != nil {
+	if err := rq.fetchFiles(ctx, synced, !skipBulk); err != nil {
 		return err
-	}
-
-	for _, l := range lacking {
-		// Asking for a file says a claim here links it.
-		ok, err := mayPull(ctx, l.area)
-		if err != nil {
-			return err
-		}
-
-		if !ok {
-			continue
-		}
-
-		if err := rq.fetchFiles(ctx, l.area, l.wants, !skipBulk); err != nil {
-			return err
-		}
 	}
 
 	if perf != nil {

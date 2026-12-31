@@ -101,7 +101,9 @@ func runPush(ctx context.Context, cfg config.Config, out io.Writer, target strin
 		fmt.Fprintf(out, "push: sent %d of %d blobs the peer lacks so far\n", p.Processed, p.Wanted)
 	})
 
-	err = n.sync.PushToPeer(ctx, info, spaces, recursive || space, func(p syncing.PushProgress) error {
+	// This node only dials out, so the peer cannot pull missing files from it.
+	opts := syncing.PushOptions{Recursive: recursive || space, RepairFiles: true}
+	err = n.sync.PushToPeer(ctx, info, spaces, opts, func(p syncing.PushProgress) error {
 		last.Store(&p)
 		return nil
 	})

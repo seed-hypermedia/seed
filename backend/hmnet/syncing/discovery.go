@@ -164,8 +164,13 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 			Iri: iri,
 		})
 		if err == nil && res.Version == vstr {
-			s.log.Debug("It's your lucky day, the document was already in the db!. we avoided syncing with peers.")
-			return blob.Version(res.Version), nil
+			if ctx.Value(explicitRefreshKey{}) != true {
+				return version, nil
+			}
+
+			// A local version can still lack files. Let an explicit refresh
+			// pull them, but keep the version available if no peer answers.
+			resultVersion = version
 		}
 	}
 
@@ -576,8 +581,8 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 		}
 	}
 
-	if s.bitswap == nil {
-		return "", nil
+	if resultVersion != "" || s.bitswap == nil {
+		return resultVersion, nil
 	}
 
 	s.log.Debug("None of the connected peers have the document, hitting the DHT :(")

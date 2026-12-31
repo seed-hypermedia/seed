@@ -186,6 +186,20 @@ func TestPushCompletesFiles(t *testing.T) {
 	require.NoError(t, alice.Index.Place(t.Context(), blob.Send{Area: area, Origin: blob.OriginLocal}, []blocks.Block{img, ch, ref}))
 	require.NoError(t, carol.Index.Place(t.Context(), blob.Send{Area: area, Origin: blob.OriginLocal}, []blocks.Block{ch, ref}))
 
+	// Carol needs Bob's grant to index his comment's image link, even
+	// though the push names only Alice's document.
+	bob := coretest.NewTester("bob")
+	putDoc(t, alice, bob.Account, "", "Bob")
+	grant, err := blob.NewCapability(bob.Account, bob.Device.Principal(), bob.Account.Principal(), "", blob.RoleAgent, "", ts)
+	require.NoError(t, err)
+	public := blob.Area{Space: bob.Account.Principal(), Kind: blob.AreaPublic}
+	require.NoError(t, alice.Index.Place(t.Context(), blob.Send{Area: public, Origin: blob.OriginLocal}, []blocks.Block{grant}))
+	photo := merkledag.NewRawNode([]byte("Bob's photo"))
+	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), kp.Principal(), "/a", []cid.Cid{ch.CID}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "Image", Link: "ipfs://" + photo.Cid().String()}}}, blob.VisibilityDefault, ts.Add(2*blob.ClockPrecision))
+	require.NoError(t, err)
+	require.NoError(t, alice.Index.Place(t.Context(), blob.Send{Area: area, Origin: blob.OriginLocal}, []blocks.Block{photo, comment}))
+
 	has, err := carol.Index.Has(t.Context(), img.Cid())
 	require.NoError(t, err)
 	require.False(t, has)
@@ -199,12 +213,18 @@ func TestPushCompletesFiles(t *testing.T) {
 	}
 
 	space := "hm://" + kp.Principal().String()
-	seedx("pull", "--keystore-dir", keys, noBootstrap, "--peer", addr(t, alice), space+"/a")
+	author := "hm://" + bob.Account.Principal().String()
+	seedx("pull", "--keystore-dir", keys, noBootstrap, "--peer", addr(t, alice), space+"/a", author)
 	seedx("push", "--keystore-dir", keys, addr(t, carol), space+"/a")
 
-	has, err = carol.Index.Has(t.Context(), img.Cid())
-	require.NoError(t, err)
-	require.True(t, has, "the push must deliver the image the peer lacks")
+	for _, b := range []blocks.Block{img, comment, grant, photo} {
+		got, err := carol.Index.Get(t.Context(), b.Cid())
+		require.NoError(t, err, "one push must deliver %s", b.Cid())
+		require.Equal(t, b.RawData(), got.RawData())
+	}
+
+	_, err = carol.RPC.DocumentsV3.GetDocument(t.Context(), &documents.GetDocumentRequest{Account: bob.Account.Principal().String()})
+	require.Error(t, err, "the grant must not bring along Bob's home document")
 }
 
 // TestPullPrivate pulls a private document from its space's server into a
