@@ -1,4 +1,5 @@
 import {HMBlockEmbed, HMEmbedViewSchema} from '@seed-hypermedia/client/hm-types'
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {useContainingDocumentId} from '@shm/shared'
 import {useGatewayUrlStream} from '@shm/shared/gateway-url'
 import {deriveDocumentType} from '@shm/shared/models/document-machine'
@@ -33,6 +34,7 @@ import {
   Fragment as ReactFragment,
   type SyntheticEvent,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -404,6 +406,9 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const gate = useEditorGate()
   const canEdit = canEditBlock(editor, gate.canEdit)
   const isEditing = canEdit && (editor.commentEditor || gate.isEditing)
+  // Published comments are previews: readers open the source for its actions.
+  const inComment = useContext(CommentContentContext)
+  const commentPreview = inComment && !editor.commentEditor
   const anchor = useRef<HTMLDivElement>(null)
   const open = useOpenEmbedSettings()
   const inserting = !block.props.url && (block.props.defaultOpen === 'true' || block.props.defaultOpen === 'button')
@@ -441,7 +446,7 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
         // Keep the floating trigger clear of long titles and fragment expand buttons.
         className={
           block.props.url && block.props.view !== 'Card'
-            ? cn('embed min-h-9 pr-10', block.props.view === 'Link' && 'justify-center')
+            ? cn('embed min-h-9', !commentPreview && 'pr-10', block.props.view === 'Link' && 'justify-center')
             : undefined
         }
       >
@@ -459,9 +464,13 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             // while editing — select-then-open applies to the card BODY only.
             titleLinkOnly={canEdit}
             parentBlockId={block.props.parentBlockId || null}
-            renderCardMenu={(props) => (
-              <SubdocumentMenu {...props} anchor={anchor} onEdit={openSettings} editor={editor} block={block} />
-            )}
+            renderCardMenu={
+              commentPreview
+                ? undefined
+                : (props) => (
+                    <SubdocumentMenu {...props} anchor={anchor} onEdit={openSettings} editor={editor} block={block} />
+                  )
+            }
             block={{
               id: block.id,
               type: 'Embed',
@@ -476,7 +485,7 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             }}
           />
         )}
-        {block.props.url && block.props.view !== 'Card' ? (
+        {block.props.url && block.props.view !== 'Card' && !commentPreview ? (
           <FloatingEmbedActions anchor={anchor} editor={editor} block={block} onEdit={openSettings} />
         ) : null}
       </MediaContainer>
@@ -537,7 +546,7 @@ function EditorEmbedContent({
   parentBlockId: string | null
   openOnClick: boolean
   titleLinkOnly: boolean
-  renderCardMenu: (props: DocumentCardMenuProps) => React.ReactNode
+  renderCardMenu?: (props: DocumentCardMenuProps) => React.ReactNode
 }) {
   if (block.attributes.view === 'Card')
     return (
