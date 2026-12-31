@@ -1027,6 +1027,7 @@ function NotifsButton({signedIn}: {signedIn: boolean}) {
           readState: readState.data,
           eventId: item.feedEventId,
           eventAtMs: item.eventAtMs,
+          siteUid: item.target.uid,
         }),
     ).length
   }, [inbox.data, readState.data])

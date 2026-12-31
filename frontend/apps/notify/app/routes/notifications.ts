@@ -61,6 +61,7 @@ const notificationAction = z.discriminatedUnion('action', [
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
     privateSpace: z.boolean().optional(),
+    siteReadMarks: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('apply-notification-actions'),
@@ -72,6 +73,7 @@ const notificationAction = z.discriminatedUnion('action', [
     limit: z.number().int().min(1).max(500).optional(),
     siteUid: z.string().optional(),
     privateSpace: z.boolean().optional(),
+    siteReadMarks: z.boolean().optional(),
     actions: z.array(notificationMutationActionSchema),
   }),
   z.object({
@@ -142,6 +144,7 @@ export const POST = cborApiAction<NotificationAction, any>(async (signedPayload)
     // Rows about closed content go only to the account's own key: a delegated session key reads no private
     // content, so it is told nothing about it. And only in answer to a request written for this service.
     includePrivate: signerUid === accountId && boundToThisService,
+    siteReadMarks: restPayload.siteReadMarks === true,
   }
 
   if (restPayload.action === 'get-notification-state') {

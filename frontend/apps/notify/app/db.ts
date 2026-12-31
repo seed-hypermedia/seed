@@ -97,6 +97,9 @@ let stmtMarkNotificationConfigVerified: Statement
 let stmtGetNotificationReadState: Statement
 let stmtUpsertNotificationReadState: Statement
 let stmtReplaceNotificationReadState: Statement
+let stmtGetNotificationSiteReadState: Statement
+let stmtDeleteNotificationSiteReadState: Statement
+let stmtInsertNotificationSiteReadState: Statement
 let stmtGetNotificationReadEvents: Statement
 let stmtUpsertNotificationReadEvent: Statement
 let stmtDeleteNotificationReadEventsForAccount: Statement
@@ -379,6 +382,22 @@ export async function initDatabase(): Promise<void> {
     version = 12
   }
 
+  if (version === 12) {
+    // One read watermark per space, beside the account-wide one in notification_read_state.
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS notification_site_read_state (
+        accountId TEXT NOT NULL,
+        siteUid TEXT NOT NULL,
+        readAtMs INTEGER NOT NULL,
+        PRIMARY KEY (accountId, siteUid)
+      ) WITHOUT ROWID;
+      PRAGMA user_version = 13;
+      COMMIT;
+    `)
+    version = 13
+  }
+
   // Initialize all prepared statements
   stmtInsertEmail = db.prepare('INSERT OR IGNORE INTO emails (email, adminToken) VALUES (?, ?)')
   stmtInsertSubscription = db.prepare(
@@ -510,6 +529,13 @@ export async function initDatabase(): Promise<void> {
       stateUpdatedAtMs = MAX(excluded.stateUpdatedAtMs, notification_read_state.stateUpdatedAtMs + 1),
       updatedAt = CURRENT_TIMESTAMP
   `)
+  stmtGetNotificationSiteReadState = db.prepare(
+    'SELECT siteUid, readAtMs FROM notification_site_read_state WHERE accountId = ?',
+  )
+  stmtDeleteNotificationSiteReadState = db.prepare('DELETE FROM notification_site_read_state WHERE accountId = ?')
+  stmtInsertNotificationSiteReadState = db.prepare(
+    'INSERT OR REPLACE INTO notification_site_read_state (accountId, siteUid, readAtMs) VALUES (?, ?, ?)',
+  )
   stmtGetNotificationReadEvents = db.prepare(`
     SELECT eventId, eventAtMs
     FROM notification_read_events
@@ -798,6 +824,8 @@ export type NotificationReadStateRow = {
   markAllReadAtMs: number | null
   stateUpdatedAtMs: number
   readEvents: NotificationReadEvent[]
+  /** One watermark per space, keyed by the space's account uid. */
+  siteReadAtMs: Record<string, number>
   updatedAt: string
 }
 
@@ -879,6 +907,9 @@ export function markNotificationConfigVerified(accountId: string, email: string)
 export function getNotificationReadState(accountId: string): NotificationReadStateRow {
   const row = stmtGetNotificationReadState.get(accountId) as DBNotificationReadStateRow | undefined
   const readEvents = stmtGetNotificationReadEvents.all(accountId) as DBNotificationReadEventRow[]
+  const siteRows = stmtGetNotificationSiteReadState.all(accountId) as Array<{siteUid: string; readAtMs: number}>
+  const siteReadAtMs: Record<string, number> = {}
+  for (const siteRow of siteRows) siteReadAtMs[siteRow.siteUid] = siteRow.readAtMs
 
   return {
     accountId,
@@ -888,6 +919,7 @@ export function getNotificationReadState(accountId: string): NotificationReadSta
       eventId: evt.eventId,
       eventAtMs: evt.eventAtMs,
     })),
+    siteReadAtMs,
     updatedAt: row?.updatedAt ?? new Date(0).toISOString(),
   }
 }
@@ -940,6 +972,7 @@ export function replaceNotificationReadState(
   snapshot: {
     markAllReadAtMs: number | null
     readEvents: NotificationReadEvent[]
+    siteReadAtMs?: Record<string, number>
   },
 ): NotificationReadStateRow {
   const normalizedReadEvents = snapshot.readEvents
@@ -951,6 +984,12 @@ export function replaceNotificationReadState(
 
   const transaction = db.transaction(() => {
     stmtReplaceNotificationReadState.run(accountId, snapshot.markAllReadAtMs, Date.now())
+    stmtDeleteNotificationSiteReadState.run(accountId)
+    for (const [siteUid, readAtMs] of Object.entries(snapshot.siteReadAtMs ?? {})) {
+      if (!siteUid || !Number.isFinite(readAtMs)) continue
+      if (snapshot.markAllReadAtMs !== null && readAtMs <= snapshot.markAllReadAtMs) continue
+      stmtInsertNotificationSiteReadState.run(accountId, siteUid, Math.max(0, Math.floor(readAtMs)))
+    }
     stmtDeleteNotificationReadEventsForAccount.run(accountId)
     for (const evt of normalizedReadEvents) {
       if (snapshot.markAllReadAtMs !== null && evt.eventAtMs <= snapshot.markAllReadAtMs) {

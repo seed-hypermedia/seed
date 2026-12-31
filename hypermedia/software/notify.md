@@ -78,13 +78,13 @@ The service keeps one SQLite file, `web-db.sqlite`, in `DATA_DIR` or in the work
 | Table <!-- col:CdmNCVME --> | Holds <!-- col:o9_Q5NBD --> <!-- id:-qkYr2JH --> |
 | --- | --- |
 | `notification_inbox` | The saved notification payloads of each account. <!-- id:9Ai-A1XQ --> |
-| `notification_read_state`, `notification_read_events` | A "read everything before this time" watermark per account, plus explicit reads above it. <!-- id:oy7MELj0 --> |
+| `notification_read_state`, `notification_site_read_state`, `notification_read_events` | A "read everything before this time" watermark per account and space, the older account-wide watermark, and explicit reads above them. <!-- id:oy7MELj0 --> |
 | `notification_config`, `notification_email_verifications` | An account's notification email and its verification. <!-- id:N5y98IXC --> |
 | `inbox_registration` | Accounts registered for an inbox, used by the notifier and the [vault](./vault.md). <!-- id:bQTVOEvY --> |
 | `emails`, `email_subscriptions` | The older public site subscriptions and the one-click unsubscribe tokens. <!-- id:lYhPlq88 --> |
 | `notifier_status` | Loop cursors and the last batch send time. <!-- id:CRVAQhLn --> |
 
-The watermark is one time per account: everything before it is read. So "mark all as read" changes one row, and you can still mark a single item as unread again. [The notify API](../build/notify-api.md) gives the read-state rules. <!-- id:Ly-Oh-wd -->
+There is one watermark per account and space: everything in that space before it is read. So "mark all as read" in a space ends as one row and does not touch other spaces, and you can still mark a single item as unread again. [The notify API](../build/notify-api.md) gives the read-state rules. <!-- id:Ly-Oh-wd -->
 
 # Private content
 

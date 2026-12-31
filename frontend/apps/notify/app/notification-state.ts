@@ -26,6 +26,8 @@ import {
   type NotificationStateSnapshot,
 } from '@shm/shared/models/notification-state'
 import {
+  compactNotificationReadState,
+  expandSiteReadWatermarks,
   isNotificationEventRead,
   markNotificationsReadInState,
   type NotificationReadLikeState,
@@ -41,6 +43,11 @@ type NotificationStatePageOptions = {
    * about closed content are returned only then. Read marks are kept for every row either way.
    */
   includePrivate?: boolean
+  /**
+   * Whether the client understands per-space watermarks (`readState.siteReadAtMs`). A client that does not is
+   * given every notification under such a watermark as an explicit read instead, so it shows the same answer.
+   */
+  siteReadMarks?: boolean
 }
 
 type NotificationActionAudit = {
@@ -136,46 +143,6 @@ function isReadStateMutation(action: NotificationMutationAction) {
   )
 }
 
-function compactNotificationReadState(
-  readState: NotificationStateSnapshot['readState'],
-  notifications: NotificationPayload[],
-): NotificationReadLikeState {
-  let nextMarkAllReadAtMs = readState.markAllReadAtMs
-  const notificationBuckets = new Map<number, NotificationPayload[]>()
-
-  for (const notification of notifications) {
-    const bucket = notificationBuckets.get(notification.eventAtMs)
-    if (bucket) {
-      bucket.push(notification)
-    } else {
-      notificationBuckets.set(notification.eventAtMs, [notification])
-    }
-  }
-
-  const sortedEventTimes = [...notificationBuckets.keys()].sort((left, right) => left - right)
-  for (const eventAtMs of sortedEventTimes) {
-    if (nextMarkAllReadAtMs !== null && eventAtMs <= nextMarkAllReadAtMs) continue
-    const bucket = notificationBuckets.get(eventAtMs) ?? []
-    const bucketHasUnread = bucket.some(
-      (notification) =>
-        !isNotificationEventRead({
-          readState,
-          eventId: notification.feedEventId,
-          eventAtMs: notification.eventAtMs,
-        }),
-    )
-    if (bucketHasUnread) break
-    nextMarkAllReadAtMs = eventAtMs
-  }
-
-  return {
-    markAllReadAtMs: nextMarkAllReadAtMs,
-    readEvents: readState.readEvents.filter(
-      (readEvent) => nextMarkAllReadAtMs === null || readEvent.eventAtMs > nextMarkAllReadAtMs,
-    ),
-  }
-}
-
 /** Returns the canonical notification state snapshot for an account. */
 export function getNotificationStateSnapshot(
   accountId: string,
@@ -183,13 +150,26 @@ export function getNotificationStateSnapshot(
 ): NotificationStateSnapshot {
   registerInboxAccount(accountId)
   const inbox = getNotificationsPage(accountId, opts)
+  const readState = getNotificationReadState(accountId)
   return {
     accountId,
     inbox,
     config: getNotificationConfigState(accountId),
-    readState: getNotificationReadState(accountId),
+    readState: opts.siteReadMarks ? readState : readStateWithoutSiteMarks(accountId, readState),
     emailEnabled: ENABLE_EMAIL_NOTIFICATIONS,
   }
+}
+
+/** The read state for a client older than per-space watermarks. */
+export function readStateWithoutSiteMarks<State extends NotificationReadLikeState>(
+  accountId: string,
+  readState: State,
+) {
+  if (!readState.siteReadAtMs || !Object.keys(readState.siteReadAtMs).length) {
+    const {siteReadAtMs: _none, ...rest} = readState
+    return rest
+  }
+  return expandSiteReadWatermarks(readState, getAllNotifications(accountId, {includePrivate: true}))
 }
 
 /**
@@ -203,7 +183,11 @@ export function findReadRegressions(
 ): string[] {
   return notifications
     .filter((notification) => {
-      const input = {eventId: notification.feedEventId, eventAtMs: notification.eventAtMs}
+      const input = {
+        eventId: notification.feedEventId,
+        eventAtMs: notification.eventAtMs,
+        siteUid: notification.target.uid,
+      }
       return (
         isNotificationEventRead({readState: before, ...input}) && !isNotificationEventRead({readState: after, ...input})
       )
@@ -223,7 +207,8 @@ export async function applyNotificationActionsForAccount(
     return getNotificationStateSnapshot(accountId, opts)
   }
 
-  const currentState = getNotificationStateSnapshot(accountId, opts)
+  // Work on the stored state, per-space watermarks included, whatever the client understands.
+  const currentState = getNotificationStateSnapshot(accountId, {...opts, siteReadMarks: true})
   let nextState = currentState
   let hasReadStateChanges = false
 
@@ -246,11 +231,27 @@ export async function applyNotificationActionsForAccount(
       // loaded (the web app: one space), so resolve against every notification the service holds instead, at the
       // service's own time for the event, and the toggle affects exactly that one event.
       const allNotifications = getAllNotifications(accountId, {includePrivate: true})
+      const target = allNotifications.find((n) => n.feedEventId === action.eventId)
       nextState = reduceNotificationState(nextState, {
         ...action,
-        eventAtMs: allNotifications.find((n) => n.feedEventId === action.eventId)?.eventAtMs ?? action.eventAtMs,
-        otherLoadedEvents: allNotifications.map((n) => ({eventId: n.feedEventId, eventAtMs: n.eventAtMs})),
+        eventAtMs: target?.eventAtMs ?? action.eventAtMs,
+        siteUid: target?.target.uid,
+        otherLoadedEvents: allNotifications.map((n) => ({
+          eventId: n.feedEventId,
+          eventAtMs: n.eventAtMs,
+          siteUid: n.target.uid,
+        })),
       })
+      hasReadStateChanges = true
+      continue
+    }
+
+    if (action.type === 'mark-event-read') {
+      // The page this request loaded may not hold the event, so name its space from the whole inbox.
+      const target = getAllNotifications(accountId, {includePrivate: true}).find(
+        (n) => n.feedEventId === action.eventId,
+      )
+      nextState = reduceNotificationState(nextState, {...action, siteUid: target?.target.uid})
       hasReadStateChanges = true
       continue
     }
@@ -271,6 +272,7 @@ export async function applyNotificationActionsForAccount(
     replaceNotificationReadState(accountId, {
       markAllReadAtMs: nextState.readState.markAllReadAtMs,
       readEvents: nextState.readState.readEvents,
+      siteReadAtMs: nextState.readState.siteReadAtMs ?? {},
     })
 
     const regressed = findReadRegressions(currentState.readState, nextState.readState, allNotifications)

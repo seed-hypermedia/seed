@@ -95,6 +95,7 @@ export async function getNotificationState(
     limit: opts?.limit ?? DEFAULT_NOTIFICATION_INBOX_LIMIT,
     ...(opts?.siteUid ? {siteUid: opts.siteUid} : {}),
     ...(opts?.siteUid && opts.privateSpace ? {privateSpace: true} : {}),
+    siteReadMarks: true,
   }) as Promise<NotificationStateSnapshot>
 }
 
@@ -130,5 +131,6 @@ export async function applyNotificationActions(
     ...(input.beforeMs != null ? {beforeMs: input.beforeMs} : {}),
     limit: input.limit ?? DEFAULT_NOTIFICATION_INBOX_LIMIT,
     ...(input.siteUid ? {siteUid: input.siteUid} : {}),
+    siteReadMarks: true,
   }) as Promise<NotificationStateSnapshot>
 }
