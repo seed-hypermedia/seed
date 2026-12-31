@@ -3,6 +3,10 @@ import * as dns from 'node:dns/promises'
 import * as http from 'node:http'
 import * as https from 'node:https'
 import * as events from 'node:events'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import * as assets from './publication-assets'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 
@@ -176,7 +180,7 @@ describe('public-only pinned transport', () => {
     ])
       await expect(assets.probePublicAsset(url, AbortSignal.timeout(1000))).rejects.toThrow()
   })
-  test('rejects mixed DNS and pins public DNS through lookup; redirect to private is not fetched', async () => {
+  test('rejects mixed DNS and connects to the checked address; redirect to private is not fetched', async () => {
     const lookup = spyOn(dns, 'lookup').mockResolvedValue([
       {address: '1.1.1.1', family: 4},
       {address: '127.0.0.1', family: 4},
@@ -191,17 +195,11 @@ describe('public-only pinned transport', () => {
         {address: '2606:4700:4700::1111', family: 6},
         {address: '1.1.1.1', family: 4},
       ] as never)
-      get.mockImplementation(((_url: URL, options: any, receive: any) => {
-        options.lookup('example.com', {all: true}, (error: unknown, result: unknown) => {
-          expect(error).toBeNull()
-          expect(result).toEqual([
-            {address: '2606:4700:4700::1111', family: 6},
-            {address: '1.1.1.1', family: 4},
-          ])
-        })
+      get.mockImplementation(((url: URL, options: any, receive: any) => {
+        expect(url.href).toBe('https://1.1.1.1/a')
         expect(options.agent).toBe(false)
-        expect(options.autoSelectFamily).toBe(true)
-        expect(options.autoSelectFamilyAttemptTimeout).toBe(250)
+        expect(options.servername).toBe('example.com')
+        expect(options.headers.Host).toBe('example.com')
         const request = new events.EventEmitter()
         queueMicrotask(() => receive({statusCode: 302, headers: {location: 'http://127.0.0.1/secret'}, destroy() {}}))
         return request
@@ -213,6 +211,74 @@ describe('public-only pinned transport', () => {
     } finally {
       lookup.mockRestore()
       get.mockRestore()
+    }
+  })
+  test('falls back to the next checked address when one does not answer', async () => {
+    const lookup = spyOn(dns, 'lookup').mockResolvedValue([
+      {address: '2606:4700:4700::1111', family: 6},
+      {address: '1.1.1.1', family: 4},
+    ] as never)
+    const tried: string[] = []
+    const get = spyOn(https, 'get').mockImplementation(((url: URL, _options: any, receive: any) => {
+      tried.push(url.hostname)
+      const request = new events.EventEmitter()
+      queueMicrotask(() =>
+        tried.length === 1
+          ? request.emit('error', new Error('unreachable'))
+          : receive({statusCode: 404, headers: {}, destroy() {}}),
+      )
+      return request
+    }) as never)
+    try {
+      expect((await assets.probePublicAsset('https://example.com/a', AbortSignal.timeout(1000))).status).toBe(404)
+      expect(tried).toEqual(['1.1.1.1', '[2606:4700:4700::1111]'])
+    } finally {
+      lookup.mockRestore()
+      get.mockRestore()
+    }
+  })
+  // Mocked requests cannot see which name the TLS handshake uses, so this one is real. Only the port and the trusted
+  // certificate are changed on the way to a local server.
+  test('verifies the certificate against the original host, not the pinned address', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'asset-tls-'))
+    const files = {key: join(dir, 'key.pem'), cert: join(dir, 'cert.pem')}
+    execFileSync(
+      'openssl',
+      // prettier-ignore
+      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=example.com',
+        '-addext', 'subjectAltName=DNS:example.com', '-keyout', files.key, '-out', files.cert],
+      {stdio: 'ignore'},
+    )
+    const cert = readFileSync(files.cert, 'utf8')
+    const hosts: (string | null)[] = []
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      tls: {key: readFileSync(files.key, 'utf8'), cert},
+      fetch: (request) => {
+        hosts.push(request.headers.get('host'))
+        return new Response(PNG, {headers: {'content-type': 'image/png'}})
+      },
+    })
+    const lookup = spyOn(dns, 'lookup').mockResolvedValue([{address: '1.1.1.1', family: 4}] as never)
+    const realGet = https.get
+    const get = spyOn(https, 'get').mockImplementation(((url: URL, options: any, receive: any) => {
+      const local = new URL(url)
+      if (local.hostname === '1.1.1.1') local.hostname = '127.0.0.1'
+      local.port = String(server.port)
+      return realGet(local, {...options, ca: cert}, receive)
+    }) as never)
+    try {
+      const probe = await assets.probePublicAsset('https://example.com/a', AbortSignal.timeout(5000))
+      expect(probe).toMatchObject({status: 200, contentType: 'image/png'})
+      expect(hosts).toEqual(['example.com'])
+      await expect(assets.probePublicAsset('https://other.example/a', AbortSignal.timeout(5000))).rejects.toThrow()
+      expect(hosts).toHaveLength(1)
+    } finally {
+      get.mockRestore()
+      lookup.mockRestore()
+      server.stop(true)
+      rmSync(dir, {recursive: true, force: true})
     }
   })
   test('caps actual response retention even when server ignores Range', async () => {

@@ -12,11 +12,6 @@ export type AssetCheck = PublicationAsset & {status: 'checked' | 'pending-public
 const MAX_ASSETS = 64
 const SAMPLE_BYTES = 1024
 const CONCURRENCY = 4
-// node:http forwards these socket options; its RequestOptions type omits them.
-const FAMILY_OPTIONS: Pick<net.TcpNetConnectOpts, 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
-  autoSelectFamily: true,
-  autoSelectFamilyAttemptTimeout: 250,
-}
 const PRIVATE_V4 = new net.BlockList()
 for (const [ip, prefix] of [
   ['0.0.0.0', 8],
@@ -83,6 +78,84 @@ function publicHttpUrl(raw: string): URL {
   return url
 }
 
+type PinnedResponse = AssetProbe & {location?: string}
+
+/** Try the checked addresses in turn, IPv4 first, until one answers. */
+async function getPinned(
+  url: URL,
+  hostname: string,
+  addresses: {address: string; family: number}[],
+  signal: AbortSignal,
+): Promise<PinnedResponse> {
+  let failure: unknown
+  for (const {address} of [...addresses].sort((a, b) => a.family - b.family)) {
+    signal.throwIfAborted()
+    try {
+      return await getFromAddress(url, hostname, address, signal)
+    } catch (error) {
+      failure = error
+    }
+  }
+  signal.throwIfAborted()
+  throw failure
+}
+
+/**
+ * One GET to an already checked address. The URL names the address itself, so nothing resolves the host again.
+ * Do not pin with the `lookup` option instead: Bun 1.3.10, which the server runs, then checks the certificate against
+ * the address, which fails for every HTTPS host.
+ */
+function getFromAddress(url: URL, hostname: string, address: string, signal: AbortSignal): Promise<PinnedResponse> {
+  const target = new URL(url)
+  target.hostname = net.isIPv6(address) ? `[${address}]` : address
+  return new Promise((resolve, reject) => {
+    // No cookies, authorization, or connection pool.
+    const request = (url.protocol === 'https:' ? https : http).get(
+      target,
+      {
+        signal,
+        agent: false,
+        ...(url.protocol === 'https:' && !net.isIP(hostname) ? {servername: hostname} : {}),
+        headers: {Host: url.host, Range: `bytes=0-${SAMPLE_BYTES - 1}`, 'Accept-Encoding': 'identity'},
+      },
+      (response) => {
+        const status = response.statusCode || 0
+        const contentType = String(response.headers['content-type'] || '')
+          .split(';')[0]!
+          .trim()
+          .toLowerCase()
+        const location = response.headers.location
+        if (status !== 200 && status !== 206) {
+          response.destroy()
+          resolve({status, contentType, sample: new Uint8Array(), location})
+          return
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          resolve({status, contentType, sample: Buffer.concat(chunks, size)})
+          response.destroy()
+        }
+        response.on('data', (chunk: Buffer) => {
+          const part = chunk.subarray(0, SAMPLE_BYTES - size)
+          chunks.push(part)
+          size += part.length
+          if (size >= SAMPLE_BYTES) finish()
+        })
+        response.on('end', finish)
+        response.on('error', reject)
+        response.on('aborted', () => {
+          if (!settled) reject(new Error('Asset response aborted'))
+        })
+      },
+    )
+    request.on('error', reject)
+  })
+}
+
 /** GET the literal URL, pin validated DNS to the connection, and revalidate every redirect. */
 export async function probePublicAsset(raw: string, signal: AbortSignal): Promise<AssetProbe> {
   let next = raw
@@ -96,58 +169,7 @@ export async function probePublicAsset(raw: string, signal: AbortSignal): Promis
     signal.throwIfAborted()
     if (!addresses.length || addresses.some((a) => !isPublicAssetAddress(a.address)))
       throw new Error('Asset destination is not public')
-    const pinned = addresses[0]!
-    const response = await new Promise<AssetProbe & {location?: string}>((resolve, reject) => {
-      // No ambient proxy, cookies, authorization, or connection pool. The TLS hostname stays the
-      // original host while lookup always returns the checked address (including on reconnect).
-      const request = (url.protocol === 'https:' ? https : http).get(
-        url,
-        {
-          signal,
-          agent: false,
-          ...FAMILY_OPTIONS,
-          lookup: (_host, options, callback) => {
-            if (options.all) callback(null, addresses)
-            else callback(null, pinned.address, pinned.family)
-          },
-          headers: {Range: `bytes=0-${SAMPLE_BYTES - 1}`, 'Accept-Encoding': 'identity'},
-        },
-        (response) => {
-          const status = response.statusCode || 0
-          const contentType = String(response.headers['content-type'] || '')
-            .split(';')[0]!
-            .trim()
-            .toLowerCase()
-          const location = response.headers.location
-          if (status !== 200 && status !== 206) {
-            response.destroy()
-            resolve({status, contentType, sample: new Uint8Array(), location})
-            return
-          }
-          const chunks: Buffer[] = []
-          let size = 0
-          let settled = false
-          const finish = () => {
-            if (settled) return
-            settled = true
-            resolve({status, contentType, sample: Buffer.concat(chunks, size)})
-            response.destroy()
-          }
-          response.on('data', (chunk: Buffer) => {
-            const part = chunk.subarray(0, SAMPLE_BYTES - size)
-            chunks.push(part)
-            size += part.length
-            if (size >= SAMPLE_BYTES) finish()
-          })
-          response.on('end', finish)
-          response.on('error', reject)
-          response.on('aborted', () => {
-            if (!settled) reject(new Error('Asset response aborted'))
-          })
-        },
-      )
-      request.on('error', reject)
-    })
+    const response = await getPinned(url, hostname, addresses, signal)
     if ([301, 302, 303, 307, 308].includes(response.status) && response.location) {
       next = new URL(response.location, url).href
       continue
