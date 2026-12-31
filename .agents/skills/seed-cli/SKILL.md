@@ -335,7 +335,8 @@ seed-cli document create -f content.md -p my-document --key mykey --dev
 - `-k, --key <name>`: Signing key name or account ID
 - `-a, --account <uid>`: Target space/account UID — publish under a different account using a delegated capability. The
   CLI automatically resolves a WRITER or AGENT capability for the signing key on the target account.
-- `--dry-run`: Preview extracted content without publishing
+- `--dry-run`: Publish nothing. Prints the content and, with a signing key, runs the create's own checks (address free,
+  path parent and `--parent` published, parent writable) and exits 1 on a refusal. Without a key it only previews
 - `--grobid-url <url>`: GROBID server URL for enhanced PDF extraction
 - `--dev`: Use development environment
 
