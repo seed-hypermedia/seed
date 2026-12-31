@@ -150,7 +150,10 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 	}
 
 	area := blob.AreaDefault
-	if visibility == blob.VisibilityPrivate {
+	switch visibility {
+	case blob.VisibilityPublic:
+		area = blob.AreaPublic
+	case blob.VisibilityPrivate:
 		area = blob.AreaPrivate
 	}
 
