@@ -157,6 +157,74 @@ describe('read verb', () => {
     expect(Array.isArray(root.entries)).toBe(true)
   })
 
+  describe.each(['attachment', 'memory', 'ipfs'] as const)('image output from %s', (source) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUd0AAAAASUVORK5CYII=',
+      'base64',
+    )
+
+    test.each([
+      {label: 'inlines a small image', acceptsImages: true, mimeType: 'image/png', size: png.length, shown: true},
+      {
+        label: 'keeps an oversized image as metadata',
+        acceptsImages: true,
+        mimeType: 'image/png',
+        size: 4_500_001,
+        shown: false,
+      },
+      {
+        label: 'keeps non-image bytes as metadata',
+        acceptsImages: true,
+        mimeType: 'application/pdf',
+        size: 4,
+        shown: false,
+      },
+      {
+        label: 'keeps images as metadata for text-only models',
+        acceptsImages: false,
+        mimeType: 'image/png',
+        size: png.length,
+        shown: false,
+      },
+    ])('$label', async ({acceptsImages, mimeType, size, shown}) => {
+      const context = makeContext({modelAcceptsImages: acceptsImages})
+      const name = mimeType === 'image/png' ? 'sample.png' : 'sample.pdf'
+      const bytes = Buffer.alloc(size)
+      if (mimeType === 'image/png') png.copy(bytes)
+      else bytes.fill(0xff)
+      let address: string
+      if (source === 'attachment') {
+        const {id} = sessionAttachments.saveSessionAttachment(context.stateDir, context.sessionId, {
+          name,
+          mimeType,
+          content: bytes,
+        })
+        address = `attachment:${id}`
+      } else if (source === 'memory') {
+        agentMemory.writeMemoryFile(context.stateDir, name, bytes)
+        address = `~/memory/${name}`
+      } else {
+        const cid = 'bafkreibm6jg3ux5qumhcn2b3flc3tyu6dmlb4xa7u5bf44yegnrjhc4yeq'
+        const fetchStub = spyOn(globalThis, 'fetch').mockResolvedValue(
+          new Response(new Uint8Array(bytes), {headers: {'content-type': mimeType}}),
+        )
+        cleanups.push(() => fetchStub.mockRestore())
+        address = `ipfs://${cid}`
+      }
+
+      const result = await executeReadVerb(context, {address})
+      expect(result).toMatchObject({mimeType, size})
+      expect(result.data).toBeUndefined()
+      expect(result.content).toBeUndefined()
+      if (shown) {
+        expect(result.piContent).toContainEqual({type: 'image', mimeType, data: bytes.toString('base64')})
+        expect(result.shownAsImage).toBe(true)
+      } else {
+        expect(result.piContent).toBeUndefined()
+      }
+    })
+  })
+
   test('reading a binary memory file says how to show it in chat, not just how to publish it', async () => {
     const context = makeContext()
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
