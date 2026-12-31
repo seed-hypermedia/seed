@@ -582,6 +582,13 @@
         "triggerId": "string"
       }
     },
+    "UpdateAppPrivateConfig": {
+      "fields": {
+        "_": "\"UpdateAppPrivateConfig\"",
+        "appId": "string",
+        "privateConfig": "Record<string, unknown>"
+      }
+    },
     "UpdateSession": {
       "fields": {
         "_": "\"UpdateSession\"",

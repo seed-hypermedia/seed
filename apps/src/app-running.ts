@@ -472,13 +472,20 @@ function readPrivateConfig(row: AppRunRow, deps: AppRunDeps): Record<string, unk
 
 /**
  * How an app or agent runs here. An app runs once someone runs it (an `app_runs` row); an agent
- * mounted on this server is always running, so its tools run with no Run step (and, until it has
- * an explicit run with private config, no private config).
+ * mounted on this server is always running, so its tools run with no Run step. Its config
+ * lives on the mount itself unless it has an explicit run.
  */
 function effectiveRun(db: Database, hostId: string): AppRunRow | null {
   const row = getRunRow(db, hostId)
   if (row) return row
-  const agent = db.query('SELECT account_id, created_at, updated_at FROM agents WHERE id = ?').get(hostId) as {
+  return mountedAgentRun(db, hostId)
+}
+
+function mountedAgentRun(db: Database, hostId: string): AppRunRow | null {
+  const agent = db
+    .query('SELECT account_id, app_private_config_ciphertext, created_at, updated_at FROM agents WHERE id = ?')
+    .get(hostId) as {
+    app_private_config_ciphertext: Uint8Array | null
     account_id: string
     created_at: number
     updated_at: number
@@ -488,7 +495,7 @@ function effectiveRun(db: Database, hostId: string): AppRunRow | null {
     app_id: hostId,
     space_uid: unpackHmId(hostId)?.uid ?? agent.account_id,
     started_by: agent.account_id,
-    private_config_ciphertext: null,
+    private_config_ciphertext: agent.app_private_config_ciphertext,
     created_at: agent.created_at,
     updated_at: agent.updated_at,
   }
@@ -521,19 +528,8 @@ async function schemaViolations(client: SeedClient, ref: unknown, value: unknown
   )
 }
 
-/**
- * Starts (or restarts) an app on this server. The signer must be able to write the app's space.
- * `privateConfig` replaces what was stored; omit it to keep the stored values.
- *
- * For a tool that is in no app or agent, this only gives the server the private config the tool's
- * writers run it with: such a tool is never open to other callers.
- */
-export async function runApp(
-  deps: AppRunDeps,
-  signer: string,
-  action: {appId: string; privateConfig?: Record<string, unknown>},
-): Promise<api.AppRunInfo> {
-  const appId = versionless(action.appId, 'app')
+/** Resolves a runnable host and enforces the same feature, server and writer checks for both verbs. */
+async function writableRunHost(deps: AppRunDeps, appId: UnpackedHypermediaId, signer: string) {
   let app = await loadRunHost(deps, appId)
   requireFeature(deps, app)
   // A tool on its own names no server: its writers keep its secrets on the server they use.
@@ -546,39 +542,97 @@ export async function runApp(
       if (!(error instanceof AppRunError) || !(await discoverDocument(deps.client, appId, STALE_APP_WAIT_MS)))
         throw error
       app = await loadRunHost(deps, appId)
+      requireFeature(deps, app)
       await requireRunsHere(deps, appId, app)
     }
   }
   await requireSpaceWriter(deps.client, appId, signer)
-  const existing = getRunRow(deps.db, appId.id)
-  let privateConfig = existing ? readPrivateConfig(existing, deps) : {}
-  if (action.privateConfig !== undefined) {
-    // New values replace the ones held for the same fields; fields not given keep theirs, so a
-    // single secret can change without sending the others again.
-    const merged = {...privateConfig, ...action.privateConfig}
-    // The host's schema covers the fields it declares. The rest are kept for its tools, each of
-    // which declares what it needs and is checked when it is called.
-    const violations = await schemaViolations(
-      deps.client,
-      app.metadata.privateConfigSchema,
-      await declaredPart(deps.client, app.metadata.privateConfigSchema, merged),
-    )
-    if (violations.length) throw new AppRunError(400, `Private config does not match the app: ${violations.join('; ')}`)
-    privateConfig = merged
-  }
-  const ciphertext = Object.keys(privateConfig).length
-    ? deps.encrypt(new TextEncoder().encode(JSON.stringify(privateConfig)))
-    : null
-  const now = Date.now()
-  deps.db
-    .query(
-      `INSERT INTO app_runs (app_id, space_uid, started_by, private_config_ciphertext, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (app_id) DO UPDATE SET started_by = excluded.started_by,
-         private_config_ciphertext = excluded.private_config_ciphertext, updated_at = excluded.updated_at`,
-    )
-    .run(appId.id, appId.uid, signer, ciphertext, existing?.created_at ?? now, now)
-  return toRunInfo(getRunRow(deps.db, appId.id)!, deps)
+  return app
+}
+
+/** RunApp deliberately starts a host. UpdateAppPrivateConfig is a separate wire verb so old
+ * servers reject it instead of silently treating a settings save as a request to start. */
+export function runApp(
+  deps: AppRunDeps,
+  signer: string,
+  action: {appId: string; privateConfig?: Record<string, unknown>},
+): Promise<api.AppRunInfo> {
+  return writeRunConfig(deps, signer, action, 'start')
+}
+
+export function updateAppPrivateConfig(
+  deps: AppRunDeps,
+  signer: string,
+  action: api.UpdateAppPrivateConfig,
+): Promise<api.AppRunInfo> {
+  const patch = action.privateConfig
+  if (
+    !patch ||
+    typeof patch !== 'object' ||
+    (Object.getPrototypeOf(patch) !== Object.prototype && Object.getPrototypeOf(patch) !== null)
+  )
+    throw new AppRunError(400, 'privateConfig must be an object')
+  return writeRunConfig(deps, signer, action, 'update')
+}
+
+async function writeRunConfig(
+  deps: AppRunDeps,
+  signer: string,
+  action: {appId: string; privateConfig?: Record<string, unknown>},
+  mode: 'start' | 'update',
+): Promise<api.AppRunInfo> {
+  const appId = versionless(action.appId, 'app')
+  const host = await writableRunHost(deps, appId, signer)
+  if (mode === 'update' && !effectiveRun(deps.db, appId.id)) throw new AppRunError(409, NOT_RUNNING)
+  const ref = host.metadata.privateConfigSchema
+  const schema =
+    action.privateConfig !== undefined && typeof ref === 'string' && ref
+      ? await loadSchemaRef(deps.client, ref).catch(() => {
+          throw new AppRunError(400, 'Private config schema could not be loaded')
+        })
+      : null
+
+  // No awaits inside the transaction. A stop or another key patch during discovery/schema I/O
+  // is visible here, and no writer can change the config between validation and storage.
+  return deps.db
+    .transaction(() => {
+      const explicit = getRunRow(deps.db, appId.id)
+      const current = explicit ?? mountedAgentRun(deps.db, appId.id)
+      if (mode === 'update' && !current) throw new AppRunError(409, NOT_RUNNING)
+      const config = {...(current && readPrivateConfig(current, deps)), ...action.privateConfig}
+      if (schema) {
+        const fields = new Set(structFields(schema.schema).map((field) => field.name))
+        const declared = Object.fromEntries(Object.entries(config).filter(([name]) => fields.has(name)))
+        // A violation can quote the submitted value (for example a literal mismatch).
+        if (validateSchema(schema.schema, declared, '$', {}, schema.registry).length)
+          throw new AppRunError(400, 'Private config does not match the app schema')
+      }
+      const ciphertext = Object.keys(config).length
+        ? deps.encrypt(new TextEncoder().encode(JSON.stringify(config)))
+        : null
+      const now = Date.now()
+      if (mode === 'start') {
+        deps.db
+          .query(
+            `INSERT INTO app_runs (app_id, space_uid, started_by, private_config_ciphertext, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (app_id) DO UPDATE SET started_by = excluded.started_by,
+             private_config_ciphertext = excluded.private_config_ciphertext, updated_at = excluded.updated_at`,
+          )
+          .run(appId.id, appId.uid, signer, ciphertext, explicit?.created_at ?? now, now)
+        // An explicit start takes ownership of any config previously held by the mount.
+        if (!explicit && current?.private_config_ciphertext) clearMountedConfig(deps.db, appId.id)
+      } else if (explicit) {
+        deps.db
+          .query('UPDATE app_runs SET private_config_ciphertext = ?, updated_at = ? WHERE app_id = ?')
+          .run(ciphertext, now, appId.id)
+      } else {
+        deps.db
+          .query('UPDATE agents SET app_private_config_ciphertext = ?, updated_at = ? WHERE id = ?')
+          .run(ciphertext, now, appId.id)
+      }
+      return toRunInfo(effectiveRun(deps.db, appId.id)!, deps)
+    })
+    .immediate()
 }
 
 /**
@@ -603,11 +657,20 @@ export async function checkAppRun(
   }
 }
 
+function clearMountedConfig(db: Database, appId: string): void {
+  db.query(
+    'UPDATE agents SET app_private_config_ciphertext = NULL WHERE id = ? AND app_private_config_ciphertext IS NOT NULL',
+  ).run(appId)
+}
+
 /** Stops an app and forgets its private config. The signer must be able to write the app's space. */
 export async function stopApp(deps: AppRunDeps, signer: string, action: {appId: string}): Promise<void> {
   const appId = versionless(action.appId, 'app')
   await requireSpaceWriter(deps.client, appId, signer)
-  deps.db.query('DELETE FROM app_runs WHERE app_id = ?').run(appId.id)
+  deps.db.transaction(() => {
+    deps.db.query('DELETE FROM app_runs WHERE app_id = ?').run(appId.id)
+    clearMountedConfig(deps.db, appId.id)
+  })()
 }
 
 /** Whether an app runs here, with the names (never the values) of its private config. */
