@@ -86,6 +86,11 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 	}
 	derive := idx.docFieldsDeriver()
 
+	blks, err := withFileCodecs(blks)
+	if err != nil {
+		return err
+	}
+
 	// Order the entire send before splitting transactions. Otherwise a Profile
 	// in the last chunk can arrive after a default-area claim already went live.
 	var identities, content []int
@@ -138,6 +143,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 			ids := make([]int64, len(batch))
 			exists := make([]bool, len(batch))
 			newlyPlaced := make([]bool, len(batch))
+			corrected := make([]bool, len(batch))
 			var wakes []stashWake
 
 			for i, pos := range batch {
@@ -150,6 +156,14 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				}
 
 				ids[i], exists[i] = id, existed
+
+				// A file node we held as raw has links to index now.
+				if existed && codec == multicodec.DagPb && isFileNode(blk.RawData()) {
+					corrected[i], err = correctFileCodec(conn, id)
+					if err != nil {
+						return err
+					}
+				}
 
 				if send == nil {
 					if !wc.legacy {
@@ -209,7 +223,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 
 				// A blob we held before is indexed again only when this send
 				// placed it somewhere new: a claim may have waited for that.
-				if !indexable || (exists && !newlyPlaced[i]) {
+				if !indexable || (exists && !newlyPlaced[i] && !corrected[i]) {
 					return nil
 				}
 
