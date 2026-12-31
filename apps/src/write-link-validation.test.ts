@@ -80,6 +80,50 @@ describe('assertHmContentLinks', () => {
     )
   })
 
+  const ion = 'z6MkpVa5nMUR5ZaUEyV1SE48KTNbwTuHRd83RwLgMKc4nGU3'
+  const ionPath = '/z6KxcxHXYuKSqS?v=version#block'
+
+  test.each([
+    ['truncated', 'z6MkpVa5nMUR5ZaUEyV1SE48KTNbwLuNoTBD', 'malformed hm:// links'],
+    ['spliced', 'z6MkpVa5nMUR5ZaUEyV1SE48KTNbwHr4qvcYKPuSZzhno', 'malformed hm:// links'],
+    ['reported character typo', 'z6MkpVa5nMUR5ZaUEyV1SE48KTNbwTurHRd83RwLgMKc4nGU3', 'malformed hm:// links'],
+    ['valid but missing', `${ion.slice(0, -1)}4`, 'do not exist on the server'],
+  ])('suggests the write account for a %s ID without accepting the link', async (_, typo, reason) => {
+    const client = fakeClient(() => 'not-found')
+    const bad = `hm://${typo}${ionPath}`
+    const error = await assertHmContentLinks(client, [linkedParagraph(bad)], {self: `hm://${ion}/write`}).catch(
+      (err: Error) => err,
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain(reason)
+    expect((error as Error).message).toContain(`${bad} (did you mean hm://${ion}${ionPath}?)`)
+  })
+
+  test('uses well-formed accounts later in the content, without new lookups', async () => {
+    const client = fakeClient(() => 'found')
+    const bad = `hm://${ion.slice(0, 20)}/path`
+    await expect(
+      assertHmContentLinks(client, [linkedParagraph(bad), linkedParagraph(`hm://${ion}/other`)]),
+    ).rejects.toThrow(`did you mean hm://${ion}/path?`)
+    expect(client.asked).toEqual([])
+  })
+
+  test('does not guess for short prefixes, tied candidates, or missing paths on a known account', async () => {
+    const nearby = `${ion.slice(0, -1)}4`
+    const client = fakeClient((link) => (link === `hm://${nearby}/known` ? 'found' : 'not-found'))
+    for (const uid of [ion.slice(0, 19), ion.slice(0, 20), ion]) {
+      const error = await assertHmContentLinks(
+        client,
+        [linkedParagraph(`hm://${uid}/missing`), linkedParagraph(`hm://${nearby}/known`)],
+        {
+          self: `hm://${ion}/write`,
+        },
+      ).catch((err: Error) => err)
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).not.toContain('did you mean')
+    }
+  })
+
   test('resolvable links pass, deduped', async () => {
     const client = fakeClient(() => 'found')
     await assertHmContentLinks(client, [linkedParagraph(GOOD), linkedParagraph(GOOD), embedBlock(GOOD2)])
