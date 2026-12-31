@@ -21848,6 +21848,16 @@ function writeToolError(command: string, message: string, details?: Record<strin
   return {type: 'hypermedia_write_error', command, message, ...(details ? {details} : {})}
 }
 
+/** Whether `value` decodes as a CID; used to catch miscopied `?v=` versions before the server does. */
+function isCidString(value: string): boolean {
+  try {
+    CID.parse(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Every hm: link in a block tree: Link/Embed annotations plus link-bearing blocks (Embed, Button, …). */
 export function collectHmContentLinks(nodes: HMBlockNode[]): string[] {
   const links: string[] = []
@@ -21932,6 +21942,12 @@ export async function assertHmContentLinks(
       blobs.principalFromString(id.uid)
     } catch {
       malformed.push(link)
+      continue
+    }
+    // A `?v=` version is one or more dot-joined Change CIDs. A miscopied CID otherwise reaches the
+    // server, which refuses the whole publish with an opaque "failed to parse version" 500.
+    if (id.version && !id.version.split('.').every(isCidString)) {
+      malformed.push(`${link} (its ?v= version is not a valid CID; copy it again from the source)`)
       continue
     }
     if (selfId && id.uid === selfId.uid && (id.path ?? []).join('/') === (selfId.path ?? []).join('/')) continue
