@@ -545,13 +545,22 @@ export function registerDocumentCommands(program: Command) {
           chosenParent = unpackHmId(options.parent)
           if (!chosenParent) throw new Error(`--parent is not an hm:// document id: ${options.parent}`)
         }
+        // The address is checked apart from the placement: a nested path needs its path parent
+        // published, whether the Card goes there, to --parent, or nowhere (--no-parent).
         const placement = childId
-          ? await planParentPlacement({client, childId, parentId: chosenParent, childType: resolvedMeta.type, unplaced})
+          ? await planParentPlacement({
+              client,
+              childId,
+              parentId: chosenParent,
+              childType: resolvedMeta.type,
+              unplaced,
+              requirePathParent: true,
+            })
           : null
-        if (placement?.status === 'missing' && (chosenParent || (placement.parentId.path ?? []).length)) {
+        if (placement?.status === 'missing' && chosenParent) {
           throw new Error(
             `No document is published at ${packHmId(placement.parentId)}, where the new document would be placed. ` +
-              (chosenParent ? 'Name an existing document with --parent.' : 'Create the parent document first.'),
+              'Name an existing document with --parent.',
           )
         }
         let parentBlobs: {data: Uint8Array; cid: string}[] = []
