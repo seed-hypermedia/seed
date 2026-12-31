@@ -120,7 +120,7 @@ export type ParsedInput = {
   metadata: HMMetadata
   fileBlobs: CollectedBlob[]
   tree?: BlockNode[] // parsed block tree for smart diffing in update
-  blocks?: HMBlockNode[] // for dry-run rendering
+  blocks?: HMBlockNode[] // the content as blocks, which --dry-run prints
   source?: string // extraction method label
 }
 
@@ -204,6 +204,7 @@ export async function readInput(options: {file?: string; grobidUrl?: string; qui
       metadata: {},
       fileBlobs: resolved.blobs,
       tree: nodes.map(hmBlockNodeToBlockNode),
+      blocks: nodes,
     }
   }
 
@@ -221,7 +222,7 @@ export async function readInput(options: {file?: string; grobidUrl?: string; qui
 
   const ops = flattenToOperations(resolvedTree)
 
-  return {ops, metadata, fileBlobs: resolved.blobs, tree: resolvedTree}
+  return {ops, metadata, fileBlobs: resolved.blobs, tree: resolvedTree, blocks: resolved.nodes}
 }
 
 /**
