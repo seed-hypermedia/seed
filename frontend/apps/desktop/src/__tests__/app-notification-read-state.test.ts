@@ -1,4 +1,10 @@
 import {decode as cborDecode} from '@ipld/dag-cbor'
+import {
+  createEmptyNotificationState,
+  reduceNotificationStateActions,
+  type NotificationMutationAction,
+  type NotificationStateSnapshot,
+} from '@shm/shared/models/notification-state'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {base58btc} from 'multiformats/bases/base58'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -31,6 +37,10 @@ vi.mock('../app-grpc', () => ({
 
 vi.mock('../app-invalidation', () => ({
   appInvalidateQueries: appInvalidateQueriesMock,
+}))
+
+vi.mock('../app-focus', () => ({
+  isAnyWindowFocused: () => true,
 }))
 
 vi.mock('../logger', () => ({
@@ -282,5 +292,203 @@ describe('app notification read state', () => {
     const status = await read.getSyncStatus(accountUid)
     expect(status.dirty).toBe(true)
     expect(status.lastSyncError).toContain('network down')
+  })
+})
+
+describe('app notification background sync', () => {
+  const NOTIFY_HOST = 'https://notify.example'
+  const STORE_KEY = 'NotificationsState-v001'
+  const TEN_MINUTES_MS = 10 * 60_000
+  const fetchMock = vi.fn()
+  /** What the notify server holds, by account. */
+  const remote: Record<string, NotificationStateSnapshot> = {}
+
+  const uid = (index: number) => base58btc.encode(new Uint8Array([9, 9, 9, index]))
+
+  function snapshot(accountUid: string, email: string | null, verified: boolean): NotificationStateSnapshot {
+    const state = createEmptyNotificationState(accountUid)
+    return {
+      ...state,
+      config: {...state.config, email, verifiedTime: verified ? '2026-01-01T00:00:00.000Z' : null},
+    }
+  }
+
+  /** Puts an account on the server and in the store left by an earlier app session. */
+  function seedAccount(accountUid: string, state: NotificationStateSnapshot) {
+    remote[accountUid] = state
+    storeData[STORE_KEY] ??= {version: 1, accounts: {}}
+    storeData[STORE_KEY].accounts[accountUid] = {
+      snapshot: structuredClone(state),
+      pendingActions: [],
+      lastSyncAtMs: 500,
+      lastSyncError: null,
+    }
+  }
+
+  /** Counts the state fetches the server got from an account since the last mock clear. */
+  function syncCount(accountUid: string) {
+    return fetchMock.mock.calls.filter(([, init]) => {
+      const body = cborDecode(init.body as Uint8Array) as {action: string; signer: Uint8Array}
+      return body.action === 'get-notification-state' && base58btc.encode(body.signer) === accountUid
+    }).length
+  }
+
+  function storeWrites() {
+    return appStoreMock.set.mock.calls.filter(([key]) => key === STORE_KEY).length
+  }
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    for (const key of Object.keys(storeData)) delete storeData[key]
+    for (const key of Object.keys(remote)) delete remote[key]
+    storeData['NotifyServiceHost'] = NOTIFY_HOST
+    fetchMock.mockReset()
+    fetchMock.mockImplementation((_url: string, init: {body: Uint8Array}) => {
+      const body = cborDecode(init.body) as {signer: Uint8Array; actions?: NotificationMutationAction[]}
+      const accountUid = base58btc.encode(body.signer)
+      remote[accountUid] = reduceNotificationStateActions(remote[accountUid]!, body.actions ?? [])
+      return jsonResponse(remote[accountUid])
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(1_000))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('syncs only the account whose email was just set at the fast cadence', async () => {
+    const pending = uid(0)
+    const verified = Array.from({length: 20}, (_, index) => uid(index + 1))
+    seedAccount(pending, snapshot(pending, null, false))
+    for (const account of verified) seedAccount(account, snapshot(account, 'done@example.com', true))
+    const notifications = await import('../app-notifications')
+    notifications.startNotificationBackgroundSync()
+    await vi.advanceTimersByTimeAsync(0)
+    notifications.setLocalNotificationConfig({accountUid: pending, email: 'new@example.com'})
+    await vi.advanceTimersByTimeAsync(30_000)
+    fetchMock.mockClear()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(verified.map(syncCount)).toEqual(verified.map(() => 1))
+    expect(syncCount(pending)).toBeGreaterThanOrEqual(9)
+    expect(syncCount(pending)).toBeLessThanOrEqual(11)
+  })
+
+  it('starts the fast cadence at once when the email is set between two normal rounds', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, null, false))
+    const notifications = await import('../app-notifications')
+    notifications.startNotificationBackgroundSync()
+    await vi.advanceTimersByTimeAsync(5_000)
+    notifications.setLocalNotificationConfig({accountUid: account, email: 'new@example.com'})
+    await vi.advanceTimersByTimeAsync(0)
+    fetchMock.mockClear()
+
+    await vi.advanceTimersByTimeAsync(3_000)
+
+    expect(syncCount(account)).toBe(1)
+  })
+
+  it('keeps the normal cadence for an email left pending by an earlier session', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, 'old@example.com', false))
+    const notifications = await import('../app-notifications')
+    notifications.startNotificationBackgroundSync()
+    await vi.advanceTimersByTimeAsync(0)
+    fetchMock.mockClear()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(syncCount(account)).toBe(1)
+  })
+
+  it('returns to the normal cadence 10 minutes after the email was set', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, null, false))
+    const notifications = await import('../app-notifications')
+    notifications.startNotificationBackgroundSync()
+    notifications.setLocalNotificationConfig({accountUid: account, email: 'new@example.com'})
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS - 30_000)
+    fetchMock.mockClear()
+    await vi.advanceTimersByTimeAsync(27_000)
+    expect(syncCount(account)).toBeGreaterThanOrEqual(8)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    fetchMock.mockClear()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(syncCount(account)).toBe(2)
+  })
+
+  it('returns to the normal cadence as soon as the email is verified', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, null, false))
+    const notifications = await import('../app-notifications')
+    notifications.startNotificationBackgroundSync()
+    notifications.setLocalNotificationConfig({accountUid: account, email: 'new@example.com'})
+    await vi.advanceTimersByTimeAsync(1_000)
+    remote[account] = snapshot(account, 'new@example.com', true)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(notifications.getLocalNotificationConfig(account).verifiedTime).not.toBeNull()
+    fetchMock.mockClear()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(syncCount(account)).toBe(1)
+  })
+
+  it('neither writes nor broadcasts when a sync brings back the state the app has', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, 'done@example.com', true))
+    const notifications = await import('../app-notifications')
+
+    await notifications.syncNotificationsNow({accountUid: account})
+
+    expect(syncCount(account)).toBe(1)
+    expect(storeWrites()).toBe(0)
+    expect(appInvalidateQueriesMock).not.toHaveBeenCalled()
+    expect(notifications.getLocalNotificationSyncStatus(account).lastSyncAtMs).toBe(1_000)
+  })
+
+  it('writes and broadcasts when a sync brings back a changed state', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, 'new@example.com', false))
+    remote[account] = snapshot(account, 'new@example.com', true)
+    const notifications = await import('../app-notifications')
+
+    await notifications.syncNotificationsNow({accountUid: account})
+
+    expect(storeWrites()).toBe(1)
+    expect(storeData[STORE_KEY].accounts[account].snapshot).toEqual(remote[account])
+    expect(appInvalidateQueriesMock.mock.calls.map(([key]) => key)).toEqual([
+      [queryKeys.NOTIFICATION_INBOX, account],
+      [queryKeys.NOTIFICATION_READ_STATE, account],
+      [queryKeys.NOTIFICATION_SYNC_STATUS, account],
+      [queryKeys.NOTIFICATION_CONFIG, NOTIFY_HOST, account],
+    ])
+  })
+
+  it('writes and broadcasts a sync error once when it appears and once when it clears', async () => {
+    const account = uid(0)
+    seedAccount(account, snapshot(account, 'done@example.com', true))
+    const notifications = await import('../app-notifications')
+    const sync = async () => {
+      appStoreMock.set.mockClear()
+      appInvalidateQueriesMock.mockClear()
+      await notifications.syncNotificationsNow({accountUid: account})
+      return {writes: storeWrites(), broadcasts: appInvalidateQueriesMock.mock.calls.length}
+    }
+
+    fetchMock.mockRejectedValueOnce(new Error('network down')).mockRejectedValueOnce(new Error('network down'))
+    expect(await sync()).toEqual({writes: 1, broadcasts: 4})
+    expect(notifications.getLocalNotificationSyncStatus(account).lastSyncError).toBe('network down')
+    expect(await sync()).toEqual({writes: 0, broadcasts: 0})
+    expect(await sync()).toEqual({writes: 1, broadcasts: 4})
+    expect(notifications.getLocalNotificationSyncStatus(account).lastSyncError).toBeNull()
   })
 })

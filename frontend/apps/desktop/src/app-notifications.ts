@@ -16,6 +16,7 @@ import {
   type QueuedNotificationAction,
 } from '@shm/shared/models/notification-state'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import isEqual from 'lodash/isEqual'
 import {base58btc} from 'multiformats/bases/base58'
 import {isAnyWindowFocused} from './app-focus'
 import {grpcClient} from './app-grpc'
@@ -27,10 +28,12 @@ const NOTIFICATIONS_STORE_KEY = 'NotificationsState-v001'
 const NOTIFY_SERVICE_HOST_KEY = 'NotifyServiceHost'
 const SYNC_INTERVAL_MS = 30_000
 const SYNC_DEBOUNCE_MS = 1_000
-// While an account's email verification is pending, sync more aggressively so we
-// notice when the user clicks the verification link (and reflect the verified
-// state + saved email) within a few seconds instead of waiting a full interval.
+// Right after the user sets an email, sync that account more aggressively so we
+// notice when they click the verification link (and reflect the verified state +
+// saved email) within a few seconds instead of waiting a full interval. An email
+// can stay unverified forever, so this only lasts for a while after it was set.
 const PENDING_VERIFICATION_SYNC_MS = 3_000
+const PENDING_VERIFICATION_WINDOW_MS = 10 * 60_000
 
 type AccountNotificationsState = {
   snapshot: NotificationStateSnapshot
@@ -242,6 +245,9 @@ function toIngestStatus(): NotificationIngestStatus {
 let store = loadStore()
 let hasStartedSyncLoop = false
 let syncIntervalHandle: ReturnType<typeof setTimeout> | null = null
+let nextFullSyncAtMs = 0
+// Accounts whose email was set in this app session -> when their fast sync ends.
+const fastSyncUntilMs = new Map<string, number>()
 const syncDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const syncInFlight = new Map<string, Promise<NotificationReadMutationResult>>()
 let nextClientActionId = 0
@@ -285,6 +291,31 @@ function updateAccountState(
   }
   writeStore()
   return next
+}
+
+/**
+ * Stores what a sync brought back and returns whether anything changed. Most syncs
+ * return the state we already have: those only move `lastSyncAtMs`, which stays in
+ * memory because writing the store rewrites the whole settings file.
+ */
+function updateAccountStateFromSync(
+  accountUid: string,
+  updater: (current: AccountNotificationsState) => AccountNotificationsState,
+): boolean {
+  const current = getOrCreateAccountState(accountUid)
+  const next = updater(current)
+  if (isEqual({...next, lastSyncAtMs: current.lastSyncAtMs}, current)) {
+    store = {
+      ...store,
+      accounts: {
+        ...store.accounts,
+        [accountUid]: {...current, lastSyncAtMs: next.lastSyncAtMs},
+      },
+    }
+    return false
+  }
+  updateAccountState(accountUid, () => next)
+  return true
 }
 
 function createQueuedAction(action: NotificationMutationAction): QueuedNotificationAction {
@@ -360,20 +391,21 @@ async function runSync(accountUid: string, notifyServiceHost?: string): Promise<
     host = await resolveNotifyHost(notifyServiceHost)
   } catch (error: any) {
     log.warn('Notification sync skipped: no notify host configured', {accountUid})
-    updateAccountState(accountUid, (current) => ({
+    const changed = updateAccountStateFromSync(accountUid, (current) => ({
       ...current,
       lastSyncError: error.message,
     }))
-    invalidateAllNotificationQueries(accountUid)
+    if (changed) invalidateAllNotificationQueries(accountUid)
     return toReadMutationResult(accountUid, previousReadState, previousSyncStatus)
   }
 
   const signer = buildDesktopSigner(accountUid)
   const syncStart = Date.now()
+  let changed = false
 
   try {
     const remoteState = await getNotificationState(host, signer)
-    updateAccountState(accountUid, (current) => ({
+    changed = updateAccountStateFromSync(accountUid, (current) => ({
       ...current,
       snapshot: reduceNotificationStateActions(
         {
@@ -392,7 +424,7 @@ async function runSync(accountUid: string, notifyServiceHost?: string): Promise<
         actions: pendingBeforeApply,
       })
       const appliedIds = new Set(pendingBeforeApply.map((action) => action.clientActionId))
-      updateAccountState(accountUid, (current) => {
+      const applied = updateAccountStateFromSync(accountUid, (current) => {
         const remainingPendingActions = current.pendingActions.filter(
           (action) => !appliedIds.has(action.clientActionId),
         )
@@ -404,13 +436,15 @@ async function runSync(accountUid: string, notifyServiceHost?: string): Promise<
           lastSyncError: null,
         }
       })
+      changed = applied || changed
     }
   } catch (error: any) {
-    updateAccountState(accountUid, (current) => ({
+    const failed = updateAccountStateFromSync(accountUid, (current) => ({
       ...current,
       lastSyncAtMs: syncStart,
       lastSyncError: error?.message || String(error),
     }))
+    changed = failed || changed
     log.warn('Notification sync failed', {
       accountUid,
       host,
@@ -418,7 +452,7 @@ async function runSync(accountUid: string, notifyServiceHost?: string): Promise<
     })
   }
 
-  invalidateAllNotificationQueries(accountUid)
+  if (changed) invalidateAllNotificationQueries(accountUid)
   return toReadMutationResult(accountUid, previousReadState, previousSyncStatus)
 }
 
@@ -428,33 +462,48 @@ function syncAllAccountsInBackground() {
   }
 }
 
-/** True when any account has an email pending verification (email set, not yet verified). */
-function hasAnyPendingVerification() {
-  return Object.values(store.accounts).some((account) => {
-    const config = account.snapshot.config
-    return Boolean(config.email) && !config.verifiedTime
+/** Accounts whose email was set recently in this app session and is not verified yet. */
+function getFastSyncAccounts() {
+  const now = Date.now()
+  return Array.from(fastSyncUntilMs.keys()).filter((accountUid) => {
+    const config = store.accounts[accountUid]?.snapshot.config
+    const isPending = Boolean(config?.email) && !config?.verifiedTime
+    return isPending && now < fastSyncUntilMs.get(accountUid)!
   })
 }
 
+function scheduleNextFullSync() {
+  nextFullSyncAtMs = Date.now() + SYNC_INTERVAL_MS * (isAnyWindowFocused() ? 1 : 10)
+}
+
+/**
+ * Arms the single background sync timer: it fires for the next round of all
+ * accounts, or earlier to sync only the accounts in their fast window.
+ */
 function scheduleNextNotificationSync() {
-  const intervalMs = hasAnyPendingVerification()
-    ? PENDING_VERIFICATION_SYNC_MS
-    : SYNC_INTERVAL_MS * (isAnyWindowFocused() ? 1 : 10)
+  if (syncIntervalHandle) clearTimeout(syncIntervalHandle)
+  const untilFullSyncMs = Math.max(0, nextFullSyncAtMs - Date.now())
+  const delayMs =
+    getFastSyncAccounts().length > 0 ? Math.min(PENDING_VERIFICATION_SYNC_MS, untilFullSyncMs) : untilFullSyncMs
   syncIntervalHandle = setTimeout(() => {
-    syncAllAccountsInBackground()
-    if (hasStartedSyncLoop) {
-      scheduleNextNotificationSync()
+    if (Date.now() >= nextFullSyncAtMs) {
+      scheduleNextFullSync()
+      syncAllAccountsInBackground()
+    } else {
+      for (const accountUid of getFastSyncAccounts()) {
+        void syncAccount(accountUid, accountNotifyHostHints.get(accountUid))
+      }
     }
-  }, intervalMs)
+    scheduleNextNotificationSync()
+  }, delayMs)
 }
 
 /** Starts the shared desktop notification background sync loop. */
 export function startNotificationBackgroundSync() {
   if (hasStartedSyncLoop) return
   hasStartedSyncLoop = true
-  if (!syncIntervalHandle) {
-    scheduleNextNotificationSync()
-  }
+  scheduleNextFullSync()
+  scheduleNextNotificationSync()
   syncAllAccountsInBackground()
 }
 
@@ -561,6 +610,9 @@ export function setLocalNotificationConfig(input: {accountUid: string; email: st
   }))
   invalidateAllNotificationQueries(input.accountUid)
   scheduleSync(input.accountUid, 0, 'set-config', input.notifyServiceHost)
+  fastSyncUntilMs.set(input.accountUid, Date.now() + PENDING_VERIFICATION_WINDOW_MS)
+  // The timer may be waiting for a full interval: re-arm it so fast sync starts now.
+  if (hasStartedSyncLoop) scheduleNextNotificationSync()
   return toConfigResponse(input.accountUid, input.notifyServiceHost)
 }
 
