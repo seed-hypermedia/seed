@@ -1,6 +1,8 @@
+import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
 import {parseDraftFilename} from '@seed-hypermedia/client/blocks-to-markdown'
 import {
   HMDocumentMetadataSchema,
+  HMBlockNodeSchema,
   HMDraft,
   HMDraftContent,
   HMDraftContentSchema,
@@ -468,7 +470,13 @@ async function readDraftContent(draftId: string, indexEntry: HMListedDraft): Pro
   // .json (legacy format)
   try {
     const fileContent = await fs.readFile(file.path, 'utf-8')
-    return HMDraftContentSchema.parse(JSON.parse(fileContent))
+    const draft = HMDraftContentSchema.parse(JSON.parse(fileContent))
+    // Older inline drafts stored the web-format seed unchanged. Recover it
+    // in memory so an untouched draft opens and publishes without an autosave.
+    if (draft.content.length && draft.content.every((node) => node && typeof node === 'object' && 'block' in node)) {
+      return {...draft, content: hmBlocksToEditorContent(z.array(HMBlockNodeSchema).parse(draft.content))}
+    }
+    return draft
   } catch (e) {
     console.error(`Failed to read json draft ${draftId}:`, e)
     return null
@@ -517,6 +525,23 @@ function serializeDraftMutation<T>(operation: () => Promise<T>): Promise<T> {
   return result
 }
 
+// Check the editor tree envelope without stripping editor-owned props or
+// inline content. The desktop store must never accept published block nodes.
+function isEditorBlockEnvelope(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const block = value as Record<string, unknown>
+  return (
+    typeof block.id === 'string' &&
+    typeof block.type === 'string' &&
+    !!block.props &&
+    typeof block.props === 'object' &&
+    Array.isArray(block.children) &&
+    block.children.every(isEditorBlockEnvelope)
+  )
+}
+
+const EditorDraftContentSchema = z.array(z.custom<EditorBlock>(isEditorBlockEnvelope, 'Expected desktop editor blocks'))
+
 const DraftWriteSchema = z.object({
   id: z.string(),
   locationUid: z.string().optional(),
@@ -524,7 +549,7 @@ const DraftWriteSchema = z.object({
   editUid: z.string().optional(),
   editPath: z.string().array().optional(),
   metadata: HMDocumentMetadataSchema,
-  content: z.any(),
+  content: EditorDraftContentSchema,
   signingAccount: z.string().optional(),
   deps: z.array(z.string().min(1)).default([]),
   navigation: z.array(HMNavigationItemSchema).optional(),
@@ -594,6 +619,7 @@ export function compareAndSwapDraft(expected: HMDraft, replacement: HMDraft): Pr
     await writeDraft(
       {
         ...replacement,
+        content: EditorDraftContentSchema.parse(replacement.content),
         maintenancePreviousDeps: [
           ...(current?.maintenancePreviousDeps ?? []),
           ...(isDeepStrictEqual(expected.deps, replacement.deps) ? [] : [expected.deps]),

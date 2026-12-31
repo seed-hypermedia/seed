@@ -1,4 +1,5 @@
 import {isToolHostType} from '@seed-hypermedia/client/apps'
+import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {roleCanWrite, useSelectedAccountCapability} from '@/models/access-control'
@@ -265,7 +266,8 @@ export function appendDraftCardEmbed(getEditor: () => any, draftId: string, pare
         editUid: draft.editUid,
         editPath: draft.editPath,
         metadata: draft.metadata,
-        content,
+        // The shared helper preserves existing editor blocks and appends a single editor embed.
+        content: content as EditorBlock[],
         deps: draft.deps,
         navigation: draft.navigation,
         visibility: draft.visibility,
