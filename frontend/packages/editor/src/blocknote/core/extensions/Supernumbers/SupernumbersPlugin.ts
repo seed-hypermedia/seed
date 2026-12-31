@@ -63,7 +63,7 @@ function buildDecorations(doc: Parameters<typeof DecorationSet.create>[0], data:
     widget.setAttribute('aria-label', `Open references (${total}): ${sources}`)
     widget.title = `References: ${sources}`
     widget.className =
-      'bn-supernumber-badge inline-flex items-center justify-center rounded-md border px-1 py-0 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground bg-background select-none'
+      'bn-supernumber-badge inline-flex items-center justify-center size-6 rounded-full border border-border p-0 font-sans text-xs leading-none font-medium text-muted-foreground hover:text-foreground whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden [a&]:hover:bg-accent [a&]:hover:text-accent-foreground bg-background select-none'
     widget.textContent = String(total)
     widget.dataset.blockId = blockId
 
