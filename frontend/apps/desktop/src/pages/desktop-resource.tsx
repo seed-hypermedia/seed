@@ -43,7 +43,7 @@ import {useHostSession} from '@/models/host'
 import {usePushAfterAction} from '@/models/push-after-action'
 import {useOpenUrl} from '@/open-url'
 import {prefetchSeedSiteLinks} from '@/seed-site-links'
-import {useSelectedAccount, useSelectedAccountId} from '@/selected-account'
+import {useSelectedAccountId} from '@/selected-account'
 import {reportTelemetry, telemetryKeyForId, TelemetryStage} from '@/telemetry'
 import {client} from '@/trpc'
 import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
@@ -484,7 +484,6 @@ export default function DesktopResourcePage() {
   // :metadata view) so we never clobber the body with an empty array.
   const lastPublishedContentRef = useRef<any>(null)
   const selectedAccountId = useSelectedAccountId()
-  const selectedAccount = useSelectedAccount()
   const handleEditorReady = useCallback((editor: any) => {
     editorRef.current = editor
   }, [])
@@ -1410,7 +1409,7 @@ export default function DesktopResourcePage() {
                   }
                   editingFloatingActions={editingFloatingActions}
                   signingAccountId={selectedAccountId || undefined}
-                  publishAccountUid={selectedAccount?.id?.uid || undefined}
+                  publishAccountUid={selectedAccountId || undefined}
                   perspectiveAccountUid={selectedAccountId}
                   linkExtensionOptions={linkExtensionOptions}
                   attributeAutocomplete={attributeAutocomplete}
