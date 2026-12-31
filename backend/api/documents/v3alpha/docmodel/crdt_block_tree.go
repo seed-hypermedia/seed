@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"seed/backend/core"
+	"seed/backend/internal/blockplacement"
 	"seed/backend/util/btree"
 	"slices"
 	"strings"
@@ -20,7 +21,8 @@ const (
 	moveEffectMoved   moveEffect = 2
 )
 
-const TrashNodeID = "◊"
+// TrashNodeID is the parent of deleted blocks.
+const TrashNodeID = blockplacement.Trash
 
 type moveRecord struct {
 	OpID   opID
@@ -113,7 +115,7 @@ func (opset *treeOpSet) Integrate(opID opID, parent, block string, refID opID) e
 
 func (opset *treeOpSet) State() *blockTreeState {
 	state := &blockTreeState{
-		blocks:         make(map[string]blockState),
+		blocks:         make(blockplacement.Positions),
 		opSet:          opset.Copy(),
 		invisibleMoves: btree.New[opID, struct{}](8, opID.Compare),
 	}
@@ -124,13 +126,12 @@ func (opset *treeOpSet) State() *blockTreeState {
 		// this case on its own because it inspects the pre-move state, where the
 		// block is not yet self-referential — so historically a self-parent move
 		// slipped through and made the block graph cyclic.
-		if move.Block == move.Parent || state.isAncestor(move.Block, move.Parent) {
+		prev, replaced, accepted := state.blocks.Apply(move.OpID, move.Block, move.Parent)
+		if !accepted {
 			state.invisibleMoves.Set(opid, struct{}{})
 			continue
 		}
 
-		prev, replaced := state.blocks[move.Block]
-		state.blocks[move.Block] = blockState{Parent: move.Parent, Position: move.OpID}
 		if replaced {
 			state.invisibleMoves.Set(prev.Position, struct{}{})
 		}
@@ -139,15 +140,12 @@ func (opset *treeOpSet) State() *blockTreeState {
 	return state
 }
 
-type blockState struct {
-	Parent   string
-	Position opID
-}
+type blockState = blockplacement.Position
 
 type blockTreeState struct {
 	// Copy of the original opset.
 	opSet          *treeOpSet
-	blocks         map[string]blockState
+	blocks         blockplacement.Positions
 	invisibleMoves *btree.Map[opID, struct{}]
 }
 
@@ -170,17 +168,7 @@ func (state *blockTreeState) Copy() *blockTreeState {
 // existed in some documents and would otherwise spin a CPU core indefinitely
 // (see TestSelfParentDoesNotHang).
 func (state *blockTreeState) isAncestor(a, b string) bool {
-	n, ok := state.blocks[b]
-	for steps := len(state.blocks); ok && steps >= 0; steps-- {
-		if n.Parent == "" || n.Parent == TrashNodeID {
-			return false
-		}
-		if n.Parent == a {
-			return true
-		}
-		n, ok = state.blocks[n.Parent]
-	}
-	return false
+	return state.blocks.IsAncestor(a, b)
 }
 
 type blockPair struct {

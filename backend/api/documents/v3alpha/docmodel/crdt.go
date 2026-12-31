@@ -10,6 +10,7 @@ import (
 	"math"
 	"seed/backend/blob"
 	"seed/backend/core"
+	"seed/backend/internal/blockplacement"
 	"seed/backend/util/attrkey"
 	"seed/backend/util/btree"
 	"seed/backend/util/cclock"
@@ -23,117 +24,18 @@ import (
 	"golang.org/x/exp/maps"
 )
 
-type opID struct {
-	Ts    int64
-	Idx   int64
-	Actor core.ActorID
-}
-
-func (o opID) isZero() bool {
-	return o.Ts == 0 && o.Idx == 0 && o.Actor == 0
-}
-
-func encodeOpID(o opID) []uint64 {
-	if o.isZero() {
-		return nil
-	}
-
-	if o.Actor == math.MaxUint64 && o.Ts == 0 {
-		return []uint64{uint64(o.Idx)} //nolint:gosec // We know this should not overflow.
-	}
-
-	return []uint64{
-		uint64(o.Ts),    //nolint:gosec // We know this should not overflow.
-		uint64(o.Idx),   //nolint:gosec // We know this should not overflow.
-		uint64(o.Actor), //nolint:gosec // We know this should not overflow.
-	}
-}
-
-func decodeOpID(s []uint64) (opID, error) {
-	if len(s) == 0 {
-		return opID{}, nil
-	}
-
-	if len(s) == 1 {
-		if s[0] > maxIdx {
-			return opID{}, fmt.Errorf("invalid opID: index %d overflows the maximum %d", s[0], maxIdx)
-		}
-		return opID{Ts: 0, Actor: math.MaxUint64, Idx: int64(s[0])}, nil //nolint:gosec // Bounds-checked above.
-	}
-
-	if len(s) != 3 {
-		return opID{}, fmt.Errorf("invalid opID: %v", s)
-	}
-
-	if s[0] > maxTs {
-		return opID{}, fmt.Errorf("invalid opID: timestamp %d overflows the maximum %d", s[0], maxTs)
-	}
-
-	if s[1] > maxIdx {
-		return opID{}, fmt.Errorf("invalid opID: index %d overflows the maximum %d", s[1], maxIdx)
-	}
-
-	return opID{
-		Ts:    int64(s[0]), //nolint:gosec // Bounds-checked above.
-		Idx:   int64(s[1]), //nolint:gosec // Bounds-checked above.
-		Actor: core.ActorID(s[2]),
-	}, nil
-}
+type opID = blockplacement.OpID
 
 const (
-	maxTs = 1<<48 - 1
-
-	// maxIdx is a policy bound, not a representation one: op IDs used to be
-	// packed into a fixed 15-byte encoding with a 24-bit index (removed in
-	// 2024's Breaking Change), but today the index is a plain int64 in memory
-	// and a full uint64 on the wire. The apply loop advances the index
-	// quadratically within multi-block ops, so the old 2^24 cap was reached by
-	// a single move op of only ~5.8k blocks — real imported documents exceed
-	// that. 2^31 allows ~65k blocks in one move op while still bounding the
-	// work a hostile change can ask for.
-	maxIdx = 1<<31 - 1
+	maxTs  = blockplacement.MaxTs
+	maxIdx = blockplacement.MaxIdx
 )
 
-func newOpID(ts int64, actor core.ActorID, idx int) opID {
-	if idx < 0 {
-		panic("BUG: negative idx")
-	}
-
-	// We use max int64 for some work arounds.
-	if ts != math.MaxInt64 && ts >= maxTs {
-		panic(fmt.Errorf("BUG: ts %d too big", ts))
-	}
-
-	if idx > maxIdx {
-		panic("BUG: idx too big")
-	}
-
-	return opID{
-		Ts:    ts,
-		Idx:   int64(idx),
-		Actor: actor,
-	}
-}
-
-func (o opID) Compare(oo opID) int {
-	if o.Ts < oo.Ts {
-		return -1
-	}
-
-	if o.Ts > oo.Ts {
-		return +1
-	}
-
-	if o.Idx < oo.Idx {
-		return -1
-	}
-
-	if o.Idx > oo.Idx {
-		return +1
-	}
-
-	return cmp.Compare(o.Actor, oo.Actor)
-}
+var (
+	encodeOpID = blockplacement.Encode
+	decodeOpID = blockplacement.Decode
+	newOpID    = blockplacement.New
+)
 
 type docCRDT struct {
 	id       blob.IRI
@@ -475,30 +377,13 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 		return fmt.Errorf("change %s: timestamp %d overflows the maximum op ID timestamp %d", c, ts, maxTs)
 	}
 
-	// A change carrying enough ops can push the op ID index past maxIdx (the
-	// index advances quadratically within multi-block ops — see below). newOpID
-	// panics on such values because today's write path can never produce them,
-	// but changes arriving from the network can — huge imported documents from
-	// older writers exist in the wild — and applying those must fail with an
-	// error instead of crashing the process.
-	checkedOpID := func(i int) (opID, error) {
-		if i > maxIdx {
-			return opID{}, fmt.Errorf("change %s: op ID index %d overflows the maximum %d", c, i, maxIdx)
-		}
-		return newOpID(ts, actorID, i), nil
-	}
-
-	// The multi-block ops below advance idx by i, not by 1, so a single op
-	// carrying n blocks consumes about n²/2 index values. That is wire-visible
-	// behaviour, not an off-by-one: refs in existing changes encode the indexes
-	// this numbering produced, so switching to idx++ would renumber every op ID
-	// in existence and make historical refs fail to resolve ("causality
-	// violation: ref op ... is not found") on documents that load today.
-	// Changing it needs a versioned migration, not a one-line fix. The quadratic
-	// growth is also why maxIdx is where it is — see its comment.
-	idx := -1
+	seq := blockplacement.Sequence{TS: ts, Actor: actorID, Index: -1}
 	for op, err := range ch.Ops() {
-		idx++
+		opid, idErr := seq.Advance(1)
+		if idErr != nil {
+			return fmt.Errorf("change %s: %w", c, idErr)
+		}
+
 		if err != nil {
 			return err
 		}
@@ -506,10 +391,6 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 		switch op := op.(type) {
 		case blob.OpSetKey:
 			key := []string{op.Key}
-			opid, err := checkedOpID(idx)
-			if err != nil {
-				return err
-			}
 			e.setMetadata(opid, key, op.Value)
 		case blob.OpReplaceBlock:
 			blk := op.Block
@@ -517,10 +398,6 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 			if reg == nil {
 				reg = newLWWReg[blob.Block]()
 				e.stateBlocks[blk.ID()] = reg
-			}
-			opid, err := checkedOpID(idx)
-			if err != nil {
-				return err
 			}
 			reg.Set(opid, blk)
 
@@ -535,14 +412,9 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 				return fmt.Errorf("missing blocks in move op")
 			}
 
-			refID, err := decodeOpID(op.Ref)
+			refID, err := seq.MoveRef(op.Ref)
 			if err != nil {
 				return fmt.Errorf("failed to decode move left origin op id: %w", err)
-			}
-			// TODO(burdiyan): Get rid of this self trick.
-			if refID.Ts == 0 && refID.Actor == math.MaxUint64 {
-				refID.Ts = ts
-				refID.Actor = actorID
 			}
 
 			// Because we support detached blocks, we allow moves to refer to parents that are not previously mentioned anywhere.
@@ -555,8 +427,7 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 
 			var lastOp opID
 			for i, blk := range op.Blocks {
-				idx += i
-				opid, err := checkedOpID(idx)
+				opid, err := seq.Advance(i)
 				if err != nil {
 					return err
 				}
@@ -570,8 +441,7 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 			}
 		case blob.OpDeleteBlocks:
 			for i, blk := range op.Blocks {
-				idx += i
-				opid, err := checkedOpID(idx)
+				opid, err := seq.Advance(i)
 				if err != nil {
 					return err
 				}
@@ -585,8 +455,7 @@ func (e *docCRDT) ApplyChange(c cid.Cid, ch *blob.Change) error {
 			}
 
 			for i, kv := range op.Attrs {
-				idx += i
-				opid, err := checkedOpID(idx)
+				opid, err := seq.Advance(i)
 				if err != nil {
 					return err
 				}

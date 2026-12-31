@@ -343,7 +343,7 @@ export function queryCommentReplyCount(client: UniversalClient, id: string) {
  */
 export function queryCitations(client: UniversalClient, targetId: UnpackedHypermediaId | null | undefined) {
   return {
-    queryKey: [queryKeys.CITATIONS, targetId?.id] as const,
+    queryKey: [queryKeys.CITATIONS, targetId?.id, targetId?.blockRef] as const,
     queryFn: async ({signal}: {signal?: AbortSignal} = {}): Promise<HMListCitationsOutput> => {
       if (!targetId) throw new Error('ID required')
       return await client.request(

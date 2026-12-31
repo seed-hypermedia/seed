@@ -390,6 +390,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 	// Dependencies must be older, shallower indexed Changes of the same
 	// document. Refs rely on it: they check only their heads, and the history
 	// below is then indexed and consistent. See crossLinkRefMaybe.
+	depIDs := make([]int64, 0, len(v.Deps))
 	if len(v.Deps) > 0 {
 		genesis, err := ictx.ensureBlob(v.Genesis)
 		if err != nil {
@@ -441,6 +442,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 				}
 			}
 
+			depIDs = append(depIDs, depChange.ID)
 			sb.AddBlobLink("change/dep", dep)
 		}
 	}
@@ -465,6 +467,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 	ftsWritten := map[string]struct{}{}
 	movedSeen := map[string]struct{}{}
 	var movedBlocks []string
+	lastReplacementLinks := map[string]int{}
 
 	for op, err := range v.Ops() {
 		opIndex++
@@ -528,6 +531,9 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			}
 		case OpReplaceBlock:
 			blk := op.Block
+			// The last replacement owns the block's content, even if it has
+			// no links. Keep raw blob edges from every op for traversal.
+			lastReplacementLinks[blk.ID()] = len(sb.ResourceLinks)
 			if err := indexURL(&sb, ictx.log, blk.ID(), "doc/"+blk.Type, blk.Link); err != nil {
 				return err
 			}
@@ -562,6 +568,10 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			}
 
 		}
+	}
+
+	if err := ictx.filterChangeResourceLinks(&sb, eb, depIDs, lastReplacementLinks); err != nil {
+		return err
 	}
 
 	// Blocks that were only moved keep their latest indexed text, recorded as an

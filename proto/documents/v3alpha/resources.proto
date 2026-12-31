@@ -79,7 +79,8 @@ message PushResourcesProgress {
 
 // Request to list citations of a resource.
 message ListCitationsRequest {
-  // Required. IRI of the cited resource.
+  // Required. IRI of the cited resource. A block fragment scopes citations to that block
+  // across target versions; any target-version hint is ignored.
   string iri = 1;
 
   // Optional. The size of the page to return by the server.
@@ -160,4 +161,8 @@ message Citation {
 
   // Optional. The type of citation. Could be embed, link, ...
   string citation_type = 9;
+
+  // Optional. Reader revision of a citing document, to use with source and source_context.
+  // For a Comment use source (comment ID) and source_document (host document) instead.
+  string source_version = 12;
 }
