@@ -664,6 +664,8 @@ export const HMDocumentMetadataSchema = z
     showConversations: z.boolean().optional(),
     showDocumentBrowser: z.boolean().optional(),
     showCollectionControls: z.boolean().optional(),
+    /** Search leaves this document out. Counts for this document only, not for the ones under it. */
+    hideFromSearch: z.boolean().optional(),
     /** Older place for the space's width. Read only when the home document's theme.contentWidth is unset. */
     contentWidth: HMContentWidthSchema.optional(),
     childrenType: HMBlockChildrenTypeSchema.optional(),
@@ -728,6 +730,7 @@ export const DOCUMENT_ATTRIBUTE_DESCRIPTIONS: Readonly<Record<string, string>> =
   showConversations: 'Whether readers may start and join conversations on the space’s documents.',
   showDocumentBrowser: 'Whether the sidebar with the space’s document browser starts open when readers arrive.',
   showCollectionControls: 'Whether collections offer readers search, filter, sort and view controls.',
+  hideFromSearch: 'Whether search leaves this document out.',
   contentWidth: 'Older place for the width of the document content area; theme.contentWidth replaces it.',
   childrenType: 'Layout of the document’s root-level blocks.',
   theme: 'Visual settings for a space.',

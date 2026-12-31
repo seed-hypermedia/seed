@@ -44,6 +44,11 @@ function cached<T>(client: GRPCClient, key: string, get: () => Promise<T>, retai
   return value
 }
 
+/** Whether a document asks to be left out of search, the way the daemon reads it: only the boolean true. */
+function isHiddenFromSearch(metadata: {toJson(): unknown} | undefined): boolean {
+  return (metadata?.toJson() as {hideFromSearch?: unknown} | undefined)?.hideFromSearch === true
+}
+
 /** Mode-specific bounded mention discovery, using raw search types and current published heads. */
 export const MentionCandidates: HMRequestImplementation<HMMentionCandidatesRequest> = {
   async getData(client, input) {
@@ -124,7 +129,16 @@ export const MentionCandidates: HMRequestImplementation<HMMentionCandidatesReque
     const siteMembers = new Set(accountRoles.keys())
     const activity = new Map<string, {time: number; type: 'publication' | 'comment'}>()
     const ids = new Map<string, ReturnType<typeof hmId>>()
+    // Search leaves these documents out by itself. The other sources do not, so documents the directory
+    // already shows as hidden are skipped here, before they take one of the few places that get resolved.
+    // `directory` is only listed for documents: an account is still offered when its home document is hidden.
+    const hidden = new Set(
+      directory?.documents
+        .filter((doc) => isHiddenFromSearch(doc.metadata))
+        .map((doc) => hmId(doc.account, {path: entityQueryPathToHmIdPath(doc.path)}).id),
+    )
     const add = (id: ReturnType<typeof hmId>) => {
+      if (hidden.has(hmId(id.uid, {path: id.path}).id)) return
       const key = input.mode === 'account' ? id.uid : `${id.uid}:${JSON.stringify(id.path || [])}`
       if (!ids.has(key)) ids.set(key, id)
     }
@@ -261,7 +275,7 @@ export const MentionCandidates: HMRequestImplementation<HMMentionCandidatesReque
                 () => client.documents.getDocumentInfo({account: id.uid, path: hmIdPathToEntityQueryPath(id.path)}),
                 true,
               )
-              if (!doc.version) continue
+              if (!doc.version || isHiddenFromSearch(doc.metadata)) continue
               const metadata = doc.metadata?.toJson() as {name?: string; icon?: string} | undefined
               results.push({
                 id: hmId(doc.account, {path: entityQueryPathToHmIdPath(doc.path), version: doc.version, latest: true}),

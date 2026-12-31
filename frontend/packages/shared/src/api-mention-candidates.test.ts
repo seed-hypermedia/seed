@@ -120,6 +120,85 @@ describe('mention candidate service', () => {
       }),
     ).toEqual([])
   })
+  describe('documents hidden from search', () => {
+    const unexpectedQuery = async () => {
+      throw new Error('unexpected daemon query')
+    }
+    const listed = (path: string, metadata: Record<string, boolean | string>) => ({
+      account: 'space',
+      path,
+      metadata: Struct.fromJson({name: path, ...metadata}),
+    })
+    function daemonWith(documents: ReturnType<typeof listed>[]) {
+      const client = daemon()
+      client.entities.searchEntities.mockResolvedValue({entities: []})
+      client.documents.listDocuments.mockResolvedValue({documents} as never)
+      client.documents.getDocumentInfo.mockImplementation(async ({account, path}) => ({
+        account,
+        path,
+        version: 'current-head',
+        metadata: documents.find((doc) => doc.path === path)?.metadata ?? Struct.fromJson({name: path}),
+        updateTime: Timestamp.fromDate(new Date('2026-09-10')),
+      }))
+      return client
+    }
+
+    it('leaves out listed documents without resolving them, whatever source names them', async () => {
+      const client = daemonWith([listed('/shown', {}), listed('/part', {hideFromSearch: true})])
+      const result = await MentionCandidates.getData(
+        client as unknown as GRPCClient,
+        {mode: 'document', query: '', siteUid: 'space', seedIds: [hmId('space', {path: ['part']})]},
+        unexpectedQuery,
+      )
+      expect(result.map((c) => c.title)).toEqual(['/shown'])
+      expect(client.documents.getDocumentInfo).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves out documents only known to be hidden once resolved', async () => {
+      const client = daemonWith([listed('/part', {hideFromSearch: true})])
+      client.documents.listDocuments.mockResolvedValue({documents: []})
+      const seedIds = [hmId('space', {path: ['part']}), hmId('space', {path: ['shown']})]
+      const result = await MentionCandidates.getData(
+        client as unknown as GRPCClient,
+        {mode: 'document', query: '', seedIds},
+        unexpectedQuery,
+      )
+      expect(result.map((c) => c.title)).toEqual(['/shown'])
+    })
+
+    it('does not let hidden documents take the places of the ones behind them', async () => {
+      const parts = Array.from({length: 40}, (_, i) => listed(`/part-${i}`, {hideFromSearch: true}))
+      const shown = Array.from({length: 20}, (_, i) => listed(`/shown-${i}`, {}))
+      const result = await MentionCandidates.getData(
+        daemonWith([...parts, ...shown]) as unknown as GRPCClient,
+        {mode: 'document', query: '', siteUid: 'space'},
+        unexpectedQuery,
+      )
+      expect(result.map((c) => c.title).sort()).toEqual(shown.map((doc) => doc.path).sort())
+    })
+
+    it('hides only on the boolean true', async () => {
+      const result = await MentionCandidates.getData(
+        daemonWith([
+          listed('/no', {hideFromSearch: false}),
+          listed('/text', {hideFromSearch: 'true'}),
+        ]) as unknown as GRPCClient,
+        {mode: 'document', query: '', siteUid: 'space'},
+        unexpectedQuery,
+      )
+      expect(result).toHaveLength(2)
+    })
+
+    it('still offers the account of a hidden home document', async () => {
+      const client = daemonWith([listed('', {hideFromSearch: true})])
+      const result = await MentionCandidates.getData(
+        client as unknown as GRPCClient,
+        {mode: 'account', query: '', siteUid: 'space'},
+        unexpectedQuery,
+      )
+      expect(result.map((c) => c.id.uid)).toEqual(['space'])
+    })
+  })
   it('accepts document title matches and verifies profile hits as home documents', async () => {
     const client = daemon()
     client.entities.searchEntities.mockResolvedValue({

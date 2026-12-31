@@ -36,6 +36,7 @@ A value that names an [account](./protocol/identity.md) or a document is a link.
 | `showConversations` | boolean | whether readers may start and join conversations on the space's documents; set on a space home document, absent means they may |
 | `showDocumentBrowser` | boolean | whether the sidebar with the space's document browser starts open when readers arrive; when false it starts collapsed and readers can still open it; set on a space home document, absent means it starts open |
 | `showCollectionControls` | boolean | whether collections offer readers search, filter, sort and view controls; set on a space home document, absent means they do |
+| `hideFromSearch` | boolean | whether [search](./agent/callables.md#search) leaves the document out: its title, text, older versions and [comments](./protocol/comments.md). It counts for this document only, not for the documents under it. The document still opens at its address and still appears in lists and attribute queries, so this does not make it [private](./protocol/privacy.md). Absent means search finds it |
 | `contentWidth` | `S`, `M` or `L` | the width of the content column; the older place for a space's width, read only when its home document has no `theme.contentWidth` <!-- id:hwmbFhVl --> |
 | `childrenType` | string | the layout of the root-level [blocks](./protocol/blocks.md), a [children type](./block/children-type.md) <!-- id:hwzmGVIF --> |
 | `layout` | `Seed/Experimental/Newspaper` or `""` | a legacy space header layout <!-- id:O2Gr-cFN --> |

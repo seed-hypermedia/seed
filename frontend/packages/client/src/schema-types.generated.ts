@@ -1349,6 +1349,8 @@ export type HMMetadata = {
   showDocumentBrowser?: boolean
   /** Whether collections offer readers search, filter, sort and view controls. Set on a space home document; absent means they do. */
   showCollectionControls?: boolean
+  /** Whether search leaves this document out. Counts for this document only, not for the documents under it; absent means search finds it. */
+  hideFromSearch?: boolean
   /** Width of the content column: `S`, `M` or `L`. Older place for a space's width: read only when the home document's `theme.contentWidth` is absent. */
   contentWidth?: 'S' | 'M' | 'L'
   /** Layout of the document's root-level blocks, a block children type. */
