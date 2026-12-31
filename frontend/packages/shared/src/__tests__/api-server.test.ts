@@ -1,3 +1,4 @@
+import {Code, ConnectError} from '@connectrpc/connect'
 import type {JsonObject} from '@bufbuild/protobuf'
 import {describe, expect, it, vi} from 'vitest'
 import {encode as cborEncode, decode as cborDecode} from '@ipld/dag-cbor'
@@ -31,6 +32,31 @@ describe('handleApiAction', () => {
       area: 'default',
       blobs: [{cid: 'bafyold', data: new Uint8Array([1, 2, 3])}],
     })
+  })
+
+  it('commits a signed first root through the conditional RPC only', async () => {
+    const createRootIfAbsent = vi.fn().mockResolvedValue({version: 'change'})
+    const storeBlobs = vi.fn()
+    const grpcClient = {daemon: {createRootIfAbsent, storeBlobs}} as any
+    const payload = {
+      space: 'z6MkSpace',
+      blobs: ['genesis', 'change', 'ref'].map((cid) => ({cid, data: new Uint8Array([1, 2, 3])})),
+    }
+    const action = () => handleApiAction('CreateRootIfAbsent', cborEncode(payload), grpcClient, vi.fn())
+
+    const created = await action()
+    expect(created.status).toBe(200)
+    expect(deserialize(JSON.parse(created.body))).toEqual({kind: 'created', version: 'change'})
+    expect(createRootIfAbsent).toHaveBeenCalledWith(payload)
+
+    createRootIfAbsent.mockRejectedValueOnce(new ConnectError('other home', Code.AlreadyExists))
+    const exists = await action()
+    expect(exists.status).toBe(200)
+    expect(deserialize(JSON.parse(exists.body))).toEqual({kind: 'exists'})
+
+    createRootIfAbsent.mockRejectedValueOnce(new ConnectError('old daemon', Code.Unimplemented))
+    expect((await action()).status).not.toBe(200)
+    expect(storeBlobs).not.toHaveBeenCalled()
   })
 
   it('refuses PublishBlobs of files that name no area', async () => {

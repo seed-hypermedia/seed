@@ -75,6 +75,10 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 	// device-link, push) pass only a handful of blobs, so they're unaffected.
 	const batchSize = 100
 
+	if send != nil && send.root != nil && len(blks) > batchSize {
+		return ErrInvalidFirstRoot
+	}
+
 	fromNetwork := networkOrigin(ctx)
 	// Raw media never reaches the indexer, so it can't learn its space the way
 	// structural blobs do. The syncing session that pulled it does know, and
@@ -133,6 +137,24 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 			opts.Kinds = &kinds
 		}
 		err = sqlitex.WithTx(conn, func() error {
+			if send != nil && send.root != nil {
+				// Reindex holds the writer while rebuilding. If it failed after
+				// clearing the index, absence would not be meaningful.
+				if idx.ReindexInfo().State == ReindexStateInProgress {
+					return ErrFirstRootReindexing
+				}
+
+				occupied, exact, err := send.root.lookup(conn)
+				switch {
+				case err != nil:
+					return err
+				case exact:
+					return nil // The exact signed attempt is already current.
+				case occupied:
+					return ErrRootExists
+				}
+			}
+
 			// Every blob is stored and placed before any is indexed, so claims
 			// see the placements of the history and files sent with them.
 			ids := make([]int64, len(batch))
@@ -241,7 +263,24 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				}
 			}
 
-			return wc.flush(opts, conn, idx.bs, idx.log)
+			if err := wc.flush(opts, conn, idx.bs, idx.log); err != nil {
+				return err
+			}
+
+			if send != nil && send.root != nil {
+				_, exact, err := send.root.lookup(conn)
+				if err != nil {
+					return err
+				}
+
+				if !exact {
+					// Indexing can stash a Ref without returning an error. Never
+					// acknowledge it or leave its blobs behind in this operation.
+					return ErrFirstRootNotIndexed
+				}
+			}
+
+			return nil
 		})
 		release()
 		if err != nil {
