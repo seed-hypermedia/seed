@@ -134,6 +134,12 @@
       },
       "description": "Whether collections offer readers search, filter, sort and view controls. Set on a space home document; absent means they do."
     },
+    "hideFromSearch": {
+      "value": {
+        "type": "hm://hyper.media/boolean"
+      },
+      "description": "Whether search leaves this document out. Counts for this document only, not for the documents under it; absent means search finds it."
+    },
     "contentWidth": {
       "value": {
         "anyOf": [

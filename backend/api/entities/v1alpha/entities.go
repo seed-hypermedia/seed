@@ -386,6 +386,28 @@ SELECT
   AND sb.extra_attrs->>'redirect' != '';
 `)
 
+// hiddenFromSearch is an SQL expression that is true when the document whose
+// resource ID the SQL expression resource holds asks to be left out of search
+// results, with the boolean attribute hideFromSearch.
+//
+// It reads the attribute the document has now, so a document that sets it takes
+// its older versions out too. The attribute is each document's own: nothing is
+// inherited from the documents above it. It only affects search. Listings,
+// attribute queries and links still find the document.
+//
+// It costs one primary-key probe per row it is asked about, and nothing while no
+// document has the attribute, because the key then has no ID to look for.
+func hiddenFromSearch(resource string) string {
+	return `EXISTS (
+		SELECT 1
+		FROM document_attributes hidden
+		WHERE hidden.resource = ` + resource + `
+		AND hidden.key = (SELECT id FROM document_attribute_keys WHERE key = 'hideFromSearch')
+		AND hidden.kind = 'b'
+		AND hidden.value = 1
+	)`
+}
+
 // qGetFTSByIDs resolves the FTS rows the search stage picked (by rowid) to the
 // resource they belong to, plus the metadata and heads the response needs.
 //
@@ -581,6 +603,10 @@ FROM fts_data AS f
     ON pk_subject.id = structural_blobs.extra_attrs->>'subject'
 
 WHERE (f.type = 'profile' OR COALESCE(resolved.is_deleted, document_generations.is_deleted) = False)
+  -- Every kind of search ends here, with moves already followed, so this is what
+  -- keeps hidden documents out. Accounts and contacts have no resolved row: they
+  -- are found by name even when the home document is hidden.
+  AND NOT ` + hiddenFromSearch("resolved.resource") + `
 `)
 
 // qKeywordSearchRankedTexts is the first step of a keyword search: the texts
@@ -705,19 +731,12 @@ matched_fts AS MATERIALIZED (
 // so a comment on a moved document resolves to the address that serves it now.
 // Shared by every variant.
 const keywordSearchBody = `
-latest_document_generations AS (
-  SELECT
-    dg.resource AS resource,
-    da.value AS redirect_iri
-  FROM document_generations dg
-  JOIN document_attributes da ON da.resource = dg.resource AND da.kind = 's'
-  JOIN document_attribute_keys dak ON dak.id = da.key AND dak.key = '$db.redirect'
-  GROUP BY dg.resource
-  HAVING dg.generation = MAX(dg.generation)
-),
--- Only seed the recursive redirect walk with comments whose resource actually
--- has a known redirect entry. The other 99%+ of comments fall through to
--- r1.iri via the COALESCE in the outer SELECT, skipping the CTE entirely.
+-- Where the document of each comment hit lives now, for the documents that
+-- moved. A comment on a document that never moved costs one lookup and has no
+-- row here: it falls through to r1.iri via the COALESCE in the outer SELECT.
+-- Every hop is a primary-key probe on document_attributes and a unique-index
+-- probe on resources.iri, as in qGetFTSByIDs, so the cost follows the comment
+-- hits and not how many documents have ever moved.
 -- The CROSS JOINs keep the comment hits as the outer loop. Left to itself the
 -- planner walks every redirected document in the database and looks for a
 -- comment hit on each, which a search with no comment hits pays in full.
@@ -729,13 +748,12 @@ comment_resource_chain(origin_resource, resource, iri, depth) AS (
     0
   FROM matched_fts mf
   CROSS JOIN structural_blobs sb ON sb.id = mf.blob_id
+  CROSS JOIN document_attributes da
+    ON da.resource = sb.resource
+    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
   CROSS JOIN resources ON resources.id = sb.resource
   WHERE mf.type = 'comment'
-  AND sb.resource IS NOT NULL
-  AND sb.resource IN (
-    SELECT resource FROM latest_document_generations
-    WHERE redirect_iri IS NOT NULL
-  )
 
   UNION ALL
 
@@ -745,11 +763,13 @@ comment_resource_chain(origin_resource, resource, iri, depth) AS (
     target.iri,
     cr.depth + 1
   FROM comment_resource_chain cr
-  JOIN latest_document_generations dg ON dg.resource = cr.resource
-  JOIN resources target ON target.iri = dg.redirect_iri
-  WHERE dg.redirect_iri IS NOT NULL
-  AND target.id != cr.resource
-  AND cr.depth < 16
+  CROSS JOIN document_attributes da
+    ON da.resource = cr.resource
+    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
+  CROSS JOIN resources target ON target.iri = da.value
+  WHERE target.id != cr.resource
+    AND cr.depth < 16
 ),
 effective_comment_resources AS (
   SELECT origin_resource, resource, iri
@@ -770,14 +790,17 @@ effective_comment_resources AS (
 // resource); gating the join on mf.type != 'comment' skips the per-row index
 // probe entirely for the common comment-heavy path.
 //
+// Hidden documents are dropped here too, before the limit, so that they do not
+// take the places of the results behind them. qGetFTSByIDs has the last word: a
+// hit that only reaches a hidden document through a move is dropped there.
+//
 // Args: rootDocumentsOnly, limit.
-const keywordSearchTail = `
+var keywordSearchTail = `
 SELECT
     mf.rowid,
     mf.rank,
     mf.type
 FROM matched_fts mf
-JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
 LEFT JOIN resources r1 ON r1.id = sb.resource
 LEFT JOIN blob_links bl ON bl.target = mf.blob_id AND bl.type = 'ref/head' AND mf.type != 'comment'
@@ -789,6 +812,7 @@ WHERE COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) I
     COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) GLOB 'hm://*'
     AND COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) NOT GLOB 'hm://*/*'
   ))
+  AND (mf.type NOT IN ('comment', 'title', 'document') OR NOT ` + hiddenFromSearch("COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.resource END, r1.id, r2.id)") + `)
 ORDER BY
   (mf.type = 'contact' OR mf.type = 'title' OR mf.type = 'profile') DESC,
   mf.rank ASC
@@ -798,13 +822,12 @@ LIMIT ?
 // keywordSearchTailGlob is keywordSearchTail with the per-row IRI GLOB.
 //
 // Args: rootDocumentsOnly, iriGlob, limit.
-const keywordSearchTailGlob = `
+var keywordSearchTailGlob = `
 SELECT
     mf.rowid,
     mf.rank,
     mf.type
 FROM matched_fts mf
-JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
 LEFT JOIN resources r1 ON r1.id = sb.resource
 LEFT JOIN blob_links bl ON bl.target = mf.blob_id AND bl.type = 'ref/head' AND mf.type != 'comment'
@@ -817,6 +840,7 @@ WHERE COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) I
     AND COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) NOT GLOB 'hm://*/*'
   ))
   AND COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) GLOB ?
+  AND (mf.type NOT IN ('comment', 'title', 'document') OR NOT ` + hiddenFromSearch("COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.resource END, r1.id, r2.id)") + `)
 ORDER BY
   (mf.type = 'contact' OR mf.type = 'title' OR mf.type = 'profile') DESC,
   mf.rank ASC
